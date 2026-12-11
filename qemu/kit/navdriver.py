@@ -186,7 +186,7 @@ def main():
                     break
                 try:
                     chk, crc = vm.run('test -e /tmp/fx30-key.request && echo HELD || echo GONE', timeout=15)
-                    if 'GONE' in chk:
+                    if b'GONE' in chk if isinstance(chk, bytes) else 'GONE' in chk:
                         print('KEY', key, status, 'delivered-despite-rc', flush=True)
                         delivered = True
                         break
