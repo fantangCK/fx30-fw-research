@@ -335,3 +335,25 @@ C. wildcard a6700 的布局直接移植假设——最廉价但风险最高，�
 **CL 路线图因此重排**：先做 A（静态反汇编，纯 offline），B 作为验证手段。
 QEMU 在 CL 线上的角色收缩为：菜单 UX 验证 + AP 侧引擎逻辑验证（gamma 复合数学、
 状态机、回滚）——凡是「CP 内部结构」相关的一律真机/静态分析。
+
+
+## sen_dma FX30 移植——突破性侦察结果（2026-12-11 深夜）
+
+**FX30 libsencore.so (381424B) 未 strip，三函数全是导出符号，可直接 dlsym**：
+- 0xecd0  dmm_alloc(u32 size, u32 *handle)   (_Z9dmm_allocjPj@@Base)
+- 0xeed4  dmm_free(u32 handle)               (_Z8dmm_freej@@Base)
+- 0x13c24 sen_dma_transfer                   (sen_dma_transfer@@Base)
+
+与 a6700 的对应偏移差一致（alloc/free 均 -0xd0），序言字节签名跨机型同源命中。
+**意义**：wildcard 的 sen_dma 通道在 FX30 无需逆向签名扫描——符号直接可解析，
+移植成本骤降。a6700 参考值：lib 385520B，alloc 0xeda0/free 0xefa4/dma 0x13d90。
+
+**wildcard sen_dma 调用语义**（a6700_looks_pack_ram.c 解剖）：
+  sen_dma(dir, cp_va_aligned64, buf_phys, len) — dir 0=CP->buf 读，1=buf->CP 写
+  单笔上限 4096（CP_PAGE），64 字节对齐；bounce buffer 由 dmm_alloc 分配（物理连续），
+  /dev/mem mmap 拿物理地址；写操作=读-改-写整 span。
+
+**待验（QEMU 实验设计）**：guest 内 dlsym 解析三符号 → dmm_alloc 分配 →
+sen_dma_transfer 读一块已知 CP 表区 → 核对内容。三态判定：返回码错/静默无数据/挂死。
+QEMU 无 DMA 硬件模拟，预期失败——但失败方式决定真机路径设计。
+boot 参数：--power-save-off 已纳入标准启动。
