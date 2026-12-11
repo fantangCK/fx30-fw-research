@@ -80,31 +80,44 @@ def scan_sites(pid, design):
         patched = bytes.fromhex(p["new"])
         probes.append((hex(addr), stock[:32], stock, patched))
         maxlen = max(maxlen, len(stock))
-    hits = {k: [] for k, _, _, _ in probes}  # key -> [(va, probe_bytes)]
+    hits = {k: [] for k, _, _, _ in probes}  # key -> [va]
     cap = 8
-    for s, e in regs:
-        pos = s
-        overlap = b""
-        while pos < e:
-            n = min(CHUNK, e - pos)
-            try:
-                data = os.pread(mem, n, pos)
-            except OSError:
-                break
-            buf = overlap + data
-            base = pos - len(overlap)
-            for key, probe, _, _ in probes:
-                if len(hits[key]) >= cap * 2:
-                    continue
-                i = 0
-                while len(hits[key]) < cap * 2:
-                    i = buf.find(probe, i)
-                    if i < 0:
-                        break
-                    hits[key].append(base + i)
-                    i += 1
-            overlap = buf[-(maxlen - 1):]
-            pos += n
+    # small regions first: evidence shows the CP tables live in a dedicated ~1.4GB
+    # memory object, not the 24GB main RAM. the big region is scanned only for
+    # sites still missing after the small ones are done.
+    small = [(s, e) for s, e in regs if e - s < 4 * 1024**3]
+    big = [(s, e) for s, e in regs if e - s >= 4 * 1024**3]
+
+    def sweep(reglist):
+        for s, e in reglist:
+            pos = s
+            overlap = b""
+            while pos < e:
+                n = min(CHUNK, e - pos)
+                try:
+                    data = os.pread(mem, n, pos)
+                except OSError:
+                    break
+                buf = overlap + data
+                base = pos - len(overlap)
+                for key, probe, _, _ in probes:
+                    if len(hits[key]) >= cap:
+                        continue
+                    i = 0
+                    while len(hits[key]) < cap:
+                        i = buf.find(probe, i)
+                        if i < 0:
+                            break
+                        hits[key].append(base + i)
+                        i += 1
+                overlap = buf[-(maxlen - 1):]
+                pos += n
+
+    sweep(small)
+    missing = [k for k, _, _, _ in probes if not hits[k]]
+    if missing:
+        print("small regions miss %d sites, scanning main RAM" % len(missing), file=sys.stderr)
+        sweep(big)
     sites = {}
     for key, _, stock, patched in probes:
         copies = []
@@ -162,14 +175,25 @@ def get_sites(pid, design, rescan):
 
 def cmd_status(pid, design, rescan):
     sites, cached = get_sites(pid, design, rescan)
+    mem = os.open("/proc/%d/mem" % pid, os.O_RDONLY)
     for p in design["patches"]:
         key = hex(int(p["addr"], 16))
+        stock = bytes.fromhex(p["old"])
+        patched = bytes.fromhex(p["new"])
         copies = sites.get(key, [])
-        states = [c["state"] for c in copies]
+        states = []
+        for c in copies:
+            try:
+                cur = os.pread(mem, len(stock), c["va"])
+            except OSError:
+                states.append("unreadable")
+                continue
+            states.append("stock" if cur == stock else "patched" if cur == patched else "corrupt")
         tag = "PATCHED" if states and all(s == "patched" for s in states) else \
               "STOCK" if states and all(s == "stock" for s in states) else \
               "MIXED" if states else "MISSING"
         print("%s %-8s copies=%d %s" % (key, tag, len(copies), " ".join(states)))
+    os.close(mem)
     print("cache=%s" % ("hit" if cached else "scan"))
 
 
