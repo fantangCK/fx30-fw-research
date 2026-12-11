@@ -1,0 +1,9 @@
+{
+ "name": "layoutprobe",
+ "title": "Menu layout probe",
+ "description": "QEMU-only 菜单布局探针，不发布入口不改相机 RAM",
+ "version": "0.1.0",
+ "target": "fx30-6.01",
+ "artifact": "ramfx.so",
+ "qemu_only": true
+}

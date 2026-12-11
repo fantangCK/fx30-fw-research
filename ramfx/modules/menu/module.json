@@ -1,0 +1,9 @@
+{
+ "name": "menu",
+ "title": "RAMFX native menu",
+ "description": "两级 pseudo 嵌套菜单：RAW/Burst 已验收功能 + Creative Looks 包选择器（CP 引擎桩）",
+ "version": "0.1.0",
+ "target": "fx30-6.01",
+ "artifact": "ramfx.so",
+ "qemu_only": false
+}

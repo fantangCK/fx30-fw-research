@@ -4,6 +4,26 @@ RAMFX 是独立的 FX30 6.01 QEMU 运行时菜单实验：借鉴 Wildcard 的原
 
 它不是真机部署方案，不直接写固件、PDT/BK4 或 SD 配置。
 
+## 目录结构（Pilot 范式模块化）
+
+```
+ramfx/
+  modules/
+    menu/         native-menu.c      RAMFX 原生菜单（RAW/Burst/Looks 两级 pseudo 嵌套）
+    rawgate/      wildcard-fx30.c    终端 RAW 门控实验件（默认构建目标）
+                  test-ramfx.c       宿主侧 mock 测试，仅 PC，禁止上机
+    cpprobe/      cp-probe.c         CP DMA 只读探针（CL-2 验证，QEMU 已结案：sen_dma 不通）
+    layoutprobe/  probe-menu.c       QEMU-only 菜单布局探针
+  tools/          宿主侧分析脚本（内存扫描/gamma 桥梁/矩阵验证/菜单调查）
+  evidence/       扫描样本、imlog、帧截图、侦察文档
+  build-ramfx.sh  交叉编译（GLIBC ≤2.17 红线）
+  start.sh        QEMU 实验启动器
+```
+
+每个模块目录带 `module.json` 描述。模块是互斥的 LD_PRELOAD 载荷变体，
+构建时由 `--layout-probe/--entry-preview/--native-menu/--cp-probe` 选择，
+产物统一为 `ramfx.so`（soname 相同，一次实验只装一个）。
+
 ## 运行
 
 新开 QEMU 实验前按仓库约定先完整重启 WSL。进入 Ubuntu，以 root 在仓库根目录运行：
