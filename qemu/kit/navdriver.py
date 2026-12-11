@@ -164,30 +164,37 @@ def main():
                 print('GUEST_EXCEPTION: input stopped before', key, status, flush=True)
                 return False
             # Preserve the pending edge if the guest's input worker stops.
-            command = ("if test -e /tmp/fx30-key.request; then echo FX30_KEY_BLOCKED; "
-                       "elif "
+            command = ("if test -e /tmp/fx30-key.request; then false; else "
                        "echo '%s %d' > /tmp/fx30-key.request.new && "
-                       "mv /tmp/fx30-key.request.new /tmp/fx30-key.request; then "
-                       "echo FX30_KEY_QUEUED; "
+                       "mv /tmp/fx30-key.request.new /tmp/fx30-key.request && ("
                        "sleep 0.8; tries=0; "
                        "while test -e /tmp/fx30-key.request && test $tries -lt 50; do "
                        "sleep 0.1; tries=$((tries + 1)); done; "
-                       "if test -e /tmp/fx30-key.request; then echo FX30_KEY_PENDING; "
-                       "else echo FX30_KEY_CONSUMED; fi; else echo FX30_KEY_WRITE_FAILED; fi"
-                       % (code, status))
-            try:
-                out, rc = vm.run(command, timeout=45)
-            except Exception as exc:
-                print('KEY', key, status, 'UNKNOWN', exc, flush=True)
-                return False
-            if isinstance(out, bytes):
-                out = out.decode('ascii', errors='replace')
-            # Match complete lines so the echoed command cannot acknowledge itself.
-            markers = {line.strip() for line in out.splitlines()}
-            state = next((s for s in ('BLOCKED', 'WRITE_FAILED', 'PENDING', 'CONSUMED', 'QUEUED')
-                          if 'FX30_KEY_' + s in markers), 'UNKNOWN')
-            print('KEY', key, status, state, 'rc', rc, flush=True)
-            if state != 'CONSUMED':
+                       "test ! -e /tmp/fx30-key.request); fi" % (code, status))
+            # rc can be corrupted by OBS serial noise; verify delivery by
+            # checking whether the request file was consumed, retry if not.
+            delivered = False
+            for attempt in range(3):
+                try:
+                    out, rc = vm.run(command, timeout=45)
+                except Exception as exc:
+                    print('KEY', key, status, 'TIMEOUT', exc, flush=True)
+                    rc = 1
+                print('KEY', key, status, 'rc', rc, 'attempt', attempt, flush=True)
+                if not rc:
+                    delivered = True
+                    break
+                try:
+                    chk, crc = vm.run('test -e /tmp/fx30-key.request && echo HELD || echo GONE', timeout=15)
+                    if b'GONE' in chk if isinstance(chk, bytes) else 'GONE' in chk:
+                        print('KEY', key, status, 'delivered-despite-rc', flush=True)
+                        delivered = True
+                        break
+                    # still held: drop the stale request so the retry is not a double press
+                    vm.run('rm -f /tmp/fx30-key.request', timeout=15)
+                except Exception as exc:
+                    print('KEY', key, status, 'verify-failed', exc, flush=True)
+            if not delivered:
                 return False
         return True
 
@@ -251,7 +258,7 @@ def main():
                    'for t in /proc/$P/task/*; do read N < $t/comm; read W < $t/wchan; echo "$N $W"; done 2>/dev/null | grep -aE "AppFw|IMD|Seq" | head -8')
             try:
                 out, rc = vm.run(cmd, timeout=45)
-                Path('/root/probe.txt').write_bytes(out if isinstance(out, bytes) else str(out).encode())
+                Path('/tmp/probe.txt').write_bytes(out if isinstance(out, bytes) else str(out).encode())
                 print('PROBE rc', rc, '-> /root/probe.txt', flush=True)
             except Exception as exc:
                 print('PROBE_TIMEOUT', exc, flush=True)
@@ -295,10 +302,10 @@ def main():
             print('SHX_EXEC len', len(cmd), flush=True)
             try:
                 out, rc = vm.run(cmd, timeout=300)
-                n = len(list(Path('/root').glob('sh-out-*.txt')))
+                n = len(list(Path('/tmp').glob('sh-out-*.txt')))
                 data = out if isinstance(out, bytes) else str(out).encode()
-                (Path('/root') / ('sh-out-%02d.txt' % n)).write_bytes(data)
-                Path('/root/sh-out.txt').write_bytes(data)
+                (Path('/tmp') / ('sh-out-%02d.txt' % n)).write_bytes(data)
+                Path('/tmp/sh-out.txt').write_bytes(data)
                 print('SHX_DONE rc', rc, flush=True)
             except Exception as exc:
                 print('SHX_TIMEOUT', exc, flush=True)
@@ -314,7 +321,7 @@ def main():
         print('READY, settling %ds' % settle, flush=True)
         time.sleep(settle)
         dump(vm, 'initial')
-        bootseq = Path(os.environ.get('FX30_NAV_BOOTSEQ', '/root/bootseq.txt'))
+        bootseq = Path(os.environ.get('FX30_NAV_BOOTSEQ', '/nonexistent-no-bootseq-default'))
         crashed = guest_in_exception_monitor(vm.console)
         if bootseq.exists() and not crashed:
             keys = [k.strip().upper() for k in bootseq.read_text().replace('\n', ',').split(',') if k.strip()]

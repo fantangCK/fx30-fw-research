@@ -10,37 +10,35 @@ prepare_only=0
 wildcard=1
 thread_probe=0
 observe=1
-bootseq=1
+bootseq=0
 power_save_off=0
 movie_mode=0
-still_mode=0
-pilot_initrd=
 prefix=ramfx
-mode=runtime
+mode=
 build_args=()
 settle=20
 while (( $# )); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
         --prepare-only) prepare_only=1; shift ;;
-        --stock-control|--layout-probe|--entry-preview|--native-menu|--cp-probe)
-            [[ "$mode" == runtime ]] || { usage >&2; exit 2; }
+        --stock-control|--layout-probe|--entry-preview|--native-menu|--cp-probe|--runtime)
+            [[ -z "$mode" ]] || { usage >&2; exit 2; }
             mode="${1#--}"
             shift ;;
         --thread-probe) thread_probe=1; shift ;;
         --no-thread-probe) thread_probe=0; shift ;; # legacy spelling; probing is already off by default
         --no-observe) observe=0; shift ;;
         --no-bootseq) bootseq=0; shift ;;
+        --bootseq) bootseq=1; shift ;;
         --power-save-off) power_save_off=1; shift ;;
         --movie-mode) movie_mode=1; shift ;;
-        --still-mode) still_mode=1; shift ;;
-        --pilot-initrd) [[ $# -ge 2 ]] || { usage >&2; exit 2; }
-                        pilot_initrd="$2"; shift 2 ;;
         --settle) [[ $# -ge 2 && "$2" =~ ^([0-9]|[1-5][0-9]|60)$ ]] || { usage >&2; exit 2; }
                   settle="$2"; shift 2 ;;
         *) usage >&2; exit 2 ;;
     esac
 done
+
+[[ -n "$mode" ]] || mode=stock-control
 
 die() { echo "[FAIL] $*" >&2; exit 1; }
 case "$mode" in
@@ -67,22 +65,6 @@ if (( ! prepare_only )); then
        pgrep -f '(^|/)python3? ([^ ]*/)?navdriver[.]py ' >/dev/null; then
         die "QEMU or navdriver is still running. Restart WSL before a new experiment."
     fi
-fi
-
-if [[ -n "$pilot_initrd" ]]; then
-    (( ! prepare_only && observe && ! bootseq )) && [[ "$mode" == runtime ]] ||
-        die "Pilot requires a prepared initrd and --no-bootseq."
-    initrd="$(realpath -e -- "$pilot_initrd")" || die "Pilot initrd not found."
-    [[ -f "$initrd" && "$(head -c 6 "$initrd")" == 070701 ]] ||
-        die "Pilot initrd must be a plain newc CPIO."
-    cd -- "$analysis"
-    run="$(mktemp -d "$analysis/menu-runs/pilot-$(date +%Y%m%d-%H%M%S)-XXXX")"
-    FX30_NAV_INITRD="$initrd" FX30_NAV_BOOTSEQ="$run/bootseq.txt" FX30_NAV_WILDCARD=0 \
-        setsid nohup python3 -u "$here/../qemu/kit/navdriver.py" "$run" --seconds "$settle" \
-        > "$run/navdriver.log" 2>&1 < /dev/null &
-    echo "Run: $run"
-    echo "After NAVLOOP_START, use: python3 '$here/../qemu/kit/keypad.py'"
-    exit 0
 fi
 
 sha_check() { printf '%s  %s\n' "$1" "$2" | sha256sum --check --status || die "SHA-256 mismatch: $2"; }
@@ -117,14 +99,13 @@ if (( wildcard )); then
     bash "$here/build-ramfx.sh" "${build_args[@]}" "$source_root" "$run/build"
     install -m 0555 "$run/build/ramfx.so" "$root/simulation/ramfx.so"
 fi
-python3 -B - "$root" "$wildcard" "$thread_probe" "$observe" "$mode" "$still_mode" <<'PY'
+python3 -B - "$root" "$wildcard" "$thread_probe" "$observe" "$mode" <<'PY'
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
 session = root / "simulation/session.sh"
 text = session.read_text()
-text = text.replace("export FX30_NATIVE_STILL=1\n", "")
 baseline = 'export LD_PRELOAD="/simulation/menu-observe.so /simulation/file-media-config.so"'
 if text.count(baseline) != 1:
     raise SystemExit("Expected one standard QEMU app preload line")
@@ -136,8 +117,6 @@ else:
     (root / "simulation/ramfx.so").unlink(missing_ok=True)
 if sys.argv[4] == "0":
     text = text.replace(baseline, 'export LD_PRELOAD="/simulation/file-media-config.so"')
-if sys.argv[6] == "1":
-    text = text.replace("export LD_PRELOAD=", "export FX30_NATIVE_STILL=1\nexport LD_PRELOAD=", 1)
 if sys.argv[3] == "0":
     probes = [line for line in text.splitlines(keepends=True) if "FX30_THREADS_BEGIN" in line]
     if len(probes) != 1 or "FX30_THREADS_END" not in probes[0] or "/task/" not in probes[0]:

@@ -97,8 +97,8 @@ static unsigned key_mask(uint32_t code) {
     if (code == 0x1f1) return 1u << 10;
     /* Original UIBIZ_KEY_TACT_FN is in the same App subscription table. */
     if (code == 0x7095) return 1u << 9;
-    const char *pixel = getenv("FX30_PIXEL_SHIFT_OBSERVE");
-    if (code == 0x71c7 && pixel && !strcmp(pixel, "1")) return 1u << 8;
+    /* Exposure mode dial key: required for movie-mode switching. */
+    if (code == 0x71c7) return 1u << 8;
     /* Original FX30 subscription table has both raw keys; opt-in capture probe only. */
     if (getenv("FX30_CAPTURE_INPUT_PROBE") && !strcmp(getenv("FX30_CAPTURE_INPUT_PROBE"), "1")) {
         if (code == 0xa7) return 1u << 6;
