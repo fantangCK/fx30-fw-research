@@ -211,3 +211,32 @@ OG 功能分为三个，规格递减：
 - 1080p OS：FX30 的 5952x3348 全读出窗口是现成原料，规格待推导
 
 菜单标签已修正为 "4K OG 24/25/30p"。5.76K/1080OS 标签帧率在真机验证前只是占位。
+
+## 2026-12-12 上游重大发现 + 用户三项指示
+
+### 上游 fx30-open-gate-test 已有实测（此前未审阅！）
+- **1080p OS 已真机实测**（contrib/fx30-6.01-1080p-oversample，Gustavo 六段样片）：
+  仅 4 条 Thumb-2 指令补丁，让 1080p 59.94p(NTSC)/50p(PAL) 路径改用驱动模式 0x0820
+  （6K 1:1 读出）替代 0x0B20（3x3 跳采）。实测：中心锐度+32%、细节 ROI +59%、
+  时域 MAD 降 30-38%，FOV 与 4K60 一致。**架构启示：这是 CP 指令补丁路线，
+  不是传感器表路线——与 OG 完全不同的 patching 层面，且只用 2 个 CP RAM 页**
+  帧率覆盖：仅 HD 50/59.94p 路径（不是 a6700 的 24-60p 全段）
+- HDMI 3:2 OG 监看设计（contrib/fx30_hdmi_3x2）、NRT XML 3840x2560 元数据（contrib/fx30_nrt_xml）、
+  OG 坏点/热点修正（ddxbase_fx30_v1，offline-emulated）均已存在
+- **wildcard v1.4**：Wild Shooting/Looks/Setup、Leica looks（CL 移植参考更新）
+
+### 用户指示 1：XAVC HS 选项（"6700 能用 fx30 应该也能"）
+- 现状证据：HS 4:2:2 10-bit 起录即重启（PORT_NOTES）——但视为**可修的 bug 而非物理限制**
+- 新增工作项：HS 重启根因调查（编码器描述符/dual-core 配置在 HS 路径的差异），
+  目标=4K OG 支持 XAVC HS。菜单/文档标注为实验选项
+
+### 用户指示 2：sen_dma/wildcard 方法 QEMU 重试
+- 理由：QEMU 内存布局已修（slab 案后）+ 已确认 CP 表在独立内存对象中真实存在
+- 重试设计：cpprobe 加 wildcard 语义对照（param 顺序/方向标志逐位验证）、
+  只扫已知含表区域（不再全空间盲扫）、区分 retcode/buffer-quiet/hang 三态
+- 若仍死：pilot cp_mem patch-handler 路线在 QEMU 的可行性评估（0x7E 命令注入）
+
+### 工作项重排（OG 主线）
+1. 1080p OS：直接移植上游 L41/L42 方案到 RAM-only 加载链（最简单、已真机验证！）
+2. 4K OG：og-engine 已验证 + HS 修复调查
+3. 5.76K OG：排最后（从未上机）
