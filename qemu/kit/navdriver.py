@@ -171,13 +171,30 @@ def main():
                        "while test -e /tmp/fx30-key.request && test $tries -lt 50; do "
                        "sleep 0.1; tries=$((tries + 1)); done; "
                        "test ! -e /tmp/fx30-key.request); fi" % (code, status))
-            try:
-                out, rc = vm.run(command, timeout=45)
-            except Exception as exc:
-                print('KEY', key, status, 'TIMEOUT', exc, flush=True)
-                return False
-            print('KEY', key, status, 'rc', rc, flush=True)
-            if rc:
+            # rc can be corrupted by OBS serial noise; verify delivery by
+            # checking whether the request file was consumed, retry if not.
+            delivered = False
+            for attempt in range(3):
+                try:
+                    out, rc = vm.run(command, timeout=45)
+                except Exception as exc:
+                    print('KEY', key, status, 'TIMEOUT', exc, flush=True)
+                    rc = 1
+                print('KEY', key, status, 'rc', rc, 'attempt', attempt, flush=True)
+                if not rc:
+                    delivered = True
+                    break
+                try:
+                    chk, crc = vm.run('test -e /tmp/fx30-key.request && echo HELD || echo GONE', timeout=15)
+                    if 'GONE' in chk:
+                        print('KEY', key, status, 'delivered-despite-rc', flush=True)
+                        delivered = True
+                        break
+                    # still held: drop the stale request so the retry is not a double press
+                    vm.run('rm -f /tmp/fx30-key.request', timeout=15)
+                except Exception as exc:
+                    print('KEY', key, status, 'verify-failed', exc, flush=True)
+            if not delivered:
                 return False
         return True
 
