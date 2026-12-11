@@ -127,3 +127,31 @@ cpapp-b.bin 明文区内的指针（如 0xba9160、0x8238af）直接以自身文
 3. lcd32dsq 屏幕布局（CP RAM 站点）
 4. Pilot 模块本体：verify-before-write + 模式状态机 + 菜单
 5. 1080 超采 / 5.76K：同样流程，数据在 cp_1080p_os_tables.h(a6700)语义 + og57n/og57cp 设计
+
+---
+
+## 2026-12-12 QEMU 补丁机器验证突破（本阶段最重要里程碑）
+
+**OG 补丁机器在 QEMU 全链路验证通过**：
+
+1. `ramfx/tools/scan-og-sites.py`：在 live QEMU 内存中定位全部 9 个 OG 补丁站点（9/9），
+   每站点 4 份拷贝。**关键架构发现：CP 表不在 24GB 主 RAM 对象里，而在一个独立的
+   ~1.4GB QEMU 内存 region**（host VA 紧邻主 RAM 之前）——QEMU 把 CP 内存建模为
+   独立 memory object。这解释了 sen_dma 失败之外的第二个事实：guest 侧 /dev/mem
+   扫描需先确认该 region 的 guest 物理映射（fx30_qemu.py 未明示，待查）。
+2. `ramfx/tools/og-engine.py`：**参考补丁引擎**——定位→verify stock→写入→读回校验→
+   失败全量回滚。host 侧对 live QEMU 实测：9/9 站点 write+verify+restore 全部通过。
+   引擎逻辑与真机 cp_mem 版完全同构，只差内存访问通道——**这就是将来 C 模块的参考实现**。
+3. 状态缓存：engine-state.json 按 pid 记录命中地址，二次操作免扫描。
+   拷贝不移动，补丁后 VA 不变——扫描只需 stock 探针（9 个），单遍多探针。
+
+**测试序列纪律更新（用户指示 2026-12-12）**：不再用完整 bootseq 按键序列跑测试，
+改用快速 RAMFX 启动路径。内存内容类实验与开机按键序列无关。
+
+### 下一步（按优先级）
+1. og-engine 全周期实测：status→apply→status→restore→status（扫描后台进行中）
+2. 菜单集成：RAMFX 菜单加 Video Mode 页（Stock/4K OG/5.76K OG/1080 OS），
+   状态机 + imlog 报告；QEMU 内写入通道=host harness 触发或暂不写（先验菜单）
+3. stored records 运行时层 + AP 编码器补丁（真机才需要，QEMU 无法验效果）
+4. C 版 cp_mem 移植（真机）
+5. CL 引擎：gamma/矩阵复合（大工程，排 OG 之后）
