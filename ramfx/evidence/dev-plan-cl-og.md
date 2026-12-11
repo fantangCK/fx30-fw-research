@@ -149,7 +149,7 @@ cpapp-b.bin 明文区内的指针（如 0xba9160、0x8238af）直接以自身文
 改用快速 RAMFX 启动路径。内存内容类实验与开机按键序列无关。
 
 ### 下一步（按优先级）
-1. og-engine 全周期实测：status→apply→status→restore→status（扫描后台进行中）
+1. ~~og-engine 全周期实测~~ **已完成 2026-12-12**：apply→PATCHED→restore→STOCK，
 2. 菜单集成：RAMFX 菜单加 Video Mode 页（Stock/4K OG/5.76K OG/1080 OS），
    状态机 + imlog 报告；QEMU 内写入通道=host harness 触发或暂不写（先验菜单）
 3. stored records 运行时层 + AP 编码器补丁（真机才需要，QEMU 无法验效果）
