@@ -67,7 +67,7 @@ static const struct rowdef {
     },
     [LV_VMODE] = {
         {"Mode: Stock",     ACT_VMODE, 0, AV_ALWAYS},
-        {"Mode: 4K OG 24/25/50p",  ACT_VMODE, 1, AV_ALWAYS},
+        {"Mode: 4K OG 24/25/30p",  ACT_VMODE, 1, AV_ALWAYS},
         {"Mode: 5.76K OG 24/25p",   ACT_VMODE, 2, AV_ALWAYS},
         {"Mode: 1080p OS 24-60p",   ACT_VMODE, 3, AV_ALWAYS},
     },
