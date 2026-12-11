@@ -309,3 +309,29 @@ ZERO-mprotect ZERO-CP-CODE-PATCH。整条链：
 
 **前提**：需要 QEMU 运行中（或现有内存 dump）。扫描工具：ramfx/tools/desc-scan.py +
 og-engine 的 /proc/pid/mem 读取链。
+
+
+## CL 描述符扫描——决定性结论（2026-12-11 晚）
+
+**双重阴性证据，结论确定：FX30 不存在静态描述符数组**
+1. live RAM 锚定扫描（cl-anchor-scan.py）：全镜像跨度 0x108000..0x106c4a8，
+   774,928 个 6x-repeat 候选，gamma 簇锚定命中 **0**
+2. 离线静态文件密度扫描：无过滤条件下全部「高密度簇」均为重叠窗口伪影
+   （同一 u32 长重复串的滑动窗口），无一处存在 stride-28 多主指针数组
+
+**物理定论**：a6700 描述符数组在 CP VA 0x010d8xxx（17.7MB）——
+**超出 FX30 cpapp-b.bin 文件全长（0x106c4a8 = 17.1MB）**。
+描述符是 CP 启动时 runtime 构建的，位于静态镜像之后的 RAM 区。
+**QEMU 不执行 CP → 描述符在 QEMU 中物理上不可能存在。CL 描述符侦察是 QEMU 验证硬边界。**
+
+**可行替代路径（按成本排序）**：
+A. **静态反汇编**：CP 固件代码里必有描述符构建逻辑——反汇编 cpapp-b.bin
+   代码区（反推 0x010d8xxx 区的写入指令），离线还原槽位布局。无需真机。
+   Ghidra/rizin ARM 反汇编，工作量大但路径确定。
+B. **真机内存扫描**：USB RAM-only 链读取 CP 内存（kit 已有内存访问能力），
+   gamma 锚定扫描在真机 live RAM 上一次出结果。需要真机操作窗口。
+C. wildcard a6700 的布局直接移植假设——最廉价但风险最高，仅作 fallback。
+
+**CL 路线图因此重排**：先做 A（静态反汇编，纯 offline），B 作为验证手段。
+QEMU 在 CL 线上的角色收缩为：菜单 UX 验证 + AP 侧引擎逻辑验证（gamma 复合数学、
+状态机、回滚）——凡是「CP 内部结构」相关的一律真机/静态分析。
