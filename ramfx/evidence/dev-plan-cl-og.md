@@ -165,3 +165,33 @@ cpapp-b.bin 明文区内的指针（如 0xba9160、0x8238af）直接以自身文
   b. VMODE 行可用性谓词改为 movie-mode-only（AV 体系已有 still_mode() 检查范式，
      需要找到 movie 状态 getter——appFw 里应有对称接口）
   c. QEMU 侧确认模式切换后 CP 模式表内容是否随模式变化（扫描对照实验）
+
+## 2026-12-12 用户规格澄清：OG 功能族定义与模式指示设计
+
+### 功能族（用户定稿）
+OG 功能分为三个，规格递减：
+| 模式 | 分辨率 | 帧率 | 编码格式 |
+|---|---|---|---|
+| **4K OG**（基础 OG） | 3840×2560 3:2 | 24p/25p/50p(PAL) | **XAVC HS/S/S-I 全支持** |
+| **5.76K OG** | 5760×3840 3:2 | 24p/25p 限定 | 限定规格 |
+| **1080p OS** | 5952×3348 全读出超采→1080p | HD 24-60p | 限定规格 |
+
+（a6700 video_modes 实证注释头完全一致；FX30 v2 kit 验证过 HS 4:2:2 10-bit
+起录重启——FX30 上 HS 支持性需单独验证，不能照搬 a6700）
+
+### 模式指示设计（用户要求，wildcard 机制）
+- **用原厂 Movie File Format 菜单/FN 菜单的文件格式文本来指示当前激活的模式**——
+  wildcard 做法是 dynamic native label override（video_mode_menu.h:1845 起，
+  "Dynamic Native UI File Format Label Overrides"）：改写原厂文件格式项的显示文本，
+  例如 XAVC S 4K 的位置直接显示成 "4K OG" 或带帧率信息
+- 菜单项命名本身携带帧率：a6700 范式 "4K OpenGate (24/25/50p)" / "5.76K OpenGate (24p/25p)"
+- 选择时 toast 反馈（show_toast "Video Mode: ..."）
+- **互斥状态机**：三模式 100% 互斥（video_modes.c:2030，CP idx3/idx10 和 3:2 VDF 不撞车）
+- 帧率限定语义：选了某模式后，不支持的帧率/格式组合应该如何表现
+  （拒绝/回落/隐藏——需读 video_mode_menu.h 的 override 逻辑细节，下轮做）
+
+### 下一步实施顺序更新
+1. 精读 video_mode_menu.h label override 机制 + pilot_menu_ui 接口
+2. FX30 的 Movie File Format RID 定位（对应 a6700 string_*_func_j.uxc 的 FX30 6.01 版本）
+3. 菜单行标签改成带帧率格式："Mode: 4K OG (24/25/50p)" 等
+4. 互斥状态机移植（三模式+Stock 四态）
