@@ -126,7 +126,12 @@ def main():
         out.append("    {0x%xu, 4, %s, %s}," % (a, blob(bytes.fromhex(o)), blob(bytes.fromhex(n))))
     out.append("};\n")
 
-    sys.stdout.write("\n".join(out) + "\n")
+    import re as _re
+    _pat=_re.compile(r"static const uint8_t vb[0-9]+\[[0-9]+\] = \{.*\};$")
+    _blobs=[ln for ln in out if _pat.match(ln)]
+    _rest=[ln for ln in out if not _pat.match(ln)]
+    _hdr=_rest[:5]
+    sys.stdout.write("\n".join(_hdr)+"\n\n"+"\n".join(_blobs)+"\n\n"+"\n".join(_rest[5:])+"\n")
 
 if __name__ == "__main__":
     main()

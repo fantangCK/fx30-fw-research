@@ -150,7 +150,7 @@ itself.
 - The QEMU workspace copy of `cpapp-b.bin` is repacked with a constant **−0x108000
   shift** (the CP image is loaded at base `0x108000` differently). File offsets in the
   QEMU workspace copy ≠ true CP VAs.
-- **Never mix the two.** The table generator (`pilot/modules/videomodes/gen_fx30_og_tables.py`)
+- **Never mix the two.** The table generator (`pilot/modules/opengate/gen_fx30_vm_tables.py`)
   already accepts matches at the shifted offset for the QEMU copy — copy that pattern,
   and always verify actual bytes rather than trusting coordinates.
 
@@ -220,7 +220,7 @@ itself.
 | 5.7K designs (unproven) | `designs/og57n_fx30_v1.json`, `og57cp_fx30_v1.json`, `ogfile57r300m1_fx30_v4.json` |
 | 1080p oversample | `reference/fx30-open-gate-test/contrib/fx30-6.01-1080p-oversample/` |
 | Playback repair (research) | `designs/avdec8k_fx30_v1.json` + `pilot/modules/opengate/check_playback.py` (offline checker/patcher, not a runtime patch) |
-| FX30 CP table generator | `pilot/modules/videomodes/gen_fx30_og_tables.py` → `fx30_og_tables.h` |
+| FX30 CP table generator | `pilot/modules/opengate/gen_fx30_vm_tables.py` → `fx30_vm_tables.h` |
 | Patch engine (QEMU-validated) | `ramfx/tools/og-engine.py` |
 | Mutex state machine reference | `pilot/upstream/modules/video_modes/pilot_video_modes.c` ~line 2030 |
 | Menu label/UX reference | a6700 wildcard `video_mode_menu.h` |

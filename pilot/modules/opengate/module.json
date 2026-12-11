@@ -1,9 +1,13 @@
 {
   "name": "opengate",
-  "description": "Read-only FX30 6.01 Open Gate output table probe",
+  "description": "FX30 video modes: 4K Open Gate 3:2 and HD oversampling, RAM-only manual apply",
   "version": "0.1.0",
   "abi": 2,
-  "devices": ["fx30"],
-  "modules": ["og.so"],
+  "devices": [
+    "fx30"
+  ],
+  "modules": [
+    "pilot_opengate.so"
+  ],
   "requires": []
 }
