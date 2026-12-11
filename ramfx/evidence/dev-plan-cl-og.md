@@ -289,3 +289,23 @@ ZERO-mprotect ZERO-CP-CODE-PATCH。整条链：
    大概率直接可用或微调）；FL2/FL3 休眠表假设验证
 4. 切换引擎 C 实现（照 wildcard 协议，接 ramfx_apply_look_pack）
 5. 菜单接线 + 文件格式栏/创意风格栏标签指示
+
+
+## CL 内存地图扫描——第一轮结果（2026-12-11）
+
+**阴性结果（重要）**：按 a6700 形状（6x同 u32 + tail）盲扫 cpapp-b.bin 明文区，
+唯一像样的命中 0xba4750（main=0xdf4e2c）已证伪——0xdf_xxxx 区域是 **ASCII 字符串/日志指针表**
+（Interruption in command received、INPUT_CP_010M 等），重复模式来自日志指针表的
+默认字符串重复，非数据表描述符。a6700 形状的静态盲扫在 FX30 文件镜像上不可行。
+
+**根本原因推断**：a6700 的描述符数组位于运行时 RAM（CP VA 0x010d8xxx，~16.9MB），
+不一定存在于静态加载镜像中——可能是运行时构建的。wildcard 的全部工作都在 live RAM 上。
+
+**修正后的路线（锚定反查法）**：
+1. gamma-bridge3 已验证：先在 live RAM 定位 gamma 地标的真实 VA（QEMU 内存扫描，og-engine 基建现成）
+2. 用地标 VA 作为搜索钥匙：扫描全内存找 6x该 VA + tail 的 28 字节结构——
+   目标化搜索，假阳性率趋零（字符串指针不会恰好指向 gamma 表）
+3. 找到描述符数组后，数组内部结构给出全部槽位地图，进而反推 pmap/mode 表
+
+**前提**：需要 QEMU 运行中（或现有内存 dump）。扫描工具：ramfx/tools/desc-scan.py +
+og-engine 的 /proc/pid/mem 读取链。
