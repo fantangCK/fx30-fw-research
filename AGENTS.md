@@ -20,6 +20,21 @@ dumps/                    # 固件 dump（不入库）
 上游基础：[chocotan/fx30-qemu](https://github.com/chocotan/fx30-qemu)（MIT），
 本仓库的 QEMU 工作是对它的增强（RAW 补丁、交互导航、速度优化、组合补丁）。
 
+## WSL /root 布局（2026-12-12 整理后）
+
+```
+/root/fx30/         QEMU 运行时（fx30-qemu 仓库副本 + runtime/analysis，勿动）
+/root/qemu/kit/     交互工具权威版（keypad.py/navdriver.py/install.sh）
+/root/ramfx-src/    RAMFX 模块源码（非 git，唯一副本，勿删）+ start.sh 现役流程
+/root/ramfx-build/  RAMFX 编译输出（可重建）
+/root/bin/          legacy 快速启动器 fx30-start*.sh
+/root/scripts/      一次性实验脚本存档（含 README；多数硬编码已失效路径）
+/root/archive/      历史实验归档
+/root/upstream/     Pilot-fx30 git clone（giggity-flip/Pilot-fx30）
+```
+已删除：pilot-build(17G)、build(629M)、images/logs/frames/cp-scan/ogscan-ref/reports/sync
+——全部可重建或纯实验碎片。编译产物勿再堆放 /root 顶层。
+
 ## 关键工作流（agent 复现用）
 
 ### 构建/部署（完整流程见 docs/qemu.md）
