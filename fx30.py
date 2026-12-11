@@ -69,60 +69,96 @@ def uninstall_libusbk():
 FEATURE_ITEMS = [
     {
         "num": 1, "group": "OG 功能", "subgroup": None,
+        "command": "OG: apply",
+        "description": "解锁：写入 4K open gate RAM 补丁。",
+        "notice": "高风险 RAM 写入。公开 kit 只支持 FX30 6.01；拔电池 10 秒恢复。执行前相机设为 XAVC S 4K 24p/25p，保持开机。",
+        "script": "fx30_open_gate.py", "args": ["apply", "--yes"],
+    },
+    {
+        "num": 2, "group": "OG 功能", "subgroup": None,
+        "command": "OG: putback",
+        "description": "恢复：撤销 open gate RAM 补丁。",
+        "notice": "写入 RAM 回滚值。执行过程中相机保持开机；拔电池 10 秒也可恢复 stock。",
+        "script": "fx30_open_gate.py", "args": ["putback", "--yes"],
+    },
+]
+
+DEV_ITEMS = [
+    {
+        "num": 1,
         "command": "OG: plan",
         "description": "查看 open gate 实现方式、版本边界和安全步骤。",
         "notice": "只显示流程和边界，不连接相机。",
         "script": "fx30_open_gate.py", "args": ["plan"],
     },
     {
-        "num": 2, "group": "OG 功能", "subgroup": None,
+        "num": 2,
         "command": "OG: check",
         "description": "只读检查 open gate 内存补丁状态。",
         "notice": "连接相机并读取状态。不写内存，不写 PDT，不写固件。",
         "script": "fx30_open_gate.py", "args": ["check"],
     },
     {
-        "num": 3, "group": "OG 功能", "subgroup": None,
+        "num": 3,
         "command": "OG: dump",
         "description": "只读导出传感器、编码器和屏幕状态。",
         "notice": "连接相机并读取状态。不写内存，不写 PDT，不写固件。",
         "script": "fx30_open_gate.py", "args": ["dump"],
     },
     {
-        "num": 4, "group": "OG 功能", "subgroup": None,
+        "num": 4,
         "command": "OG: apply --dry-run",
         "description": "模拟 4K open gate 补丁流程，不写入相机。",
         "notice": "本地模拟公开 kit 的步骤和 guard，不连接相机。",
         "script": "fx30_open_gate.py", "args": ["apply", "--dry-run"],
     },
     {
-        "num": 5, "group": "OG 功能", "subgroup": None,
-        "command": "OG: apply",
-        "description": "写入 4K open gate RAM 补丁。",
-        "notice": "高风险 RAM 写入。公开 kit 只支持 FX30 6.01；拔电池 10 秒恢复。执行前相机设为 XAVC S 4K 24p/25p，保持开机。",
-        "script": "fx30_open_gate.py", "args": ["apply", "--yes"],
+        "num": 5,
+        "command": "CL: plan",
+        "description": "查看 Creative Look 内存捕获的区域和安全边界。",
+        "notice": "只显示捕获计划，不连接相机。",
+        "script": "fx30_cl_capture.py", "args": ["plan"],
     },
     {
-        "num": 6, "group": "OG 功能", "subgroup": None,
-        "command": "OG: putback",
-        "description": "撤销 open gate RAM 补丁。",
-        "notice": "写入 RAM 回滚值。执行过程中相机保持开机；拔电池 10 秒也可恢复 stock。",
-        "script": "fx30_open_gate.py", "args": ["putback", "--yes"],
+        "num": 6,
+        "command": "CL: capture",
+        "description": "真机捕获 CL 内存参数（只读 helper，会话内自删）。",
+        "notice": "连接相机并部署只读捕获库。RAM-only：不写 flash，会话结束即删除。需要先装好 Zadig 驱动。",
+        "script": "fx30_cl_capture.py", "args": ["capture", "--go", "--firmware-shown", "6.01"],
+    },
+    {
+        "num": 7,
+        "command": "CL: analyze",
+        "description": "离线扫描捕获结果（U0D 矩阵链 / gamma 曲线）。",
+        "notice": "纯本地离线分析，不连接相机。需要输入会话目录。",
+        "script": "fx30_cl_capture.py", "args": ["analyze"],
+        "prompt_session_dir": True,
     },
 ]
 
+
 FEATURE_BY_ID = {str(item["num"]): item for item in FEATURE_ITEMS}
+DEV_BY_ID = {str(item["num"]): item for item in DEV_ITEMS}
 
 
-def execute(choice):
-    item = FEATURE_BY_ID.get(choice)
+def execute(choice, table):
+    item = table.get(choice)
     if item is None:
         print("无效选择。")
         input("按回车继续。")
         return
     action = f'{item["command"]} --- {item["description"]}'
+    args = list(item["args"])
+    if item.get("prompt_session_dir"):
+        print("会话目录形如 reference/fx30-open-gate-test/windows/camera_private/CT6_***_fx30_clcap")
+        session_dir = input("输入会话目录路径: ").strip()
+        if not session_dir:
+            print("已取消。")
+            input("按回车返回。")
+            return
+        args = args + [session_dir]
     if confirm_execution(action, item["notice"]):
-        core.run_tool(item["script"], item["args"])
+        core.run_tool(item["script"], args)
         input("\n按回车返回。")
 
 
@@ -136,6 +172,7 @@ def feature_menu():
         print("=" * 64)
         print("功能解锁（RAM-only / 只读）")
         print("=" * 64)
+        print("本菜单只做解锁与恢复；测试/诊断语句在开发选项里。")
         print("提醒：RAM 补丁会写相机内存；拔电池 10 秒恢复；只在支持版本执行。")
         print("持久化修改（PDT/固件/Pilot）已移至 fx30_flash.py。")
         print("-" * 64)
@@ -148,7 +185,28 @@ def feature_menu():
         choice = input("输入数字: ").strip()
         if choice == "0":
             return
-        execute(choice)
+        execute(choice, FEATURE_BY_ID)
+
+
+def dev_menu():
+    while True:
+        clear_screen()
+        print("=" * 64)
+        print("开发选项（仅做开发使用）")
+        print("=" * 64)
+        print("警告：本菜单是逆向工程的测试/诊断语句，不是用户功能。")
+        print("输出仅供开发分析；除非你知道自己在做什么，否则不要使用。")
+        print("-" * 64)
+
+        for item in DEV_ITEMS:
+            print_feature_row(item["num"], item["command"], item["description"])
+
+        print("  0. 返回")
+
+        choice = input("输入数字: ").strip()
+        if choice == "0":
+            return
+        execute(choice, DEV_BY_ID)
 
 
 def menu():
@@ -160,7 +218,8 @@ def menu():
         print("  1. 下载 Zadig")
         print("  2. 检查环境")
         print("  3. 功能解锁")
-        print("  4. 卸载 libusbK")
+        print("  4. 开发选项（仅做开发使用）")
+        print("  5. 卸载 libusbK")
         print("  0. 关闭")
         print("-" * 64)
         print("持久化修改（PDT/固件/Pilot）：python3 fx30_flash.py")
@@ -176,6 +235,8 @@ def menu():
         elif choice == "3":
             feature_menu()
         elif choice == "4":
+            dev_menu()
+        elif choice == "5":
             if confirm_execution("卸载 libusbK", "需要管理员 PowerShell。脚本会删除检测到的 libusbK 驱动包。"):
                 uninstall_libusbk()
         elif choice == "0":
