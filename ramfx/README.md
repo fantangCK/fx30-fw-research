@@ -41,12 +41,16 @@ soname 同步区分，避免与 QEMU 探针构建混淆。构建内嵌硬门：
 新开 QEMU 实验前按仓库约定先完整重启 WSL。进入 Ubuntu，以 root 在仓库根目录运行：
 
 ```bash
-bash ramfx/start.sh --prepare-only       # 只打包，不启动
-bash ramfx/start.sh                      # 旧的终端 RAW 门控实验
-bash ramfx/start.sh --stock-control      # 原厂对照，不加载 RAMFX
+bash ramfx/start.sh                  # 默认 = 纯原厂（stock-control），零启动序列
+bash ramfx/start.sh --prepare-only   # 只打包，不启动
+bash ramfx/start.sh --runtime        # 旧的终端 RAW 门控实验
 bash ramfx/start.sh --entry-preview  # 只验证入口可见
 bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
 ```
+
+默认不启用 pilot/ramfx 任何 mod，开机后无任何自动按键序列；
+相机落在出厂首次向导属正常（Backup 不持久，见 RAMFX-HANDOFF.md §2）。
+会话交接与新 AI 开场提示词：[RAMFX-HANDOFF.md](RAMFX-HANDOFF.md)。
 
 已有 QEMU 正在运行时，启动模式会拒绝执行。测试 initrd 使用经 SHA-256 校验的原厂 `appFw.so` 和 CP 镜像；不会修改已有测试卡、guest root 或 `ui.cpio`。guest `/proc` 线程扫描默认关闭；只有明确诊断需要时才加 `--thread-probe`（旧拼写 `--no-thread-probe` 仍接受但已是默认行为）。
 
