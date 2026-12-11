@@ -6,7 +6,9 @@ h = shutter half, s = shutter full, t = delete/trash, d = dump screen, q = quit 
 Keys queue up in /tmp/navq/ and execute in order - type ahead freely.
 """
 import os
+import select
 import sys
+import tempfile
 import time
 import tty
 import termios
@@ -25,8 +27,14 @@ KEYS = {'\r': 'ENTER', '\n': 'ENTER', 'm': 'MENU', 'M': 'MENU',
 def send(cmd):
     os.makedirs(QDIR, exist_ok=True)
     name = os.path.join(QDIR, '%020d' % (time.time_ns(),))
-    with open(name, 'w') as f:
-        f.write(cmd)
+    fd, pending = tempfile.mkstemp(prefix='.', dir=QDIR)
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(cmd)
+        os.replace(pending, name)
+    finally:
+        if os.path.exists(pending):
+            os.unlink(pending)
 
 
 def main():
@@ -36,11 +44,20 @@ def main():
     try:
         tty.setraw(fd)
         while True:
-            ch = sys.stdin.read(1)
-            if ch in ('q', 'Q'):
+            ch = os.read(fd, 1).decode('ascii', errors='replace')
+            if ch in ('', 'q', 'Q', '\x03', '\x04'):
                 break
             if ch == '\x1b':
-                seq = ch + sys.stdin.read(2)
+                if not select.select([fd], [], [], 0.05)[0]:
+                    continue
+                prefix = os.read(fd, 1)
+                if prefix not in (b'[', b'O'):
+                    if prefix in (b'q', b'Q', b'\x03', b'\x04'):
+                        break
+                    continue
+                if not select.select([fd], [], [], 0.05)[0]:
+                    continue
+                seq = '\x1b[' + os.read(fd, 1).decode('ascii', errors='replace')
                 cmd = ARROWS.get(seq)
                 if cmd:
                     send(cmd)

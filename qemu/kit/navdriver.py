@@ -164,37 +164,30 @@ def main():
                 print('GUEST_EXCEPTION: input stopped before', key, status, flush=True)
                 return False
             # Preserve the pending edge if the guest's input worker stops.
-            command = ("if test -e /tmp/fx30-key.request; then false; else "
+            command = ("if test -e /tmp/fx30-key.request; then echo FX30_KEY_BLOCKED; "
+                       "elif "
                        "echo '%s %d' > /tmp/fx30-key.request.new && "
-                       "mv /tmp/fx30-key.request.new /tmp/fx30-key.request && ("
+                       "mv /tmp/fx30-key.request.new /tmp/fx30-key.request; then "
+                       "echo FX30_KEY_QUEUED; "
                        "sleep 0.8; tries=0; "
                        "while test -e /tmp/fx30-key.request && test $tries -lt 50; do "
                        "sleep 0.1; tries=$((tries + 1)); done; "
-                       "test ! -e /tmp/fx30-key.request); fi" % (code, status))
-            # rc can be corrupted by OBS serial noise; verify delivery by
-            # checking whether the request file was consumed, retry if not.
-            delivered = False
-            for attempt in range(3):
-                try:
-                    out, rc = vm.run(command, timeout=45)
-                except Exception as exc:
-                    print('KEY', key, status, 'TIMEOUT', exc, flush=True)
-                    rc = 1
-                print('KEY', key, status, 'rc', rc, 'attempt', attempt, flush=True)
-                if not rc:
-                    delivered = True
-                    break
-                try:
-                    chk, crc = vm.run('test -e /tmp/fx30-key.request && echo HELD || echo GONE', timeout=15)
-                    if b'GONE' in chk if isinstance(chk, bytes) else 'GONE' in chk:
-                        print('KEY', key, status, 'delivered-despite-rc', flush=True)
-                        delivered = True
-                        break
-                    # still held: drop the stale request so the retry is not a double press
-                    vm.run('rm -f /tmp/fx30-key.request', timeout=15)
-                except Exception as exc:
-                    print('KEY', key, status, 'verify-failed', exc, flush=True)
-            if not delivered:
+                       "if test -e /tmp/fx30-key.request; then echo FX30_KEY_PENDING; "
+                       "else echo FX30_KEY_CONSUMED; fi; else echo FX30_KEY_WRITE_FAILED; fi"
+                       % (code, status))
+            try:
+                out, rc = vm.run(command, timeout=45)
+            except Exception as exc:
+                print('KEY', key, status, 'UNKNOWN', exc, flush=True)
+                return False
+            if isinstance(out, bytes):
+                out = out.decode('ascii', errors='replace')
+            # Match complete lines so the echoed command cannot acknowledge itself.
+            markers = {line.strip() for line in out.splitlines()}
+            state = next((s for s in ('BLOCKED', 'WRITE_FAILED', 'PENDING', 'CONSUMED', 'QUEUED')
+                          if 'FX30_KEY_' + s in markers), 'UNKNOWN')
+            print('KEY', key, status, state, 'rc', rc, flush=True)
+            if state != 'CONSUMED':
                 return False
         return True
 

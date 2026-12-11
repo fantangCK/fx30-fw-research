@@ -357,3 +357,27 @@ QEMU 在 CL 线上的角色收缩为：菜单 UX 验证 + AP 侧引擎逻辑验�
 sen_dma_transfer 读一块已知 CP 表区 → 核对内容。三态判定：返回码错/静默无数据/挂死。
 QEMU 无 DMA 硬件模拟，预期失败——但失败方式决定真机路径设计。
 boot 参数：--power-save-off 已纳入标准启动。
+
+
+## DMA 模拟三路线评估（2026-12-11 深夜，回答「QEMU 如何开 DMA 模拟」）
+
+**上游重大发现：fx30-qemu/tools/fx30_cp_cpu.py (329 行) —— 契约式 Unicorn CP 仿真器已存在**：
+- 可执行 5 个 CP 函数：LOOKUP/PATCHER/SELECTOR/MOVIE_MAPPER/CAPABILITY
+- 内存地图已部分解码：MODE_TABLE=0xD10D68, MODE_COLUMNS=0x1039938,
+  PATCH_TABLE=0x1038D1C, VTABLE=0xD10C4C, 描述符区 0x1123DE8..0x112420C（265 个，u32 stride-4，
+  由静态指针数组 0x1038904[261]+0x10388F0[4] 索引）, CONTROLLER_SLOT=0x13BD0D8
+- PATCHER 仿真会真实执行描述符写入（desc+2 单字节=模式索引字节）——这是传感器模式描述符，
+  与 a6700 的 28 字节 gamma 管线描述符是**两套不同结构**
+- test_fx30_cp_opengate.py 已用仿真验证 OG 逻辑——对 OG 线直接有用
+
+**三路线对比**：
+A. QEMU 硬件 DMA 设备模型：逆向内核驱动 MMIO 接口+写 QEMU device——数周成本，
+   且即使完美，CP 不执行→runtime 结构仍缺席→对 CL 核心侦察无帮助。**不推荐**
+B. 用户态 memcpy shim：LD_PRELOAD/patch libsencore 把 sen_dma_transfer 换成 memcpy。
+   CP 镜像在 QEMU 主 DRAM 中真实存在（扫描实证），读写能端到端跑——
+   可验证 wildcard 全部软件逻辑（对齐/读改写/校验/状态机）。**推荐先跑，成本低**
+C. 扩展 fx30_cp_cpu.py 仿真 CP boot 至构建 runtime 结构：理论可离线算出真机布局，
+   连相机扫描都可能省掉——但 boot 碰硬件外设会卡，需建模外设，深坑。**方向正确，渐进投入**
+
+**结论：B 验证软件逻辑 + C 渐进扩展 + 真机扫描兜底 = CL 完整验证策略。
+A（硬件 DMA 模拟）投入产出比最差，放弃。**
