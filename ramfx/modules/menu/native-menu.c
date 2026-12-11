@@ -32,11 +32,11 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VMODE };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE };
 enum { AV_ALWAYS, AV_RAW, AV_BURST };
 #define SLOT_COUNT 6
-#define LEVEL_COUNT 4
+#define LEVEL_COUNT 5
 static const struct rowdef {
     const char *label;
     uint8_t action, value, avail;
@@ -45,6 +45,7 @@ static const struct rowdef {
         {"RAW Settings",   ACT_OPEN,  LV_RAW,   AV_ALWAYS},
         {"Burst Settings", ACT_OPEN,  LV_BURST, AV_ALWAYS},
         {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
+        {"Video Modes",    ACT_OPEN,  LV_VMODE, AV_ALWAYS},
     },
     [LV_RAW] = {
         {"RAW: Lossless",     ACT_RAW, 1, AV_RAW},
@@ -64,8 +65,14 @@ static const struct rowdef {
         {"Looks: Fujifilm", ACT_LOOK, 2, AV_ALWAYS},
         {"Looks: Leica",    ACT_LOOK, 3, AV_ALWAYS},
     },
+    [LV_VMODE] = {
+        {"Mode: Stock",     ACT_VMODE, 0, AV_ALWAYS},
+        {"Mode: 4K OG",     ACT_VMODE, 1, AV_ALWAYS},
+        {"Mode: 5.76K OG",  ACT_VMODE, 2, AV_ALWAYS},
+        {"Mode: 1080p OS",  ACT_VMODE, 3, AV_ALWAYS},
+    },
 };
-static const uint8_t level_count[LEVEL_COUNT] = {3, 3, 5, 4};
+static const uint8_t level_count[LEVEL_COUNT] = {4, 3, 5, 4, 4};
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
 static const uint32_t stock_rids[9] = {
@@ -104,6 +111,7 @@ static char action_text[SLOT_COUNT][32];
 static _Thread_local int rendering_actions;
 static int cur_level;
 static int cur_pack;
+static int cur_vmode;
 static uint32_t last_refresh_flags;
 static int have_refresh_flags;
 
@@ -112,6 +120,12 @@ static int have_refresh_flags;
 __attribute__((weak, visibility("default"))) int ramfx_apply_look_pack(int pack)
 {
     fprintf(stderr, "FX30_RAMFX_LOOK pack=%d engine=stub\n", pack);
+    return 0;
+}
+
+__attribute__((weak, visibility("default"))) int ramfx_apply_video_mode(int mode)
+{
+    fprintf(stderr, "FX30_RAMFX_VMODE mode=%d engine=stub\n", mode);
     return 0;
 }
 
@@ -225,6 +239,8 @@ static void snapshot_labels(void)
                                drive == 1 && speed == r->value);
         else if (r->action == ACT_LOOK)
             active = cur_pack == (int)r->value;
+        else if (r->action == ACT_VMODE)
+            active = cur_vmode == (int)r->value;
         snprintf(action_text[i], sizeof(action_text[i]), "%s%s",
                  r->label, active ? " *" : "");
     }
@@ -379,6 +395,11 @@ static uint32_t confirm(void *ctrl, void *event)
     case ACT_LOOK:
         cur_pack = r->value;
         ramfx_apply_look_pack(r->value);
+        close_list(ctrl);
+        return 1;
+    case ACT_VMODE:
+        cur_vmode = r->value;
+        ramfx_apply_video_mode(r->value);
         close_list(ctrl);
         return 1;
     case ACT_RAW:
