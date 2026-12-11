@@ -113,6 +113,36 @@ label overrides (the file-format menu entry itself displays the active mode, e.g
 what frame rates it allows. Same enforcement for codec: XAVC HS must be refused while OG
 is active until the restart bug is fixed.
 
+### 2.1a UX enforcement - implementation status (2026-12-11)
+
+**Done (framework-portable, no FX30 reversing needed):**
+- Toast notifications on every mode transition, incl. the fps/codec restriction
+  reminder ("XAVC S 4K 23.98p/25p only") - uses `pilot_canvas_text_set_v1` /
+  `pilot_ui_text_show_v1` dlsym fallback chain, silent if absent.
+- Mode enum labels in the Pilot menu carry the allowed rates
+  ("4K Open Gate (24/25p)", "HD oversample 50/60p").
+
+**NOT done - each is an independent FX30 reversing track (a6700 offsets do NOT transfer):**
+1. **RID label overrides** (native File Format menu shows the active mode).
+   Framework API exists (`pilot_ui_set_rid_override_v1` in menu_ui). Missing:
+   FX30 RID numbers for the five XAVC format entries. FX30 uxc files
+   (`/usr/share/app/string_english*.uxc`) are plaintext but contain only an
+   incrementing u16 index + text, no RID keys; the RID binding lives in appFw
+   or menu-structure binaries. Track: find how appFw references the uxc index
+   for the File Format rows, derive RIDs.
+2. **Settings read/write** (`read_movie_setting`-equivalent getter/setter
+   offsets in FX30 appFw.so). Needed for: apply-time preflight refusal
+   (S&Q active, Proxy on, wrong format/fps), forcing format+rate at switch,
+   and revert-to-stock on S&Q entry. Track: xref the movie menu enum handlers
+   in appFw.so.
+3. **Menu item hiding / greying** (upstream patches per-item callback slots at
+   fixed appFw offsets). Track: find FX30 movie-menu item table.
+4. **XAVC HS hard refusal while OG active** - depends on track 2.
+
+Until tracks 2-4 land, enforcement is advisory-only: toasts + labels + docs.
+The user can still select 30p or HS after OG is applied and get corrupt
+output or a reboot. This gap must be stated in any release notes.
+
 ### 2.2 Mutual exclusion state machine
 
 Modes are mutually exclusive: Stock ↔ 4K OG ↔ 1080p OS ↔ (5.7K experimental).

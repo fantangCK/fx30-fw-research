@@ -63,6 +63,19 @@ static void vlogf(const char *what, int rc)
     vlog(b);
 }
 
+/* ---------- toast (framework-level, degrades silently if absent) ---------- */
+static void toast(const char *text)
+{
+    typedef PilotStatus (*ctext_fn)(const char *, int, int, int, int, const char *, uint32_t);
+    typedef PilotStatus (*show_fn)(const char *, uint32_t);
+    union { void *o; ctext_fn f; } c;
+    c.o = dlsym(RTLD_DEFAULT, "pilot_canvas_text_set_v1");
+    if (c.o) { (void)c.f("ogate", 0, 36, 480, 32, text, 4000); return; }
+    union { void *o; show_fn f; } sh;
+    sh.o = dlsym(RTLD_DEFAULT, "pilot_ui_text_show_v1");
+    if (sh.o) (void)sh.f(text, 4000);
+}
+
 /* ---------- cp primitives ---------- */
 static int cp_read(uint32_t addr, void *out, size_t len)
 {
@@ -437,11 +450,20 @@ static void on_apply(PilotUiOption *opt, void *user)
     (void)pilot_ui_hide_busy();
     g_busy = 0;
     if (rc == 0) {
-        opt->action_text = g_desired == VM_STOCK ? "Stock active" :
-                           g_desired == VM_OG4K ? "OG active" : "HD OS active";
+        if (g_desired == VM_OG4K) {
+            opt->action_text = "OG active";
+            toast("Open Gate 3:2 - XAVC S 4K 23.98p/25p only");
+        } else if (g_desired == VM_HDOS) {
+            opt->action_text = "HD OS active";
+            toast("HD oversample - 50p/59.94p paths only");
+        } else {
+            opt->action_text = "Stock active";
+            toast("Video mode: stock");
+        }
         vlogf("mode switched to", g_desired);
     } else {
         opt->action_text = "Failed; rolled back";
+        toast("Video mode switch failed - rolled back");
         vlogf("mode switch failed", rc);
     }
 }
