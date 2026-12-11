@@ -381,3 +381,28 @@ C. 扩展 fx30_cp_cpu.py 仿真 CP boot 至构建 runtime 结构：理论可离�
 
 **结论：B 验证软件逻辑 + C 渐进扩展 + 真机扫描兜底 = CL 完整验证策略。
 A（硬件 DMA 模拟）投入产出比最差，放弃。**
+
+
+## B 方案 memcpy shim 实施规格 + 首轮实测（2026-12-11 深夜）
+
+**实测数据（运行中实例 pid 58）**：
+- RAM 区：host VA 0x7ccb17e00000，size 0x600000000（24GB 单区）
+- cpapp 镜像基址：host VA 0x7ccb29e6f948 = RAM 区偏移 0x1206f948（~288MB 处）
+- 若 1:1 映射 GPA 0x40000000 起 → 镜像 GPA ~0x5206f948（每次 boot 会变！）
+
+**关键架构认知（shim 设计前提）**：
+1. cpapp 镜像在 QEMU 主 DRAM 里的副本其实是 initrd/tmpfs 内容（/cp/cpapp-b.bin 文件），
+   不是硬件放置的 CP 内存——**位置每次 boot 浮动，shim 必须动态扫描定位，不能硬编码 GPA**
+2. og-engine 验证时发现的 OG 站点副本在「独立 CP 内存对象」（非 24GB 主 RAM）——
+   疑似 sony-native patch 在机器初始化时创建的 CP 内存区。**B 开工第一步：
+   枚举 QEMU 进程全部内存映射（/proc/pid/maps 全量），找出 CP 内存对象区，
+   确认 kit 物理地址（0xc79440 等）在那些对象里的布局**——这决定 shim memcpy 的目标地址体系
+3. guest 内 /dev/mem 能否访问取决于内核配置与内存拓扑——需先用 SHX 查 cat /proc/iomem
+
+**shim 设计草案**：
+- 静态 aarch64 二进制 cp-test，编译进 initrd（重建+快速重启，~3 分钟成本）
+- 流程：mmap /dev/mem → 按 CP 内存对象布局 memcpy 读写 → wildcard 式对齐/读改写/回读校验
+- 对照组：host 侧 og-engine 式 /proc/pid/mem 独立验证同一地址——双向印证
+- sen_dma 语义包装：sen_dma_shim(dir, cp_va, buf, len) 内部=memcpy+对齐处理，
+  接口形状与 wildcard 完全一致——**CL 引擎代码可以不加修改地在 shim 上跑，
+  真机上只换实现不换逻辑**（这正是 B 的核心价值）

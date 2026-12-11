@@ -4,12 +4,29 @@
 
 完整部署和故障排除见 [`docs/qemu.md`](../docs/qemu.md)。
 
+## 统一启动入口
+
+按项目约定先完整重启 WSL，再在 Ubuntu 中以 root 从仓库根目录运行：
+
+```bash
+bash qemu/start.sh          # RAMFX 原生菜单
+bash qemu/start.sh manual   # 不发送任何启动按键
+bash qemu/start.sh movie    # 尝试切换动态影像，需看画面确认
+bash qemu/start.sh stock    # 原厂对照
+```
+
+Windows 用 `qemu\fx30-start.bat`，可传相同的模式参数。所有模式都使用
+`ramfx/start.sh` 的打包和启动流程，默认不执行省电菜单长序列。
+`kit/fx30-start*.sh` 是已安装环境的旧入口，Pilot 启动脚本用于独立实验；
+日常启动不再使用这些脚本。
+
 ## 被 git 跟踪的内容
 
 ```text
 qemu/
   README.md           本文件
-  fx30-start.bat      Windows 一键启动（调用 WSL 内 fx30-start.sh）
+  start.sh            WSL 统一启动入口
+  fx30-start.bat      Windows 入口，转发到 start.sh
   build-qemu-wsl*.sh  QEMU 编译参考脚本
   kit/                增强套件：overlay、交互工具和安装脚本
     install.sh        安装到 fx30-qemu 克隆
