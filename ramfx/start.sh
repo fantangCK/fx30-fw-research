@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash $0 [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu] [--thread-probe] [--no-observe] [--no-bootseq] [--power-save-off] [--settle SECONDS]"
+    echo "Usage: bash $0 [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu] [--thread-probe] [--no-observe] [--no-bootseq] [--power-save-off] [--movie-mode] [--settle SECONDS]"
 }
 
 prepare_only=0
@@ -12,6 +12,7 @@ thread_probe=0
 observe=1
 bootseq=1
 power_save_off=0
+movie_mode=0
 prefix=ramfx
 mode=runtime
 build_args=()
@@ -29,6 +30,7 @@ while (( $# )); do
         --no-observe) observe=0; shift ;;
         --no-bootseq) bootseq=0; shift ;;
         --power-save-off) power_save_off=1; shift ;;
+        --movie-mode) movie_mode=1; shift ;;
         --settle) [[ $# -ge 2 && "$2" =~ ^([0-9]|[1-5][0-9]|60)$ ]] || { usage >&2; exit 2; }
                   settle="$2"; shift 2 ;;
         *) usage >&2; exit 2 ;;
@@ -128,6 +130,9 @@ mv -n -- "$scratch/ui.cpio" "$initrd"
 [[ ! -e "$scratch/ui.cpio" ]] || die "Initrd path already exists: $initrd"
 if (( observe && bootseq )); then
     bootseq_keys='ENTER,DELETE,MENU,UP'
+    if (( movie_mode )); then
+        bootseq_keys=EXPOSURE_MODE,ENTER,DELETE,MENU,UP
+    fi
     if (( power_save_off )); then
         for ((i = 0; i < 21; i++)); do
             bootseq_keys+=',DOWN'
