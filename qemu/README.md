@@ -9,14 +9,16 @@
 按项目约定先完整重启 WSL，再在 Ubuntu 中以 root 从仓库根目录运行：
 
 ```bash
-bash qemu/start.sh          # RAMFX 原生菜单
-bash qemu/start.sh manual   # 不发送任何启动按键
-bash qemu/start.sh movie    # 尝试切换动态影像，需看画面确认
-bash qemu/start.sh stock    # 原厂对照
+bash qemu/start.sh          # 原厂对照，不加载 RAMFX/Pilot
+bash qemu/start.sh -ramfx   # 加载 RAMFX 原生菜单，不自动按键
+bash qemu/start.sh -pilot /path/to/prepared-pilot.cpio
+bash qemu/start.sh -still   # 显式启用上游静态摄影启动桥
 ```
 
-Windows 用 `qemu\fx30-start.bat`，可传相同的模式参数。所有模式都使用
-`ramfx/start.sh` 的打包和启动流程，默认不执行省电菜单长序列。
+Windows 用 `qemu\fx30-start.bat`，可传相同的模式参数。默认不回放按键；
+`-pilot` 使用已注入 Pilot 的独立镜像，不会临时向基线镜像注入。
+默认不启用上游 `FX30_NATIVE_STILL` 启动桥，保留固件原生的动态影像启动行为。
+预打包的 Pilot 镜像沿用打包时的模式配置。
 `kit/fx30-start*.sh` 是已安装环境的旧入口，Pilot 启动脚本用于独立实验；
 日常启动不再使用这些脚本。
 

@@ -406,3 +406,30 @@ A（硬件 DMA 模拟）投入产出比最差，放弃。**
 - sen_dma 语义包装：sen_dma_shim(dir, cp_va, buf, len) 内部=memcpy+对齐处理，
   接口形状与 wildcard 完全一致——**CL 引擎代码可以不加修改地在 shim 上跑，
   真机上只换实现不换逻辑**（这正是 B 的核心价值）
+
+
+## B 路线侦查——内存拓扑实测记录（2026-12-12 凌晨，pid 58 实例）
+
+**QEMU 进程内存映射实测**：
+- 24576MB @0x7ccb17e00000 = guest RAM 本体（-m 24576 单区）
+- **1422MB @0x7ccab6b48000 = 谜之对象**：内含 cpapp 副本（偏移 0x82453c，非页对齐），
+  开头有 ASCII hex 串（0707010000FDBA00 文本形式）——og-engine 的 OG 站点副本就在这里
+- 1023MB @0x7cd120000000 = **TCG 翻译代码缓存**（开头是 x86_64 指令，tb-size=1024 实证）
+- 64MB x2 等更小对象若干
+
+**DTB 实测**：memory@40000000 节点 reg=<0x04 0x00 0x02 0x00>——
+若 address/size-cells=2：base=0x400000000(16GB) size=0x200000000(8GB)。
+**guest DRAM 在高地址（仿相机内存拓扑），低位 0x108000+ 的 CP 物理地址不在 guest RAM 里**
+
+**三大未解问题（下轮第一步，按序）**：
+1. **console.log 开机段就有内核内存布局信息**——离线在磁盘上，直接 grep
+   Memory/zone/cma/memblock 行即可回答大半问题，零成本但还没做
+2. 1422MB 对象的真实身份：guest RAM 碎片？sony patch 隐藏设备？initrd 加载副本？
+   区分实验：对同一 OG 站点，主 RAM tmpfs 副本 vs 1422MB 副本，写一边看另一边变不变
+3. guest SHX 通道本轮死亡（canary 无回显、navq 被消费但无执行、fx30-key.request 卡 HELD）——
+   guest shell 疑似 wedged 或串口彻底腐蚀。重启 QEMU 后需重新验证通道健康度再投入实验
+
+**Shim 设计决策点**（取决于问题 1/2 的答案）：
+- 若 CP 低地址物理区在 guest 不可见 → shim 必须用「动态扫描+符号定位」在 guest RAM 里找
+  cpapp 副本操作（QEMU 特化路径），或用 host 侧桥接
+- 若 sony patch 有隐藏 CP 内存映射 → 直接用其 GPA，最干净
