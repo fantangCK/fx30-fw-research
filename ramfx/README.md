@@ -20,7 +20,19 @@ ramfx/
   start.sh        QEMU 实验启动器
 ```
 
-每个模块目录带 `module.json` 描述。模块是互斥的 LD_PRELOAD 载荷变体，
+每个模块目录带 `module.json` 描述，`camera` 标记真机资格：
+仅 `menu` 为 true；`rawgate`（实验）、`cpprobe`/`layoutprobe`（QEMU 探针）永不进入真机构建。
+
+## 真机构建
+
+```bash
+bash ramfx/build-camera.sh CAMERA_LIB_ROOT OUTPUT_DIR
+```
+
+只编译 `camera: true` 的模块，产物按模块命名（`ramfx-menu.so`），
+soname 同步区分，避免与 QEMU 探针构建混淆。构建内嵌硬门：
+引用 GLIBC_2.18+ 符号的产物直接删除并失败（真机 glibc 2.25）。
+模块是互斥的 LD_PRELOAD 载荷变体，
 构建时由 `--layout-probe/--entry-preview/--native-menu/--cp-probe` 选择，
 产物统一为 `ramfx.so`（soname 相同，一次实验只装一个）。
 

@@ -5,5 +5,6 @@
  "version": "0.1.0",
  "target": "fx30-6.01",
  "artifact": "ramfx.so",
- "qemu_only": false
+ "qemu_only": false,
+ "camera": false
 }
