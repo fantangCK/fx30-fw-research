@@ -155,3 +155,13 @@ cpapp-b.bin 明文区内的指针（如 0xba9160、0x8238af）直接以自身文
 3. stored records 运行时层 + AP 编码器补丁（真机才需要，QEMU 无法验效果）
 4. C 版 cp_mem 移植（真机）
 5. CL 引擎：gamma/矩阵复合（大工程，排 OG 之后）
+
+## 2026-12-12 VMODE 菜单首测结果 + 新需求
+
+- CAT 页 4 行显示正常，lazy-visibility 假设在新边界成立
+- **新需求（用户）**：需要能进入动态拍摄模式（movie mode）才能实测 VMODE。
+  实施路径候选：
+  a. 键注入白名单加模式转盘/视频键（参考 fx30-input.c key_mask，需先查原厂键码）
+  b. VMODE 行可用性谓词改为 movie-mode-only（AV 体系已有 still_mode() 检查范式，
+     需要找到 movie 状态 getter——appFw 里应有对称接口）
+  c. QEMU 侧确认模式切换后 CP 模式表内容是否随模式变化（扫描对照实验）
