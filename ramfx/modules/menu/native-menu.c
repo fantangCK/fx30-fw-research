@@ -68,11 +68,10 @@ static const struct rowdef {
     [LV_VMODE] = {
         {"Mode: Stock",     ACT_VMODE, 0, AV_ALWAYS},
         {"Mode: 4K OG 24/25/30p",  ACT_VMODE, 1, AV_ALWAYS},
-        {"Mode: 5.76K OG 24/25p",   ACT_VMODE, 2, AV_ALWAYS},
-        {"Mode: 1080p OS 24-60p",   ACT_VMODE, 3, AV_ALWAYS},
+        {"Mode: 1080p OS 24-60p",   ACT_VMODE, 2, AV_ALWAYS},
     },
 };
-static const uint8_t level_count[LEVEL_COUNT] = {4, 3, 5, 4, 4};
+static const uint8_t level_count[LEVEL_COUNT] = {4, 3, 5, 4, 3};
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
 static const uint32_t stock_rids[9] = {
