@@ -258,3 +258,34 @@ c. 文件格式栏标签带帧率适用范围（wildcard 已有此传统：名�
   120p ✗（那是 HD 跳采路径，完全不同的模式）
 - 1080p OS（上游 L41/L42）：只覆盖 HD 50/59.94p 路径；HD 24-60p 其余档未改
 - 5.76K OG：未定（未上机）
+
+## 2026-12-12 CL 侦察突破：wildcard v1.4 架构解密（a6700_looks_pack_ram.c）
+
+**颠覆性认知：CL 不需要 cp_mem/patch-handler**——wildcard 是纯 CP **数据表** 写入，
+ZERO-mprotect ZERO-CP-CODE-PATCH。整条链：
+
+1. **写入通道 = sen_dma 弹跳 DMA**（就是我们的 cpprobe 试的那条！）：
+   `sen_dma(dir, src, dst, size)`，dir 0=AP→CP 写，dir 1=CP→AP 读；
+   dmm_alloc 分配弹跳页 + /dev/mem mmap 得到 CPU 可写 staging 缓冲，
+   2048 字节分块搬运。**QEMU 失败源于 DMA 引擎未被模拟，与 CP 是否执行无关——
+   真机上 wildcard 就在用这条链，FX30 大概率通**
+2. **切换协议（安全顺序，每次转换都走）**：
+   a. 先把直挂描述符 desc[37..44,1,11,4,14] 和 mode[0,1,13]、稀疏 pmap 还原 stock
+   b. 清零 6 个辅助描述符 desc[2,12,9,19,3,13]——CP 永远看不到 NULL/半写表
+   c. 写载荷洞穴 + 干净辅助描述符 + slots 22..28（scrub 29）
+   d. **最后**翻 mode 表重定向 + 直挂描述符 + pmap，读回校验
+   e. 绝不用 Picture Profile slots 20..36
+3. **接口与 ramfx 菜单 stub 完全同构**：`a6700_apply_look_pack(int)` /
+   `a6700_get_look_pack(void)` —— 我们的 `ramfx_apply_look_pack` 就是照这个预想的
+4. WBI 暖睡自愈：检测暖睡后 CP 部分复位并自动修复——真机必须有的健壮性
+5. 包内容：gamma+chroma+matrix 三组表 per 模拟；FL2/FL3 来自 FX2 固件家族
+   （**FX30 固件里可能就有休眠的 FL2/FL3 表——巨大捷径假设，待验证**）
+
+### CL 移植工作分解（按依赖序）
+1. FX30 CP 内存地图：desc 阵列/pmap/mode表/slots 的 FX30 地址（对照 a6700 解剖，
+   用已晋升的 desc-*.py 工具链 + cpapp-b.bin 明文区）
+2. sen_dma 真机验证（一次性 USB 实验，wildcard 已示范用法；QEMU 重试仅作对照）
+3. 载荷移植：fuji/fl23 spec 的表数据是否 FX30 兼容（BIONZ XR 同代，
+   大概率直接可用或微调）；FL2/FL3 休眠表假设验证
+4. 切换引擎 C 实现（照 wildcard 协议，接 ramfx_apply_look_pack）
+5. 菜单接线 + 文件格式栏/创意风格栏标签指示
