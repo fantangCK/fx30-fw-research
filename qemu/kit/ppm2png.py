@@ -7,7 +7,12 @@ from pathlib import Path
 
 
 def ppm_to_png(src, dst):
-    data = Path(src).read_bytes()
+    png, width, height = ppm_to_png_bytes(Path(src).read_bytes())
+    Path(dst).write_bytes(png)
+    return width, height
+
+
+def ppm_to_png_bytes(data):
     # P6 header: magic whitespace w whitespace h whitespace maxval single-whitespace raw
     idx = 0
     fields = []
@@ -39,8 +44,7 @@ def ppm_to_png(src, dst):
     png += chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
     png += chunk(b'IDAT', zlib.compress(rows, 6))
     png += chunk(b'IEND', b'')
-    Path(dst).write_bytes(png)
-    return w, h
+    return png, w, h
 
 
 def main():

@@ -11,7 +11,9 @@ import os
 import re
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
+from queue import Empty
 
 KIT = Path('/root/fx30/fx30-qemu/runtime/analysis')
 sys.path.insert(0, str(KIT))
@@ -26,6 +28,7 @@ EXTRA = ('fx30.run=1 memrsv=0x00020000@0x41d000000:uc fullsystem.sound-owner=1 '
          'fullsystem.pin-control-memory=1 memrsv=0x00002000@0x500000000:uc')
 
 QDIR = Path('/tmp/navq')
+TOUCH_REQUEST = '/tmp/fx30-touch.request'
 IMLOG_COMMAND = ("printf '%s\\n' FX30_IMLOG_BEGIN && "
                  "grep -a FX30_RAMFX /tmp/im.log; "
                  "result=$?; printf '\\n%s\\n' FX30_IMLOG_END; (exit \"$result\")")
@@ -93,6 +96,23 @@ def host_qemu_stats(pid):
     return stats
 
 
+def send_touch(vm, phase, x, y):
+    command = (
+        f"test ! -e {TOUCH_REQUEST} && "
+        f"printf '%s\\n' '{phase} {x} {y}' > {TOUCH_REQUEST}.new && "
+        f"mv {TOUCH_REQUEST}.new {TOUCH_REQUEST} && "
+        f"(for i in 1 2 3 4 5 6 7 8 9 10; do "
+        f"test ! -e {TOUCH_REQUEST} && exit 0; sleep 0.1; done; "
+        f"test ! -e {TOUCH_REQUEST} || {{ rm -f {TOUCH_REQUEST}; exit 1; }} )"
+    )
+    try:
+        _, rc = vm.run(command, timeout=4)
+        return rc == 0
+    except (OSError, RuntimeError, TimeoutError) as exc:
+        print('TOUCH_FAILED', exc, flush=True)
+        return False
+
+
 def main():
     run = Path(sys.argv[1])
     settle = 150
@@ -103,6 +123,8 @@ def main():
     for old in QDIR.iterdir():
         old.unlink()
     frame = [0]
+    web_port = os.environ.get('FX30_WEB_PORT')
+    web = None
     telemetry_path = run / 'stability.jsonl'
     telemetry_started = time.monotonic()
     telemetry_last = [0.0]
@@ -136,6 +158,8 @@ def main():
         frame[0] += 1
         ppm = run / ('frame-%03d%s.ppm' % (n, ('-' + tag) if tag else ''))
         vm.screendump(ppm)
+        if web:
+            web.publish(ppm)
         print('DUMPED', ppm, flush=True)
         if display_debug and not guest_in_exception_monitor(vm.console):
             try:
@@ -298,7 +322,16 @@ def main():
 
     initrd = Path(os.environ.get('FX30_NAV_INITRD', KIT / 'ui.cpio'))
     monitor_help_pending = os.environ.get('FX30_NAV_MONITOR_HELP') == '1'
-    with Guest(run, initrd, smp=1, display='gtk,gl=off', extra_cmdline=EXTRA) as vm:
+    with ExitStack() as stack:
+        if web_port:
+            from web_console import WebConsole
+            web = stack.enter_context(WebConsole(int(web_port), run, {
+                'MENU', 'FN', 'ENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT',
+            }))
+        display = 'none' if web else 'gtk,gl=off'
+        vm = stack.enter_context(Guest(run, initrd, smp=1, display=display, extra_cmdline=EXTRA))
+        if web and os.environ.get('FX30_WEB_OPEN') == '1':
+            web.open_windows_browser()
         vm.wait_ready(240)
         telemetry(vm, 'ready')
         print('READY, settling %ds' % settle, flush=True)
@@ -325,9 +358,22 @@ def main():
             print('GUEST_EXCEPTION: boot failed; preserving VM (DUMP or QUIT only)', flush=True)
         else:
             print('NAVLOOP_START', flush=True)
+        if web:
+            if not crashed:
+                try:
+                    _, rc = vm.run('test -f /tmp/fx30-touch.ready', timeout=4)
+                    web.touch_ready = rc == 0
+                except (OSError, RuntimeError, TimeoutError) as exc:
+                    print('TOUCH_PROBE_FAILED', exc, flush=True)
+            web.phase = 'exception' if crashed else 'ready'
+        next_frame = 0
         while True:
+            if web and vm.proc.poll() is not None:
+                raise RuntimeError(f'QEMU exited with status {vm.proc.returncode}; see {vm.console}')
             if not crashed and guest_in_exception_monitor(vm.console):
                 crashed = True
+                if web:
+                    web.phase = 'exception'
                 telemetry(vm, 'guest-exception')
                 print('GUEST_EXCEPTION: preserving VM (DUMP or QUIT only)', flush=True)
             if crashed and monitor_help_pending and send_monitor_help(vm):
@@ -339,6 +385,30 @@ def main():
                 except Exception as exc:
                     display_debug.next_poll = time.monotonic() + 5
                     print('DISPLAY_DEBUG_ERROR', exc, flush=True)
+            if web and time.monotonic() >= next_frame:
+                web.capture(vm)
+                next_frame = time.monotonic() + 0.5
+            if web and not crashed:
+                try:
+                    touch = web.touch_pending.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    ok = send_touch(vm, *touch)
+                    if not ok:
+                        web.touch_result = '触控发送失败'
+                    elif touch[0] == 'up':
+                        web.touch_result = f'触控已发送 ({touch[1]}, {touch[2]})'
+                    next_frame = 0
+                try:
+                    key = web.pending.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    ok = press(vm, key)
+                    time.sleep(2)
+                    dump(vm, key.lower())
+                    web.result = f'{key} · 已注入' if ok else f'{key} · 注入失败'
             jobs = sorted(QDIR.iterdir()) if QDIR.exists() else []
             for job in jobs:
                 try:
@@ -354,7 +424,7 @@ def main():
                 if not handle(vm, text):
                     print('NAVLOOP_END quit', flush=True)
                     return
-            time.sleep(0.4)
+            time.sleep(0.03 if web and web.touch_ready else 0.4)
 
 
 if __name__ == '__main__':

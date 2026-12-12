@@ -1,0 +1,520 @@
+<!doctype html>
+<!-- Adapted for FX30 from nolan2628/ZVE10-Astra-Public (7e459aa). GPL-3.0, see ASTRA-COPYING. -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sony FX30 QEMU</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0f1115;
+      --surface: #181c24;
+      --surface-2: #202632;
+      --border: #3a4254;
+      --text: #f3f5f8;
+      --muted: #b7c0d0;
+      --accent: #ea5b1b;
+      --accent-hover: #ff7130;
+      --accent-text: #ffffff;
+      --ok: #3ad17a;
+      --warn: #f5b942;
+      --focus: #ffd166;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #eef1f6;
+        --surface: #ffffff;
+        --surface-2: #f5f7fa;
+        --border: #6b7485;
+        --text: #141820;
+        --muted: #465063;
+        --accent: #c9460c;
+        --accent-hover: #ad3a08;
+        --accent-text: #ffffff;
+        --ok: #137a41;
+        --warn: #8a5600;
+        --focus: #005fcc;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    :where(button, [tabindex="0"]):focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+    }
+
+    .app-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .status-icon[data-state="ready"] { color: var(--ok); }
+    .status-icon[data-state="booting"] { color: var(--warn); }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(320px, 760px) minmax(280px, 380px);
+      gap: 20px;
+      padding: 20px;
+      max-width: 1200px;
+      margin: 0 auto;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .camera-shell {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .lcd-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #000000;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 640px auto 480px;
+    }
+
+    #lcdFrame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      user-select: none;
+    }
+
+    #lcdFrame.touch-ready {
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .boot-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 20px;
+      background: rgba(12, 14, 18, 0.84);
+      color: #f3f5f8;
+      text-align: center;
+    }
+
+    .boot-overlay[hidden] { display: none; }
+
+    .boot-overlay progress {
+      width: min(280px, 80%);
+      height: 14px;
+    }
+
+    .telemetry-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 0.98rem;
+      font-weight: 700;
+    }
+
+    .btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .ctrl-btn {
+      min-block-size: 44px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: grid;
+      place-content: center;
+      text-decoration: none;
+    }
+
+    .ctrl-btn:disabled, .ctrl-btn[aria-disabled=true] { opacity: 0.55; cursor: default; }
+    .ctrl-btn:hover {
+      border-color: var(--text);
+    }
+
+    .ctrl-btn.primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+
+    .ctrl-btn.primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .hint-text {
+      margin: 10px 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .log-box {
+      margin: 0;
+      padding: 10px;
+      height: 240px;
+      overflow: auto;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.76rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    @media (forced-colors: active) {
+      .camera-shell, .lcd-stage, .card, .ctrl-btn, .status-pill, .log-box {
+        border: 2px solid CanvasText;
+      }
+      .ctrl-btn.primary {
+        background: Highlight;
+        color: HighlightText;
+        border-color: HighlightText;
+      }
+
+      :where(button, [tabindex="0"]):focus-visible {
+        outline: 3px solid Highlight;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand"><h1>Sony FX30 QEMU</h1></div>
+    <div class="status-pill" aria-live="polite">
+      <span id="statusIcon" class="status-icon" data-state="booting" aria-hidden="true">●</span>
+      <span id="statusText">正在连接 QEMU…</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="camera-shell" aria-label="相机 LCD">
+      <div class="lcd-stage">
+        <img id="lcdFrame" alt="FX30 LCD 画面" draggable="false">
+        <div id="bootOverlay" class="boot-overlay">
+          <strong>等待 FX30 首帧</strong>
+          <progress aria-label="启动进度"></progress>
+        </div>
+      </div>
+      <div class="telemetry-bar">
+        <span id="frameReadout">等待画面</span>
+        <span id="touchReadout">等待触控就绪</span>
+        <span id="keyReadout" role="status"></span>
+      </div>
+    </section>
+
+    <aside class="side-panel" aria-label="相机按键与运行日志">
+      <section class="card">
+        <h2>相机按键</h2>
+        <div class="btn-grid">
+          <button type="button" class="ctrl-btn primary" data-key="MENU" disabled>MENU</button>
+          <button type="button" class="ctrl-btn" data-key="FN" disabled>Fn</button>
+          <button type="button" class="ctrl-btn" data-key="UP" disabled>↑ 上</button>
+          <button type="button" class="ctrl-btn" data-key="DOWN" disabled>↓ 下</button>
+          <button type="button" class="ctrl-btn" data-key="LEFT" disabled>← 左</button>
+          <button type="button" class="ctrl-btn" data-key="RIGHT" disabled>→ 右</button>
+          <button type="button" class="ctrl-btn" data-key="ENTER" disabled>确认</button>
+          <a id="snapshot" class="ctrl-btn" aria-disabled="true">保存截图</a>
+        </div>
+        <p class="hint-text">键盘支持方向键、Enter、M（MENU）和 F（Fn）。</p>
+      </section>
+      <section class="card">
+        <h2>Guest 串口日志</h2>
+        <pre id="logBox" class="log-box" tabindex="0">等待串口输出…</pre>
+      </section>
+    </aside>
+  </main>
+
+  <script>
+    const statusIcon = document.getElementById('statusIcon');
+    const statusText = document.getElementById('statusText');
+    const frame = document.getElementById('lcdFrame');
+    const bootOverlay = document.getElementById('bootOverlay');
+    const frameReadout = document.getElementById('frameReadout');
+    const touchReadout = document.getElementById('touchReadout');
+    const keyReadout = document.getElementById('keyReadout');
+    const snapshot = document.getElementById('snapshot');
+    const logBox = document.getElementById('logBox');
+    const buttons = Array.from(document.querySelectorAll('[data-key]'));
+    const keyBindings = new Map([
+      ['ArrowUp', 'UP'], ['ArrowDown', 'DOWN'],
+      ['ArrowLeft', 'LEFT'], ['ArrowRight', 'RIGHT'],
+      ['Enter', 'ENTER'], ['m', 'MENU'], ['f', 'FN']
+    ]);
+    const phases = {
+      booting: '正在启动 FX30…',
+      ready: 'FX30 已就绪',
+      exception: 'Guest 进入异常监视器',
+      disconnected: 'QEMU 已断开'
+    };
+
+    let ready = false;
+    let touchReady = false;
+    let pointerId = null;
+    let lastPoint = null;
+    let sendingTouch = false;
+    const touchEvents = [];
+    let tag = '';
+    let frameUrl = '';
+    let previousResult = '';
+
+    function setPhase(phase) {
+      ready = phase === 'ready';
+      statusIcon.dataset.state = ready ? 'ready' : 'booting';
+      statusText.textContent = phases[phase] || phases.disconnected;
+      buttons.forEach(button => { button.disabled = !ready; });
+    }
+
+    async function sendKey(key) {
+      if (!ready) return;
+      try {
+        const response = await fetch('/api/key', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({key})
+        });
+        if (response.status === 429) keyReadout.textContent = '请等待上一个按键';
+        else if (!response.ok) keyReadout.textContent = '按键未提交';
+      } catch {
+        keyReadout.textContent = '连接已断开';
+      }
+    }
+
+    function lcdPoint(event, clamp = false) {
+      const rect = frame.getBoundingClientRect();
+      const scale = Math.min(rect.width / 640, rect.height / 480);
+      if (scale <= 0) return null;
+      const x = Math.floor((event.clientX - rect.left - (rect.width - 640 * scale) / 2) / scale);
+      const y = Math.floor((event.clientY - rect.top - (rect.height - 480 * scale) / 2) / scale);
+      if (!clamp && (x < 0 || x >= 640 || y < 0 || y >= 480)) return null;
+      return {x: Math.max(0, Math.min(x, 639)), y: Math.max(0, Math.min(y, 479))};
+    }
+
+    async function drainTouch() {
+      if (sendingTouch) return;
+      sendingTouch = true;
+      try {
+        while (touchEvents.length) {
+          const event = touchEvents.shift();
+          let response;
+          for (let attempt = 0; attempt < 20; attempt++) {
+            response = await fetch('/api/touch', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify(event),
+              keepalive: event.phase === 'up'
+            });
+            if (response.status !== 429 || event.phase === 'move') break;
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          if (!response.ok && !(response.status === 429 && event.phase === 'move')) {
+            throw new Error('Touch unavailable');
+          }
+        }
+      } catch {
+        touchEvents.length = 0;
+        touchReadout.textContent = '触控发送失败';
+      } finally {
+        sendingTouch = false;
+      }
+    }
+
+    function queueTouch(phase, point) {
+      const event = {phase, ...point};
+      if (phase === 'move' && touchEvents.at(-1)?.phase === 'move') {
+        touchEvents[touchEvents.length - 1] = event;
+      } else {
+        touchEvents.push(event);
+      }
+      drainTouch();
+    }
+
+    frame.addEventListener('pointerdown', event => {
+      if (!touchReady || !frameUrl || pointerId !== null || event.button !== 0 ||
+          touchEvents.some(pending => pending.phase === 'up')) return;
+      const point = lcdPoint(event);
+      if (!point) return;
+      event.preventDefault();
+      frame.setPointerCapture(event.pointerId);
+      pointerId = event.pointerId;
+      lastPoint = point;
+      queueTouch('down', point);
+    });
+    frame.addEventListener('pointermove', event => {
+      if (event.pointerId !== pointerId) return;
+      const point = lcdPoint(event, true);
+      if (!point || (point.x === lastPoint.x && point.y === lastPoint.y)) return;
+      lastPoint = point;
+      queueTouch('move', point);
+    });
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      frame.addEventListener(name, event => {
+        if (event.pointerId !== pointerId) return;
+        pointerId = null;
+        const point = name === 'pointerup' ? (lcdPoint(event, true) || lastPoint) : lastPoint;
+        queueTouch('up', point);
+      });
+    }
+
+    buttons.forEach(button => button.addEventListener('click', () => sendKey(button.dataset.key)));
+    document.addEventListener('keydown', event => {
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+          event.target.closest('pre') ||
+          (event.key === 'Enter' && event.target.closest('button, a'))) return;
+      const key = keyBindings.get(event.key);
+      if (key) {
+        event.preventDefault();
+        sendKey(key);
+      }
+    });
+
+    async function pollFrame() {
+      try {
+        if (document.hidden) return;
+        const headers = tag ? {'If-None-Match': tag} : {};
+        const response = await fetch('/api/frame.png', {headers, cache: 'no-store'});
+        if (response.status !== 200) return;
+        const blob = await response.blob();
+        const nextUrl = URL.createObjectURL(blob);
+        frame.src = nextUrl;
+        if (frameUrl) URL.revokeObjectURL(frameUrl);
+        frameUrl = nextUrl;
+        tag = response.headers.get('ETag') || '';
+        bootOverlay.hidden = true;
+        frameReadout.textContent = tag ? '帧 #' + tag.slice(1, -1) : 'LCD';
+        snapshot.href = '/api/snapshot.png';
+        snapshot.removeAttribute('aria-disabled');
+      } catch {
+        // Keep the last available frame until the connection returns.
+      } finally {
+        setTimeout(pollFrame, 500);
+      }
+    }
+
+    async function pollState() {
+      try {
+        const response = await fetch('/api/state', {cache: 'no-store'});
+        if (!response.ok) throw new Error('State unavailable');
+        const state = await response.json();
+        setPhase(state.phase);
+        touchReady = ready && state.touch_ready;
+        frame.classList.toggle('touch-ready', touchReady);
+        touchReadout.textContent = touchReady ? (state.touch_result || '可点击或拖动 LCD') :
+          (ready ? 'Guest 触控未就绪' : '等待触控就绪');
+        if (state.result !== previousResult) {
+          keyReadout.textContent = state.result;
+          previousResult = state.result;
+        }
+        if (state.logs.length) {
+          const atEnd = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 24;
+          logBox.textContent = state.logs.join('\n');
+          if (atEnd) logBox.scrollTop = logBox.scrollHeight;
+        }
+      } catch {
+        setPhase('disconnected');
+        touchReady = false;
+        frame.classList.remove('touch-ready');
+        tag = '';
+        snapshot.removeAttribute('href');
+        snapshot.setAttribute('aria-disabled', 'true');
+      } finally {
+        setTimeout(pollState, 800);
+      }
+    }
+
+    pollFrame();
+    pollState();
+  </script>
+</body>
+</html>
