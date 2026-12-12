@@ -9,7 +9,7 @@ if "%~1"=="--help" (
 )
 wsl --shutdown
 if errorlevel 1 exit /b %errorlevel%
-%SystemRoot%\System32\timeout.exe /t 10 /nobreak >nul
+%SystemRoot%\System32\ping.exe -n 11 127.0.0.1 >nul
 if errorlevel 1 exit /b %errorlevel%
 wsl -d "%FX30_WSL_DISTRO%" -u root --cd "%~dp0." -- bash ./start.sh %* --web --open-browser
 if errorlevel 1 (
