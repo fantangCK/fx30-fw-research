@@ -32,11 +32,10 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_LOCKED };
 enum { AV_ALWAYS, AV_RAW, AV_BURST };
 #define SLOT_COUNT 6
-#define LEVEL_COUNT 4
 static const struct rowdef {
     const char *label;
     uint8_t action, value, avail;
@@ -45,6 +44,7 @@ static const struct rowdef {
         {"RAW Settings",   ACT_OPEN,  LV_RAW,   AV_ALWAYS},
         {"Burst Settings", ACT_OPEN,  LV_BURST, AV_ALWAYS},
         {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
+        {"Video Modes",    ACT_OPEN,  LV_VIDEO, AV_ALWAYS},
     },
     [LV_RAW] = {
         {"RAW: Lossless",     ACT_RAW, 1, AV_RAW},
@@ -60,12 +60,17 @@ static const struct rowdef {
     },
     [LV_LOOKS] = {
         {"Looks: Stock",    ACT_LOOK, 0, AV_ALWAYS},
-        {"Looks: FL2-FL3",  ACT_LOOK, 1, AV_ALWAYS},
-        {"Looks: Fujifilm", ACT_LOOK, 2, AV_ALWAYS},
-        {"Looks: Leica",    ACT_LOOK, 3, AV_ALWAYS},
+        {"FL2-FL3", .action = ACT_LOCKED},
+        {"Fujifilm", .action = ACT_LOCKED},
+        {"Leica", .action = ACT_LOCKED},
+    },
+    [LV_VIDEO] = {
+        {"4K Open Gate", .action = ACT_LOCKED},
+        {"5.76K Open Gate", .action = ACT_LOCKED},
+        {"HD Oversample", .action = ACT_LOCKED},
     },
 };
-static const uint8_t level_count[LEVEL_COUNT] = {3, 3, 5, 4};
+static const uint8_t level_count[LEVEL_COUNT] = {4, 3, 5, 4, 3};
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
 static const uint32_t stock_rids[9] = {
@@ -147,6 +152,11 @@ static uint32_t always_available(void)
     return 1;
 }
 
+static uint32_t locked(void)
+{
+    return 0;
+}
+
 /* Per-slot level-aware visibility predicates: a row is visible exactly when its
    slot is populated in the current level.  Six distinct trampolines because the
    stock predicate ABI carries no row context. */
@@ -173,7 +183,7 @@ static uintptr_t availability(uint8_t which)
 static void write_slot(uint32_t slot)
 {
     const struct rowdef *r = &level_rows[cur_level][slot];
-    uintptr_t avail = availability(r->avail);
+    uintptr_t avail = r->action == ACT_LOCKED ? (uintptr_t)locked : availability(r->avail);
     memcpy(paint_rows[slot] + 0x50, &avail, sizeof(avail));
 }
 
@@ -201,7 +211,7 @@ static void force_repaint(void)
         return;
     fprintf(stderr, "FX30_RAMFX_LIST REFRESH flags=%#x\n",
             have_refresh_flags ? last_refresh_flags : 0);
-    original_refresh(view_owner, have_refresh_flags ? last_refresh_flags : 0);
+    refresh_list(view_owner, have_refresh_flags ? last_refresh_flags : 0);
 }
 
 static void snapshot_labels(void)
@@ -226,7 +236,7 @@ static void snapshot_labels(void)
         else if (r->action == ACT_LOOK)
             active = cur_pack == (int)r->value;
         snprintf(action_text[i], sizeof(action_text[i]), "%s%s",
-                 r->label, active ? " *" : "");
+                 r->label, r->action == ACT_LOCKED ? " (Unverified)" : active ? " *" : "");
     }
 }
 
@@ -373,6 +383,9 @@ static uint32_t confirm(void *ctrl, void *event)
     fprintf(stderr, "FX30_RAMFX_LIST CONFIRM slot=%u level=%d action=%u value=%u\n",
             slot, cur_level, r->action, r->value);
     switch (r->action) {
+    case ACT_LOCKED:
+        fprintf(stderr, "FX30_RAMFX_SET rejected=unverified label=%s\n", r->label);
+        return 1;
     case ACT_OPEN:
         enter_level(r->value, "open");
         return 1;

@@ -24,6 +24,7 @@ bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
 - `--native-menu` 注册 `RAMFX` 子菜单（两级 pseudo-三级：分类页→行页）。上下键选择，ENTER 调用原厂 setter；读回成功后返回父页。MENU 或 LEFT 逐级返回（叶级→分类页，分类页→关列表），不写设置。`*` 表示当前值。产物名 `ramfx.so`。
 - RAW 提供 `Lossless`、`Compressed`、`Uncompressed`；只改主槽 `0x387`，不切换 File Format，双槽上下文不写。
 - Burst 提供 `Hi+`、`Hi`、`Mid`、`Lo` 和 `Drive: Single`；只在静态照片模式提交，Drive 仅在 Single/Continuous 间切换。
+- Video Modes 中的 4K Open Gate、5.76K Open Gate、HD Oversample 和 Creative Looks 中的非 Stock 包均标记为 `Unverified`。这些行灰显，ENTER 停留在当前页，禁止应用或变更星标。解锁需要对应 RAMFX 路径在 FX30 上完成实拍及恢复验收。独立 4K OG 工具的录制结果仅覆盖该工具。
 - 原厂 setter 可以按正常路径持久化。测试后应把 RAW/Burst 改回进入前的值；进程重启只能移除 RAMFX 菜单和 hook，不能作为设置回滚手段。
 
 ## 当前验证状态

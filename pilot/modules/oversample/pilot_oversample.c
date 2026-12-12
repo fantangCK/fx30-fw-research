@@ -21,10 +21,11 @@ static int matches(uint32_t site, const unsigned char *expected)
     return memcmp(bytes, expected, sizeof(bytes)) == 0;
 }
 
-static void change(PilotUiOption *option, void *restore)
+static void restore_stock(PilotUiOption *option, void *user)
 {
-    const unsigned char *from = restore ? target : stock;
-    const unsigned char *to = restore ? stock : target;
+    (void)user;
+    const unsigned char *from = target;
+    const unsigned char *to = stock;
     const size_t count = sizeof(sites) / sizeof(sites[0]);
     size_t before = 0, after = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -37,7 +38,7 @@ static void change(PilotUiOption *option, void *restore)
         after += new;
     }
     if (after == count) {
-        option->action_text = restore ? "Stock already" : "Patched already";
+        option->action_text = "Stock already";
         return;
     }
     if (before != count) {
@@ -58,15 +59,12 @@ static void change(PilotUiOption *option, void *restore)
         option->action_text = clean ? "Failed; rolled back" : "Cold boot required";
         return;
     }
-    option->action_text = restore ? "Stock bytes verified" : "Patched bytes verified";
+    option->action_text = "Stock bytes verified";
 }
 
-static int restore_action;
 static PilotUiOption options[] = {
-    {.label = "Apply HD oversample", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Apply", .on_change = change},
     {.label = "Restore HD readout", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Restore", .on_change = change, .user = &restore_action},
+     .action_text = "Restore", .on_change = restore_stock},
 };
 
 __attribute__((visibility("default")))
