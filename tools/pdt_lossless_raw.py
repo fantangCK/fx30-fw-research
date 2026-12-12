@@ -10,6 +10,8 @@ import os
 import sys
 from pathlib import Path
 
+from fx30_i18n import translate
+
 from pdt_common import (
     check_environment,
     fail,
@@ -60,14 +62,14 @@ def command_env(_args):
 
 
 def command_probe(_args):
-    pmca, dev = open_checked_session(write_mode=False)
-    read_pdt_status(pmca, dev)
-    step("Reading live mem1 PDT.")
-    blob = read_pdt(pmca, dev, from_memory=True)
-    validate_blob(blob)
-    save_snapshot(blob, "probe")
-    print_target_state(blob, "current")
-    return 0
+    with open_checked_session(write_mode=False) as (pmca, dev):
+        read_pdt_status(pmca, dev)
+        step(translate('正在读取当前 mem1 PDT。'))
+        blob = read_pdt(pmca, dev, from_memory=True)
+        validate_blob(blob)
+        save_snapshot(blob, "probe")
+        print_target_state(blob, "current")
+        return 0
 
 
 def target_offsets(all_slots):
@@ -77,41 +79,41 @@ def target_offsets(all_slots):
 
 def command_write(args, value):
     if value == 0x01:
-        warn("oracle 修正：目标为单值 0x913a2（6.00 写数组属目标错误）。无损压缩已实机验证出片。")
+        warn(translate('oracle 修正：目标为单值 0x913a2（6.00 写数组属目标错误）。无损压缩已实机验证出片。'))
     elif value == 0x00:
-        warn("无压缩为实验项：oracle 只测定了无损写入位置，0x00 取自同一解码表。实机出片待验证。")
-    pmca, dev = open_checked_session(write_mode=True)
-    step("Reading live mem1 PDT before write.")
-    before = read_pdt(pmca, dev, from_memory=True)
-    validate_blob(before)
-    save_snapshot(before, "before")
-    print_target_state(before, "before")
+        warn(translate('无压缩为实验项：oracle 只测定了无损写入位置，0x00 取自同一解码表。实机出片待验证。'))
+    with open_checked_session(write_mode=True) as (pmca, dev):
+        step("Reading live mem1 PDT before write.")
+        before = read_pdt(pmca, dev, from_memory=True)
+        validate_blob(before)
+        save_snapshot(before, "before")
+        print_target_state(before, "before")
 
-    offsets = target_offsets(args.all_slots)
-    patched, changes = patch_offsets(before, [(off, value) for off in offsets])
-    if not changes:
-        ok(f"Target already is {value:02x}. No write needed.")
+        offsets = target_offsets(args.all_slots)
+        patched, changes = patch_offsets(before, [(off, value) for off in offsets])
+        if not changes:
+            ok(f"Target already is {value:02x}. No write needed.")
+            return 0
+
+        step("Planned byte changes:")
+        for off, old, new in changes:
+            print(f"  0x{off:06X}: 0x{old:02X} -> 0x{new:02X}", flush=True)
+
+        if args.dry_run:
+            warn("Dry-run only. Nothing was written.")
+            return 0
+
+        if not args.yes:
+            raise RuntimeError(translate('写入需要显式添加 --yes。先使用 --dry-run 检查差异。'))
+
+        after, success = write_and_verify(pmca, dev, before, patched, changes, offsets)
+        print_target_state(after, "after")
+        if not success:
+            return 2
+
+        ok("Write sequence completed")
+        print_cold_boot_steps(translate('单拍一张 RAW 照片，再用 ExifTool 检查 ARW 元数据。'))
         return 0
-
-    step("Planned byte changes:")
-    for off, old, new in changes:
-        print(f"  0x{off:06X}: 0x{old:02X} -> 0x{new:02X}", flush=True)
-
-    if args.dry_run:
-        warn("Dry-run only. Nothing was written.")
-        return 0
-
-    if not args.yes:
-        raise RuntimeError("写入需要显式添加 --yes。先使用 --dry-run 检查差异。")
-
-    after, success = write_and_verify(pmca, dev, before, patched, changes, offsets)
-    print_target_state(after, "after")
-    if not success:
-        return 2
-
-    ok("Write sequence completed")
-    print_cold_boot_steps("Take one single-frame RAW file and inspect ARW metadata with exiftool")
-    return 0
 
 
 def command_restore(args):
@@ -121,29 +123,29 @@ def command_restore(args):
     blob = path.read_bytes()
     validate_blob(blob)
 
-    pmca, dev = open_checked_session(write_mode=True)
-    step(f"Restoring snapshot: {path}")
-    print_target_state(blob, "snapshot")
+    with open_checked_session(write_mode=True) as (pmca, dev):
+        step(f"Restoring snapshot: {path}")
+        print_target_state(blob, "snapshot")
 
-    if args.dry_run:
-        warn("Dry-run only. Nothing was written.")
+        if args.dry_run:
+            warn("Dry-run only. Nothing was written.")
+            return 0
+        if not args.yes:
+            raise RuntimeError(translate('恢复写入需要显式添加 --yes。'))
+
+        before = read_pdt(pmca, dev, from_memory=True)
+        save_snapshot(before, "restore_before")
+        changes = [(off, before[off], blob[off]) for off in range(len(blob)) if before[off] != blob[off]]
+        if not changes:
+            ok("Snapshot already matches live mem1 PDT. No write needed.")
+            return 0
+
+        after, success = write_and_verify(pmca, dev, before, blob, changes, range(len(blob)))
+        print_target_state(after, "after")
+        if not success:
+            return 2
+        print_cold_boot_steps(translate('确认相机能正常开机。'))
         return 0
-    if not args.yes:
-        raise RuntimeError("恢复写入需要显式添加 --yes。")
-
-    before = read_pdt(pmca, dev, from_memory=True)
-    save_snapshot(before, "restore_before")
-    changes = [(off, before[off], blob[off]) for off in range(len(blob)) if before[off] != blob[off]]
-    if not changes:
-        ok("Snapshot already matches live mem1 PDT. No write needed.")
-        return 0
-
-    after, success = write_and_verify(pmca, dev, before, blob, changes, range(len(blob)))
-    print_target_state(after, "after")
-    if not success:
-        return 2
-    print_cold_boot_steps("Confirm the camera boots normally")
-    return 0
 
 
 def build_parser():

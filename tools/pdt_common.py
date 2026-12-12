@@ -7,7 +7,7 @@ read-back verification. It intentionally uses low-level PMCA modules instead of
 pmca.commands.usb, because that module pulls unrelated app-store dependencies.
 """
 
-import atexit
+from contextlib import contextmanager
 import hashlib
 import importlib
 import os
@@ -15,6 +15,8 @@ import struct
 import sys
 import time
 from pathlib import Path
+
+from fx30_i18n import translate
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DUMP_DIR = REPO_ROOT / "dumps"
@@ -77,7 +79,7 @@ def load_pmca():
     root = find_pmca_root()
     if root is None:
         raise RuntimeError(
-            "找不到 PMCA 源码。先执行: git submodule update --init --recursive"
+            translate('找不到 PMCA 源码。先执行: git submodule update --init --recursive')
         )
     root_s = str(root)
     if root_s not in sys.path:
@@ -140,7 +142,7 @@ def parse_banks(data):
         })
         pos = end
     if not banks:
-        raise RuntimeError("输入不是可识别的 BK4 容器。")
+        raise RuntimeError(translate('输入不是可识别的 BK4 容器。'))
     return banks
 
 
@@ -275,7 +277,7 @@ def find_msc_device(pmca):
         except Exception:
             continue
         if pmca["isSonyMscCamera"](info):
-            ok(f"MSC camera detected: {info.manufacturer} {info.model}")
+            ok(f"{translate('已检测到 MSC 相机： ')}{info.manufacturer} {info.model}")
             return device
     return None
 
@@ -284,54 +286,50 @@ def authenticate(driver, pmca, label):
     auth = pmca["SonySenserAuthDevice"](driver)
     auth.start()
     auth.authenticate()
-    ok(f"{label} authentication passed")
+    ok(f"{label}{translate(' 认证通过')}")
 
 
+@contextmanager
 def connect_camera():
     pmca = load_pmca()
+    dev = find_service_device(pmca)
+    from_msc = dev is None
+    if from_msc:
+        step(translate('正在查找处于 USB 海量存储模式（MSC）的索尼相机。'))
+        dev = find_msc_device(pmca)
+        if dev is None:
+            raise RuntimeError(translate('未找到 MSC 相机。确认 USB 模式为海量存储器，并检查 libusbK 驱动。'))
+    try:
+        if from_msc:
+            step(translate('正在进行第一阶段 Senser 认证。'))
+            authenticate(dev.driver, pmca, "MSC")
 
-    svc = find_service_device(pmca)
-    if svc is not None:
-        step("Camera already exposes a Senser service identity. Reusing it.")
-        authenticate(svc.driver, pmca, "service")
-        return pmca, svc
-
-    step("Looking for a Sony camera in MSC mode.")
-    msc = find_msc_device(pmca)
-    if msc is None:
-        raise RuntimeError("未找到 MSC 相机。确认 USB 模式为海量存储器，并检查 libusbK 驱动。")
-
-    step("Starting first-stage Senser authentication.")
-    authenticate(msc.driver, pmca, "MSC")
-
-    step("Waiting for Senser service identity.")
-    svc = None
-    for _ in range(40):
-        time.sleep(0.5)
-        try:
-            svc = find_service_device(pmca)
-        except Exception:
-            svc = None
-        if svc is not None:
-            break
-    if svc is None:
-        raise RuntimeError("服务身份未出现。")
-
-    step("Starting second-stage Senser authentication.")
-    authenticate(svc.driver, pmca, "service")
-    return pmca, svc
+            step(translate('正在等待相机切换到 Senser 服务模式。'))
+            for _ in range(40):
+                time.sleep(0.5)
+                try:
+                    svc = find_service_device(pmca)
+                except Exception:
+                    continue
+                if svc is not None:
+                    dev = svc
+                    break
+            else:
+                raise RuntimeError(translate('服务身份未出现。'))
+        else:
+            step(translate('相机已处于 Senser 服务模式，继续使用当前连接。'))
+        authenticate(dev.driver, pmca, "service")
+        yield pmca, dev
+    finally:
+        stop_service(pmca, dev)
 
 
 def stop_service(pmca, dev):
     try:
         pmca["SonySenserAuthDevice"](dev.driver).stop()
-        ok("StopSenser sent. Service mode closed.")
+        ok(translate('已发送 StopSenser，服务会话已退出。'))
     except Exception as exc:
-        warn(f"StopSenser failed: {exc}")
-
-
-def register_service_stop(pmca, dev):
-    atexit.register(stop_service, pmca, dev)
+        warn(f"{translate('发送 StopSenser 失败： ')}{exc}")
 
 
 def senser_camera(pmca, dev):
@@ -354,7 +352,7 @@ def read_hasp(pmca, dev):
     hasp = senser_camera(pmca, dev).readHasp()
     size = len(hasp) if hasp else 0
     if size == 88:
-        ok("HASP length is 88 bytes")
+        ok(translate('HASP 长度为 88 字节'))
         return True
     fail(f"HASP length is {size}, expected 88")
     return False
@@ -373,17 +371,17 @@ def log_firmware_gate(version, write_mode=False):
     if version is not None and len(version) >= 2:
         major, minor = version[0], version[1]
         if major == 0x06 and minor == 0x00:
-            ok("Firmware: Ver.6.00")
+            ok(translate('固件版本 Ver.6.00'))
             return
         if major == 0x06 and minor == 0x01:
             if write_mode:
-                warn("检测到 Ver.6.01。PDT 注入允许继续；如果写入后无效果，属于正常现象。")
+                warn(translate('检测到 Ver.6.01。PDT 注入允许继续；如果写入后无效果，属于正常现象。'))
             else:
-                ok("Firmware: Ver.6.01")
+                ok(translate('固件版本 Ver.6.01'))
             return
         warn(f"Firmware version is not 6.00/6.01: {major}.{minor:02d}")
         return
-    warn("Firmware version could not be identified. PDT injection is allowed to continue.")
+    warn(translate('无法识别固件版本，PDT 注入流程允许继续。'))
 
 
 def read_pdt(pmca, dev, from_memory=True):
@@ -392,7 +390,7 @@ def read_pdt(pmca, dev, from_memory=True):
     res, data = send_adjust(pmca, dev, 0x603, 5, payload)
     if res != 0 or not data:
         raise RuntimeError(f"PDT read failed: res={res} len={len(data) if data else 0}")
-    ok(f"PDT read ok ({source}): {len(data)} bytes sha256={sha256(data)[:16]}")
+    ok(f"{translate('已读取 PDT（')}{source}），{len(data)}{translate(' 字节 sha256=')}{sha256(data)[:16]}")
     return data
 
 
@@ -401,7 +399,7 @@ def read_pdt_status(pmca, dev):
     if res != 0 or not data:
         warn(f"PDT status failed: res={res} len={len(data) if data else 0}")
         return None
-    ok(f"PDT status len={len(data)} head={data[:32].hex()}")
+    ok(f"{translate('PDT 状态，长度=')}{len(data)} head={data[:32].hex()}")
     return data
 
 
@@ -418,7 +416,7 @@ def validate_blob(blob):
         raise RuntimeError(
             "BK4 checksum mismatch in bank(s) "
             + ", ".join(str(x) for x in bad)
-            + "。先停止写入，保留快照检查。"
+            + translate('。先停止写入，保留快照检查。')
         )
 
 
@@ -429,14 +427,14 @@ def write_pdt(pmca, dev, blob):
     elapsed = time.time() - started
     if res != 0:
         raise RuntimeError(f"PDT write failed: res={res} after {elapsed:.1f}s")
-    ok(f"PDT write accepted: res={res} elapsed={elapsed:.1f}s")
+    ok(f"{translate('相机已接受 PDT 写入： res=')}{res} elapsed={elapsed:.1f}s")
 
 
 def save_pdt(pmca, dev):
     res, _data = send_adjust(pmca, dev, 0x603, 3, (0).to_bytes(2, "little"))
     if res != 0:
         raise RuntimeError(f"PDT save failed: res={res}")
-    ok(f"PDT save accepted: res={res}")
+    ok(f"{translate('相机已接受 PDT 保存： res=')}{res}")
 
 
 def snapshot_path(label):
@@ -448,18 +446,18 @@ def snapshot_path(label):
 def save_snapshot(blob, label):
     path = snapshot_path(label)
     path.write_bytes(blob)
-    ok(f"Snapshot saved: {path}")
+    ok(f"{translate('快照已保存： ')}{path}")
     return path
 
 
+@contextmanager
 def open_checked_session(write_mode=False):
-    pmca, dev = connect_camera()
-    register_service_stop(pmca, dev)
-    if not read_hasp(pmca, dev):
-        raise RuntimeError("HASP check failed. Session state is not trusted.")
-    version = read_fw_version(pmca, dev)
-    log_firmware_gate(version, write_mode=write_mode)
-    return pmca, dev
+    with connect_camera() as (pmca, dev):
+        if not read_hasp(pmca, dev):
+            raise RuntimeError(translate('HASP 校验失败，已中止操作。'))
+        version = read_fw_version(pmca, dev)
+        log_firmware_gate(version, write_mode=write_mode)
+        yield pmca, dev
 
 
 def patch_offsets(blob, edits):
@@ -492,12 +490,12 @@ def patch_offsets(blob, edits):
 
 
 def write_and_verify(pmca, dev, before, patched, changed, verify_offsets):
-    step("Writing patched PDT.")
+    step(translate('正在写入修改后的 PDT。'))
     write_pdt(pmca, dev, patched)
     save_pdt(pmca, dev)
     time.sleep(1.0)
 
-    step("Reading back mem1 PDT.")
+    step(translate('正在读回 mem1 PDT。'))
     after = read_pdt(pmca, dev, from_memory=True)
     save_snapshot(after, "after")
     validate_blob(after)
@@ -515,19 +513,19 @@ def write_and_verify(pmca, dev, before, patched, changed, verify_offsets):
         if off not in expected:
             unexpected.append(off)
 
-    ok(f"Read-back matched target values. Total byte differences: {len(diffs)}")
+    ok(f"{translate('读回值与目标一致，差异字节数： ')}{len(diffs)}")
     if diffs:
         preview = ", ".join(f"0x{i:X}" for i in diffs[:24])
-        ok(f"Diff offsets preview: {preview}")
+        ok(f"{translate('差异偏移预览： ')}{preview}")
     if unexpected:
-        warn("存在目标字段之外的差异。多数是运行时计数器；先保留快照和日志。")
+        warn(translate('存在目标字段之外的差异。多数是运行时计数器；先保留快照和日志。'))
     return after, True
 
 
 def print_cold_boot_steps(final_check):
     print("", flush=True)
-    step("Manual cold boot is required:")
-    print("  1. Disconnect USB", flush=True)
-    print("  2. Remove battery for at least 30 seconds", flush=True)
-    print("  3. Boot camera", flush=True)
+    step(translate('请手动冷启动相机：'))
+    print(translate('  1. 拔下 USB 连接线。'), flush=True)
+    print(translate('  2. 取出电池，等待至少 30 秒。'), flush=True)
+    print(translate('  3. 装回电池并开启相机。'), flush=True)
     print(f"  4. {final_check}", flush=True)

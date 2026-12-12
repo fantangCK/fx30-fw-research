@@ -6,6 +6,8 @@ its key rule: 0x8EF80 and 0x91690 are paired enum indexes and must be written
 together. It uses the shared low-level PMCA session layer in pdt_common.py.
 """
 
+from fx30_i18n import translate
+
 import argparse
 import os
 import sys
@@ -107,7 +109,7 @@ def print_state(blob, label):
 
 def parse_edit(text):
     if "=" not in text:
-        raise RuntimeError(f"参数格式应为 偏移=值，得到 {text!r}")
+        raise RuntimeError(f"{translate('参数格式应为 偏移=值，得到 ')}{text!r}")
     off_s, value_s = text.split("=", 1)
     return int(off_s, 0), int(value_s, 0) & 0xFF
 
@@ -117,7 +119,7 @@ def validate_pair(edits):
     pair_count = len({EXT_OFFSET, INT_OFFSET} & offsets)
     if pair_count == 1:
         raise RuntimeError(
-            "0x8EF80 和 0x91690 必须成对写入。只写一个会被固件归一化。"
+            translate('0x8EF80 和 0x91690 必须成对写入。只写一个会被固件归一化。')
         )
 
 
@@ -126,59 +128,59 @@ def command_env(_args):
 
 
 def command_probe(_args):
-    pmca, dev = open_checked_session(write_mode=False)
-    read_pdt_status(pmca, dev)
-    step("Reading live mem1 PDT.")
-    blob = read_pdt(pmca, dev, from_memory=True)
-    validate_blob(blob)
-    save_snapshot(blob, "burst_probe")
-    print_state(blob, "current")
-    return 0
+    with open_checked_session(write_mode=False) as (pmca, dev):
+        read_pdt_status(pmca, dev)
+        step(translate('正在读取当前 mem1 PDT。'))
+        blob = read_pdt(pmca, dev, from_memory=True)
+        validate_blob(blob)
+        save_snapshot(blob, "burst_probe")
+        print_state(blob, "current")
+        return 0
 
 
 def run_write(args, edits, label):
     validate_pair(edits)
-    pmca, dev = open_checked_session(write_mode=True)
-    step(f"Preparing drive-mode write: {label}")
-    for off, value in edits:
-        print(f"  0x{off:06X} <- 0x{value:02X}", flush=True)
+    with open_checked_session(write_mode=True) as (pmca, dev):
+        step(f"Preparing drive-mode write: {label}")
+        for off, value in edits:
+            print(f"  0x{off:06X} <- 0x{value:02X}", flush=True)
 
-    before = read_pdt(pmca, dev, from_memory=True)
-    validate_blob(before)
-    save_snapshot(before, "burst_before")
-    print_state(before, "before")
+        before = read_pdt(pmca, dev, from_memory=True)
+        validate_blob(before)
+        save_snapshot(before, "burst_before")
+        print_state(before, "before")
 
-    patched, changes = patch_offsets(before, edits)
-    if not changes:
-        ok("Target bytes already have the requested values. No write needed.")
+        patched, changes = patch_offsets(before, edits)
+        if not changes:
+            ok("Target bytes already have the requested values. No write needed.")
+            return 0
+
+        step("Planned byte changes:")
+        for off, old, new in changes:
+            print(f"  0x{off:06X}: 0x{old:02X} -> 0x{new:02X}", flush=True)
+
+        if args.dry_run:
+            warn("Dry-run only. Nothing was written.")
+            return 0
+        if not args.yes:
+            raise RuntimeError(translate('写入需要显式添加 --yes。先使用 --dry-run 检查差异。'))
+
+        verify_offsets = [off for off, _value in edits]
+        after, success = write_and_verify(pmca, dev, before, patched, changes, verify_offsets)
+        print_state(after, "after")
+        if not success:
+            return 2
+
+        ok("Write sequence completed")
+        warn(translate('隐藏连拍不完整接入菜单。进入驱动模式菜单改选项后，状态可能回落。'))
+        print_cold_boot_steps(translate('检查驱动模式，按住快门验证连拍。'))
         return 0
-
-    step("Planned byte changes:")
-    for off, old, new in changes:
-        print(f"  0x{off:06X}: 0x{old:02X} -> 0x{new:02X}", flush=True)
-
-    if args.dry_run:
-        warn("Dry-run only. Nothing was written.")
-        return 0
-    if not args.yes:
-        raise RuntimeError("写入需要显式添加 --yes。先使用 --dry-run 检查差异。")
-
-    verify_offsets = [off for off, _value in edits]
-    after, success = write_and_verify(pmca, dev, before, patched, changes, verify_offsets)
-    print_state(after, "after")
-    if not success:
-        return 2
-
-    ok("Write sequence completed")
-    warn("隐藏连拍不完整接入菜单。进入驱动模式菜单改选项后，状态可能回落。")
-    print_cold_boot_steps("Check the drive mode and hold the shutter to verify burst shooting")
-    return 0
 
 
 def command_preset(args):
     if args.command in EXPERIMENTAL_PRESETS and not args.experimental:
         raise RuntimeError(
-            f"{args.command} 是未验证推测配对。确认风险后显式添加 --experimental。"
+            f"{args.command}{translate(' 是未验证推测配对。确认风险后显式添加 --experimental。')}"
         )
     ext, internal, description = PRESETS[args.command]
     step(f"Preset {args.command}: {description}")
@@ -189,7 +191,7 @@ def command_preset(args):
 def command_custom(args):
     edits = [parse_edit(item) for item in args.edits]
     if not edits:
-        raise RuntimeError("custom 需要至少一个 偏移=值 参数。")
+        raise RuntimeError(translate('custom 需要至少一个 偏移=值 参数。'))
     return run_write(args, edits, "custom")
 
 

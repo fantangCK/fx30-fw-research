@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read-only BK4/PDT inspection and snapshot diff tool."""
 
+from fx30_i18n import translate
+
 import argparse
 import bisect
 import hashlib
@@ -64,7 +66,7 @@ def load_file(path):
 
 
 def print_banks(blob):
-    print("\nBK4 banks:")
+    print(translate('\nBK4 分区：'))
     for line in bank_report(blob):
         print("  " + line)
 
@@ -80,11 +82,11 @@ def prop_info(props, blob, pid):
 
 def print_features(blob):
     props = parse_props(blob)
-    print("\nKnown feature properties:")
+    print(translate('\n已知功能属性：'))
     for pid in sorted(NAMES):
         info = prop_info(props, blob, pid)
         if info is None:
-            print(f"  0x{pid:08X} {NAMES[pid]}: <missing>")
+            print(f"  0x{pid:08X} {NAMES[pid]}{translate(': <缺失>')}")
             continue
         attr, cap, off, raw = info
         if pid == RAW_TYPE:
@@ -100,9 +102,9 @@ def print_features(blob):
         else:
             value = raw.hex()
         print(f"  0x{pid:08X} {NAMES[pid]}: attr=0x{attr:x} cap={cap} off=0x{off:X} value={value}")
-    print("\nNotes:")
-    print("  pixel-shift write caused a boot loop in the upstream experiment; inspect only.")
-    print("  XAVC HS 8K is shared-code evidence, not a viable FX30 feature.")
+    print(translate('\n说明：'))
+    print(translate('  上游实验中，写入像素位移设置导致相机反复启动。此项仅供检查。'))
+    print(translate('  XAVC HS 8K 字段来自共用代码，FX30 无法使用该功能。'))
 
 
 def cmd_check(args):
@@ -120,13 +122,13 @@ def cmd_check(args):
 
 
 def cmd_probe(_args):
-    pmca, dev = open_checked_session(write_mode=False)
-    blob = read_pdt(pmca, dev, from_memory=True)
-    save_snapshot(blob, "inspect")
-    print_banks(blob)
-    validate_blob(blob)
-    print_features(blob)
-    return 0
+    with open_checked_session(write_mode=False) as (pmca, dev):
+        blob = read_pdt(pmca, dev, from_memory=True)
+        save_snapshot(blob, "inspect")
+        print_banks(blob)
+        validate_blob(blob)
+        print_features(blob)
+        return 0
 
 
 def property_owners(props):

@@ -197,7 +197,7 @@ def usage():
   python3 tools/fx30_tool.py inspect ...  转发到 pdt_inspect.py（只读）
   python3 tools/fx30_tool.py og ...       转发到 fx30_open_gate.py（RAM-only）
 
-持久化修改（raw/burst/pilot）已移至 fx30_flash.py。
+持久化修改（RAW、连拍、Pilot）位于 fx30.py 主菜单第 6 项。
 
 示例：
   python3 tools/fx30_tool.py inspect probe

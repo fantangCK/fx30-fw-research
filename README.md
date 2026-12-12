@@ -1,5 +1,7 @@
 # fx30-fw-search
 
+[English README](README.en.md)
+
 索尼 ILME-FX30 6.00/6.01 固件逆向与功能验证工具链，覆盖：
 
 - Windows/Python 主机工具：USB 环境检测、PDT/BK4 快照与设置注入
@@ -35,19 +37,19 @@ RAMFX 是仅存在于 QEMU 进程内存的菜单实验；
 
 ## 交互入口
 
-仓库提供两个用途明确分开的入口：
+从仓库根目录运行一个入口：
 
 ```bash
-python fx30.py          # 环境检查、Open Gate 等只读/RAM-only 操作
-python fx30_flash.py    # PDT 写入、快照恢复和离线固件菜单补丁
+python fx30.py
+python fx30.py --lang en
 ```
 
-- `fx30.py` 不写 PDT/BK4、固件分区或持久设置。
-- `fx30_flash.py` 会写持久状态；操作前脚本保存 `dumps/` 快照，
-  并要求显式确认和 `--dry-run` 后的 `--yes` 实写。
-- 离线固件补丁只生成本地副本，不是相机端刷写入口。
+- 主菜单第 7 项切换简体中文和英语，当前会话内立即生效。
+- 「功能解锁」和「开发选项」提供 Open Gate 与 Creative Look 采集。
+- 主菜单第 6 项打开持久化工具，包含 PDT 修改、快照恢复、离线固件补丁、Pilot 菜单和 RAMFX 构建。
+- 命令行构建 RAMFX 可用 `python fx30.py build-camera <相机根目录> <输出目录>`。
 
-### `fx30_flash.py` 注意事项
+### 持久化工具注意事项
 
 - 该入口用于 PDT/BK4 持久设置、快照恢复和离线固件菜单补丁，**不是 RAM-only 入口**。
 - 写入不会因为拔掉电池、重启或关机而自动恢复；回退必须使用完整快照或明确的恢复命令。
@@ -77,7 +79,6 @@ python fx30_flash.py    # PDT 写入、快照恢复和离线固件菜单补丁
 
 ```text
 fx30.py             # RAM-only / 可逆操作入口
-fx30_flash.py       # PDT、固件补丁等持久化修改入口
 tools/              # USB、PDT、Open Gate、补丁、ARW 验证和检查工具
 qemu/               # QEMU 启动脚本与增强套件
 ramfx/              # QEMU 原生运行时菜单和 setter/CL 实验
@@ -102,7 +103,7 @@ python tools/fx30_tool.py --setup-only
 python tools/fx30_tool.py --env
 ```
 
-`fx30_flash.py` 中的写入不会因为拔电池恢复。执行前保留 `dumps/` 下自动保存的完整快照。
+持久化工具中的 PDT 写入不会因为拔电池恢复。执行前保留 `dumps/` 下自动保存的完整快照。
 
 ## Windows USB 驱动
 
@@ -210,6 +211,7 @@ QEMU 环境可以在 WSL2 中启动 FX30 6.01 官方固件，进入原厂菜单�
 - `reference/fx30-open-gate-test`：Open Gate RAM patch kit
 - `reference/fx30-qemu`：FX30 QEMU 上游基础
 - `reference/wildcard`：a6700 RAM 菜单与功能切换参考
+- `reference/ZVE10-Plugin`：第一代 ZV-E10 的机背 LCD 实时校色，支持按亮度档独立调整 11 位显示曲线、原色对比和 S-Log 监看 LUT。校色仅作用于机背显示。 [校色源码](https://github.com/nolan2628/ZVE10-Plugin/blob/07512df60e9c1f2a5ef437fa505661b7800c5eef/src/zvp_color_cal.c)
 
 ## 安全边界
 
