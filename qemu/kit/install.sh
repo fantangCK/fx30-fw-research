@@ -25,12 +25,15 @@ cp "$KIT/overlay/guest/ui/fx30-input.c"       "$CLONE/guest/ui/fx30-input.c"
 cp "$KIT/navdriver.py" "$CLONE/runtime/analysis/navdriver.py"
 cp "$KIT/display_debug.py" "$CLONE/runtime/analysis/display_debug.py"
 cp "$KIT/ppm2png.py"   "$CLONE/runtime/analysis/ppm2png.py"
+install -m 644 "$KIT/web_console.py" "$KIT/astra_web_ui.html" \
+    "$KIT/ASTRA-COPYING" "$CLONE/runtime/analysis/"
 cp "$KIT/slab-watch.py" "$CLONE/runtime/analysis/slab-watch.py"
 cp "$KIT/slab-cache-trace.py" "$CLONE/runtime/analysis/slab-cache-trace.py"
 
 # 3. host-side helpers
 cp "$KIT/keypad.py"     /root/keypad.py
 cp "$KIT/fx30-start.sh" /root/fx30-start.sh
+install -m 755 "$KIT/fx30-web.sh" /root/fx30-web.sh
 cp "$KIT/fx30-start-rawtest.sh" /root/fx30-start-rawtest.sh
 cp "$KIT/fx30-start-shoot.sh"   /root/fx30-start-shoot.sh
 cp "$PILOT/fx30-start-pilot.sh" /root/fx30-start-pilot.sh

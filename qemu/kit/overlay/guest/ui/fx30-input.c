@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* New host headers redirect strtoul to C23; the guest exports the original ABI. */
@@ -274,6 +275,96 @@ static int consume_request(const char *path) {
 }
 
 #ifndef FX30_INPUT_SELFTEST
+/* Called on the firmware UI thread before its normal processEvent pass. */
+static const char touch_path[] = "/tmp/fx30-touch.request";
+typedef void (*widget_update_fn)(void *);
+typedef void (*widget_move_fn)(void *, uint8_t, int16_t, int16_t, const uint64_t *);
+typedef void (*widget_button_fn)(void *, uint8_t, uint8_t, const uint64_t *);
+static widget_update_fn widget_update;
+static widget_move_fn widget_move;
+static widget_button_fn widget_press, widget_release;
+static pthread_once_t widget_symbols_once = PTHREAD_ONCE_INIT;
+
+static void resolve_widget_symbols(void) {
+    void *lib = dlopen("libObj.so", RTLD_LAZY | RTLD_NOLOAD);
+    if (!lib) return;
+    widget_update = (widget_update_fn)dlsym(lib, "_ZN2ux6wgtsys12WidgetSystem17updateCurrentTimeEv");
+    widget_move = (widget_move_fn)dlsym(lib, "_ZN2ux6wgtsys12WidgetSystem13postMouseMoveEhssNS_4core8MsecTimeE");
+    widget_press = (widget_button_fn)dlsym(lib, "_ZN2ux6wgtsys12WidgetSystem14postMousePressEhhNS_4core8MsecTimeE");
+    widget_release = (widget_button_fn)dlsym(lib, "_ZN2ux6wgtsys12WidgetSystem16postMouseReleaseEhhNS_4core8MsecTimeE");
+    dlclose(lib);
+}
+
+static __thread uint64_t touch_deadline;
+
+static void dispatch_touch(void *widget, const char *phase, int x, int y, uint64_t now) {
+    if (!strcmp(phase, "down")) {
+        if (touch_deadline) widget_release(widget, 0, 1, &now);
+        widget_move(widget, 0, x, y, &now);
+        widget_press(widget, 0, 1, &now);
+        touch_deadline = now + 30000;
+    } else if (touch_deadline && !strcmp(phase, "move")) {
+        widget_move(widget, 0, x, y, &now);
+        touch_deadline = now + 30000;
+    } else if (touch_deadline && !strcmp(phase, "up")) {
+        widget_move(widget, 0, x, y, &now);
+        widget_release(widget, 0, 1, &now);
+        touch_deadline = 0;
+    }
+}
+
+static void poll_touch(void *widget) {
+    int fd = open(touch_path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0 && !touch_deadline) return;
+    struct timespec clock;
+    if (clock_gettime(CLOCK_MONOTONIC, &clock) != 0) {
+        if (fd >= 0) close(fd);
+        return;
+    }
+    uint64_t now = (uint64_t)clock.tv_sec * 1000 + (uint64_t)clock.tv_nsec / 1000000;
+    if (touch_deadline && now >= touch_deadline) {
+        widget_release(widget, 0, 1, &now);
+        touch_deadline = 0;
+    }
+    if (fd < 0) return;
+    struct stat info;
+    char message[32];
+    ssize_t count = -1;
+    if (input_stat(fd, &info) == 0 && S_ISREG(info.st_mode))
+        count = read(fd, message, sizeof message - 1);
+    close(fd);
+    if (count > 0 && count == info.st_size && !memchr(message, 0, (size_t)count)) {
+        message[count] = 0;
+        char phase[5], extra;
+        unsigned x, y;
+        if (sscanf(message, "%4s %4u %4u %c", phase, &x, &y, &extra) == 3 && x < 640 && y < 480)
+            dispatch_touch(widget, phase, (int)x, (int)y, now);
+    }
+    unlink(touch_path);
+}
+
+void fx30_widget_update_time(void *) __asm__("_ZN2ux6wgtsys12WidgetSystem17updateCurrentTimeEv");
+void fx30_widget_update_time(void *widget) {
+    pthread_once(&widget_symbols_once, resolve_widget_symbols);
+    if (!widget_update) return;
+    widget_update(widget);
+    if (!widget_move || !widget_press || !widget_release) return;
+    /* Track only the App's WidgetSystem loop. Other libObj clients keep native behavior. */
+    static __thread int app_ui;
+    if (!app_ui) {
+        Dl_info owner;
+        if (dladdr(__builtin_return_address(0), &owner) && owner.dli_fname) {
+            const char *name = strrchr(owner.dli_fname, '/');
+            if (!strcmp(name ? name + 1 : owner.dli_fname, "appFw.so")) {
+                app_ui = 1;
+                int fd = open("/tmp/fx30-touch.ready", O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+                if (fd >= 0) close(fd);
+            }
+        }
+    }
+    if (app_ui) poll_touch(widget);
+}
+
 static void *live_key_worker(void *unused) {
     (void)unused;
     for (;;) {
@@ -333,13 +424,9 @@ int main(void) {
     assert(seen_event.previous_status == 0 && seen_event.from_type == 1 && !seen_event.repeat);
     assert(fx30_input_submit(0x7095, 0) == 0 && seen_event.status == 0 && seen_event.previous_status == 1);
     assert(fx30_input_submit(0x1ad, 1) == -EINVAL);
-    assert(fx30_input_submit(0x71c7, 1) == -EINVAL);
-    setenv("FX30_PIXEL_SHIFT_OBSERVE", "1", 1);
     assert(fx30_input_submit(0x71c7, 1) == 0 && seen_event.code == 0x71c7 && seen_event.status == 1);
     assert(seen_event.previous_status == 0 && seen_event.from_type == 1 && !seen_event.repeat);
     assert(fx30_input_submit(0x71c7, 0) == 0 && seen_event.status == 0 && seen_event.previous_status == 1);
-    unsetenv("FX30_PIXEL_SHIFT_OBSERVE");
-    assert(fx30_input_submit(0x71c7, 1) == -EINVAL);
     assert(fx30_input_submit(0xa7, 1) == -EINVAL);
     setenv("FX30_CAPTURE_INPUT_PROBE", "1", 1);
     assert(fx30_input_submit(0xa7, 1) == 0 && seen_event.code == 0xa7);

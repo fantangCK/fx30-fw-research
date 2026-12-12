@@ -1,21 +1,22 @@
 # QEMU 部署与操作
 
-在 Windows + WSL2 中运行索尼 ILME-FX30 6.01 官方固件。最终效果是原厂菜单显示在 Windows 桌面窗口中，并通过按键注入链导航。
+在 Windows + WSL2 中运行索尼 ILME-FX30 6.01 官方固件。Windows 启动脚本会打开本机浏览器，显示原厂 LCD，并提供按键、截图和串口日志。
 
 固件文件是索尼版权物，本仓库不提供。需要合法持有 FX30 6.01 官方更新包并自行提取。上游模拟器基础是 [chocotan/fx30-qemu](https://github.com/chocotan/fx30-qemu)（MIT）。
 
 ## 架构
 
 ```text
-Windows 桌面 ← WSLg 窗口 ← qemu-system-aarch64（补丁版）
+Windows 浏览器 ← localhost ← WSL2 网页服务 ← QMP screendump ← qemu-system-aarch64
                                   ├─ FX30 官方内核
                                   ├─ bootin.elf → im.elf → appFw.so
                                   └─ 原厂菜单系统
 
-keypad.py → /tmp/navq → navdriver.py → 串口 shell → guest fx30-input → 原厂输入回调
+网页按键 → navdriver.py → 串口 shell → guest fx30-input → 原厂输入回调
+keypad.py → /tmp/navq ↗
 ```
 
-相机没有键盘输入设备。QEMU 窗口里的键鼠事件对相机无意义，所有操控都走注入链。
+网页按键映射到 FX30 已有的实体键回调。LCD 支持实时刷新和截图。
 
 ## 环境要求
 
@@ -74,7 +75,7 @@ SHA256 33f287f322990b20796cafcd968d130fac04228f5b620b823f407b09a02428f9
 
 ```bash
 cd /root/fx30/fx30-qemu/runtime/analysis
-python3 fx30_import.py
+python3 fx30_import.py --bodydata ../../firmware/BODYDATA.DAT
 ```
 
 成功标志类似：
@@ -90,9 +91,7 @@ FX30_PREPARED ... files=4349
 在 WSL 内：
 
 ```bash
-cp -r /mnt/e/ProgramProject/Builder/fx30-fw-search/qemu/kit /root/fx30-kit
-cd /root/fx30-kit
-bash install.sh /root/fx30/fx30-qemu
+bash /mnt/e/ProgramProject/Builder/fx30-fw-search/qemu/kit/install.sh /root/fx30/fx30-qemu
 ```
 
 kit 主要内容：
@@ -107,6 +106,8 @@ kit 主要内容：
 | `keypad.py` | 终端键盘映射 |
 | `fx30-start*.sh` | 启动脚本 |
 | `ppm2png.py` | PPM 转 PNG |
+| `web_console.py` / `astra_web_ui.html` | 浏览器 LCD、按键、触控和串口日志 |
+| `fx30-web.sh` | 基线镜像简易浏览器入口 |
 
 ## 编译 guest 件并打包
 
@@ -133,16 +134,38 @@ guest 件必须在 WSL 内编译。Windows/MSYS2 交叉产物可能把 `.interp`
 
 ## 启动和操控
 
-Windows 侧可运行：
+完成 kit 安装和固件打包后，在 Windows 运行：
 
 ```text
 qemu/fx30-start.bat
 ```
 
-WSL 侧直接运行：
+启动器按实验流程完整重启 WSL，等待 10 秒后在 `Ubuntu` 中启动无窗口 QEMU，并打开 [浏览器工作台](http://127.0.0.1:8765/)。发行版名可用 `FX30_WSL_DISTRO` 覆盖。可追加统一启动入口的模式和参数，例如：
+
+```text
+qemu/fx30-start.bat -ramfx
+qemu/fx30-start.bat --port 9000 --settle 30
+qemu/fx30-start.bat --power-save-off
+```
+
+WSL 中的同等入口是仓库统一启动脚本；`--web` 使用 `-display none` 并启动本地网页服务：
 
 ```bash
-/root/fx30-start.sh
+bash qemu/start.sh --web --open-browser   # 原厂对照
+bash qemu/start.sh -ramfx --web           # RAMFX 原生菜单
+bash qemu/start.sh --web --power-save-off # 长运行实验
+```
+
+也可在 kit 安装后运行 `/root/fx30-web.sh` 启动基线镜像的简易浏览器会话，再打开上述地址。该脚本不经过 `qemu/start.sh` 的 RAMFX/Pilot 模式编排。终端按 Ctrl+C 关闭会话。网页端提供 MENU、Fn、方向键、确认、截图和串口日志。实验性 LCD 触控支持点击和拖动，需重新安装 kit、运行 `tools/build-ui.sh` 并打包。页面显示「可点击或拖动 LCD」后即可发送触控，菜单响应以实际画面为准。
+
+长时间运行可传入 `--power-save-off`，启动时按 [上游 PR #2](https://github.com/chocotan/fx30-qemu/pull/2) 的序列将节能设为关。序列依赖初始菜单布局。请在本次 `menu-runs/*` 的启动截图中确认设置值为 `切`。板级 initrd/memrsv 修复见 [上游 PR #1](https://github.com/chocotan/fx30-qemu/pull/1)。
+
+2026-12-12 在 WSL2 Ubuntu 22.04、QEMU 11.1.2、FX30 6.01 基线镜像上，以 `/root/fx30-web.sh --settle 25` 验证。固件导入和打包使用 Python 3.12。网页 MENU 打开主菜单，点击 AWB 进入白平衡页，沿左侧列表从 (48, 343) 拖至 (48, 95) 滚到荧光灯预设，点取消返回主菜单，AWB 保持原值。浏览器缩放后的 LCD 点击也能打开 AWB。
+
+GTK 与终端键盘模式仅保留为诊断路径，不再是默认显示方式；不传 `--web` 时可从 WSL 启动：
+
+```bash
+bash qemu/start.sh
 sudo python3 /root/keypad.py
 ```
 

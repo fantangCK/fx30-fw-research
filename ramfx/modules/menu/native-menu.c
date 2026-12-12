@@ -214,7 +214,7 @@ static void force_repaint(void)
         return;
     fprintf(stderr, "FX30_RAMFX_LIST REFRESH flags=%#x\n",
             have_refresh_flags ? last_refresh_flags : 0);
-    original_refresh(view_owner, have_refresh_flags ? last_refresh_flags : 0);
+    refresh_list(view_owner, have_refresh_flags ? last_refresh_flags : 0);
 }
 
 static void snapshot_labels(void)

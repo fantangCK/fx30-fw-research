@@ -9,6 +9,7 @@ dumps/
 qemu/*
 !qemu/README.md
 !qemu/fx30-start.bat
+!qemu/start.sh
 !qemu/kit/
 !qemu/kit/**
 reference/pilot/

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash $0 [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu] [--thread-probe] [--no-observe] [--no-bootseq] [--power-save-off] [--movie-mode] [--settle SECONDS]"
+    echo "Usage: bash $0 [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu] [--thread-probe] [--no-observe] [--no-bootseq] [--power-save-off] [--movie-mode] [--settle SECONDS] [--web] [--port PORT] [--open-browser]"
 }
 
 prepare_only=0
@@ -17,6 +17,9 @@ prefix=ramfx
 mode=
 build_args=()
 settle=20
+web=0
+web_port=8765
+open_browser=0
 while (( $# )); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
@@ -30,10 +33,14 @@ while (( $# )); do
         --no-observe) observe=0; shift ;;
         --no-bootseq) bootseq=0; shift ;;
         --bootseq) bootseq=1; shift ;;
-        --power-save-off) power_save_off=1; shift ;;
+        --power-save-off) power_save_off=1; bootseq=1; shift ;;
         --movie-mode) movie_mode=1; shift ;;
         --settle) [[ $# -ge 2 && "$2" =~ ^([0-9]|[1-5][0-9]|60)$ ]] || { usage >&2; exit 2; }
                   settle="$2"; shift 2 ;;
+        --web) web=1; shift ;;
+        --port) [[ $# -ge 2 && "$2" =~ ^[0-9]{1,5}$ ]] && (( 10#$2 >= 1 && 10#$2 <= 65535 )) || { usage >&2; exit 2; }
+                web=1; web_port=$((10#$2)); shift 2 ;;
+        --open-browser) web=1; open_browser=1; shift ;;
         *) usage >&2; exit 2 ;;
     esac
 done
@@ -150,11 +157,22 @@ echo "Run:    $run"
 
 nav_wildcard=0
 [[ "$mode" != runtime ]] || nav_wildcard=1
-FX30_NAV_INITRD="$initrd" FX30_NAV_BOOTSEQ="$run/bootseq.txt" FX30_NAV_WILDCARD="$nav_wildcard" \
+nav_env=(
+    FX30_NAV_INITRD="$initrd"
+    FX30_NAV_BOOTSEQ="$run/bootseq.txt"
+    FX30_NAV_WILDCARD="$nav_wildcard"
+)
+if (( web )); then
+    nav_env+=(FX30_WEB_PORT="$web_port" FX30_WEB_OPEN="$open_browser")
+fi
+env -u FX30_WEB_PORT -u FX30_WEB_OPEN "${nav_env[@]}" \
     setsid nohup python3 -u "$here/../qemu/kit/navdriver.py" "$run" --seconds "$settle" \
     > "$run/navdriver.log" 2>&1 < /dev/null &
 echo "Navigator: $run/navdriver.log"
 echo "Console:   $run/console.log"
+if (( web )); then
+    echo "Web console: http://127.0.0.1:$web_port/"
+fi
 echo "GUEST_EXCEPTION in navdriver.log means boot failed; do not send keys."
 if (( observe )); then
     echo "After NAVLOOP_START, use: python3 '$here/../qemu/kit/keypad.py'"
