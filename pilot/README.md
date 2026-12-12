@@ -2,6 +2,11 @@
 
 Pilot 相关内容是独立子项目，根 README 不覆盖本文档。
 
+**与 ramfx 的边界**：pilot 拥有 Pilot 框架适配、OG/超采、raw/burst/cardspeed
+等运行时模块；ramfx 拥有 QEMU 原生菜单实验和 CL 滤镜线。两边不共享构建入口，
+不把对方源码作为实现依赖。`pilot/tools/` 是 pilot/OG 专属 host 工具；ramfx 下
+不再保存 OG 工具。交叉引用只允许作为已冻结证据，不构成任务所有权转移。
+
 ## 文档
 
 - **[HANDOFF.md — 项目移交提示词（先读这个）](HANDOFF.md)**
@@ -46,6 +51,8 @@ pilot/
   modules/oversample/  # HD50/59.94 超采切换源码（实验性，未链接）
   qemu/                # QEMU 构建、补丁和启动适配
   binaries/            # 二进制存档说明；部分二进制不入库
+  tools/               # pilot/OG 专属 host 工具
+  evidence/            # 可入库的 pilot 证据文档与精选帧证据
   upstream/            # 上游 Pilot submodule
   local/               # 本地日志和 SD 备份，不入库
 ```

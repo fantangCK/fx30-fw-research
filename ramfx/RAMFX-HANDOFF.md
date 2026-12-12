@@ -21,7 +21,12 @@
 
 ramfx = FX30 6.01 的 QEMU 运行时菜单实验（RAM-only、LD_PRELOAD 载荷、
 借鉴 wildcard 原生菜单思路）。不是真机部署方案。OG/超采移植归 **pilot 线**
-（交接文档 `pilot/FX30-OG-HANDOFF.md`），CL 滤镜引擎归本线。
+（外部参考文档 `pilot/FX30-OG-HANDOFF.md`），CL 滤镜引擎归本线。
+
+**分离纪律**：ramfx 会话不修改、不构建、不验证 `pilot/` 实现；pilot 只作为
+外部参考。除非用户明确要求切到 pilot 线，所有工作成果写入 `ramfx/` 或共享
+`qemu/`/`tools/`，不得写入 `pilot/`。反过来，pilot 会话也不把 ramfx 当作
+实现依赖；两边只允许引用对方已冻结的证据。
 
 ## 2. 状态快照（2026-12-11 末）
 
@@ -124,7 +129,7 @@ bash ramfx/start.sh --prepare-only     # 只打包不启动
 ### 菜单线
 
 v3（无 Back 行）已构建未回归；文件格式字段动态覆写（wildcard 式）未做——
-需要 Movie File Format 菜单 RID 定位 + pilot_menu_ui 文本覆写挂点。
+需要 Movie File Format 菜单 RID 定位；pilot_menu_ui 只作外部机制参考，不作为 ramfx 依赖。
 细节：`menu-investigation.md`（移植稳定事实）、`menu-next-plan.md`（v2/v3 实施记录）、
 `test-plan.md`（验收标准）。
 
@@ -132,12 +137,12 @@ v3（无 Back 行）已构建未回归；文件格式字段动态覆写（wildca
 
 | 文件 | 内容 |
 |---|---|
-| `ramfx/evidence/dev-plan-cl-og.md` | CL+OG 联合开发计划与全部侦察结论（435 行，主线必读） |
+| `ramfx/evidence/dev-plan-cl-og.md` | CL+OG 联合侦察时期历史档案（已冻结；CL 证据仍必读，OG 所有权归 pilot） |
 | `ramfx/menu-investigation.md` | FX30 vs a6700 菜单结构差异、gid 数组、键路由 |
 | `ramfx/test-plan.md` | 验收基线与放行标准 |
 | `ramfx/evidence/r3-static-setters.md` | 原厂 setter 静态分析 |
 | `ramfx/tools/` | cl-anchor-scan.py、gamma-bridge3.py、scan-cp-matrices 等宿主工具 |
-| `pilot/FX30-OG-HANDOFF.md` | pilot 线交接（OG/超采/帧率限制规格） |
+| `pilot/FX30-OG-HANDOFF.md` | 外部 pilot 线交接（OG/超采/帧率限制规格；只读参考） |
 | 仓库 `AGENTS.md` | 12+ 条血泪教训，任何会话开始前必读 |
 
 ## 7. 真机红线（摘要）

@@ -5,7 +5,7 @@ trap list for Open Gate / oversampling video modes on the FX30. Everything is
 evidence-graded; never upgrade a claim beyond its evidence. Read before writing code:
 
 1. `reference/fx30-open-gate-test/PORT_NOTES.md` — the camera-proven design notes
-2. `ramfx/evidence/dev-plan-cl-og.md` — this repo's working plan
+2. `ramfx/evidence/dev-plan-cl-og.md` — external historical CP reconnaissance reference (not pilot-owned work)
 3. `reference/fx30-open-gate-test/AGENTS.md` — loader rules (inviolable)
 
 ---
@@ -47,7 +47,7 @@ evidence-graded; never upgrade a claim beyond its evidence. Read before writing 
   records base `0x20d93a4` + index × 0x160, NTSC/PAL variants) + AP-side encoder patches
   (`ogfile2560_hs_s_fx30_v2`, 107 sites across libmpr.so and av-cam.bin kernel memory).
 - **Reference patch engine** (verify-write-verify-rollback, QEMU-validated):
-  `ramfx/tools/og-engine.py`.
+  `pilot/tools/og-engine.py`.
 - **Apply preconditions (from `docs/open-gate.md`, enforce in UX):** start in STILL mode;
   XAVC S 4K 24p/25p on PAL; S&Q off; Proxy Recording off; cold boot if OG was previously
   applied; sufficient battery; do not power off or pull battery during the sequence.
@@ -251,7 +251,7 @@ itself.
 | 1080p oversample | `reference/fx30-open-gate-test/contrib/fx30-6.01-1080p-oversample/` |
 | Playback repair (research) | `designs/avdec8k_fx30_v1.json` + `pilot/modules/opengate/check_playback.py` (offline checker/patcher, not a runtime patch) |
 | FX30 CP table generator | `pilot/modules/opengate/gen_fx30_vm_tables.py` → `fx30_vm_tables.h` |
-| Patch engine (QEMU-validated) | `ramfx/tools/og-engine.py` |
+| Patch engine (QEMU-validated) | `pilot/tools/og-engine.py` |
 | Mutex state machine reference | `pilot/upstream/modules/video_modes/pilot_video_modes.c` ~line 2030 |
 | Menu label/UX reference | a6700 wildcard `video_mode_menu.h` |
 | Owner loader rules | `reference/fx30-open-gate-test/AGENTS.md` |

@@ -69,39 +69,19 @@ libmpr(6，2 个 code patch 最后做+icache flush) → LCD(30，可关)。
 `check_playback.py`（P29 回放修复离线工具）在同目录：可校验/生成 av-cam 补丁副本，
 **离线工具，不进菜单不热补丁**，实际有效性未验证。
 
-## 4. CL（Creative Look）子项目状态
+## 4. CL（Creative Look）不属于 pilot 线
 
-目标：破解 CL 矩阵/gamma 表，实现自定义肤质。当前进度：
-
-| 件 | 状态 |
-|---|---|
-| `ramfx/tools/cl_composite.py` C1 复合引擎 | ✅ PC 验证：24/24 gamma 曲线不变量、U0D Q14 矩阵复合 5/5 性质。数学可信 |
-| stock U0D 矩阵静态提取 | ❌ 证伪：registry VA 指向运行时重定位区，静态镜像里没有 |
-| 描述符/pmap/mode 表 | ❌ 双重阴性：CP 启动时 runtime 构建，QEMU 不执行 CP 扫不到 |
-| **`tools/fx30_cl_capture.py` 真机捕获管线** | ✅ 就绪未跑：kit 自检模拟通过（自定义 lib 全流程）、analyze 合成样本验证 |
-
-捕获管线细节：helper lib 在 `tools/clcapture/`（WSL 构建，54752B，pin
-`514c6b20...`），经 kit 服务分区通道部署，读 8 区 55 页 CP 内存（lmat/chroma
-运行时表 + 描述符扫描区 + matrix/sizetable/records 对照区），analyze 离线扫
-U0D 矩阵链和 gamma 签名。**下一步就是真机抓一轮**：
-
-```powershell
-python fx30.py   # 开发选项 → CL: capture
-# 或： .venv/Scripts/python.exe tools/fx30_cl_capture.py capture --go --firmware-shown 6.01
-```
-
-若首轮阴性：runtime 表可能未初始化或在扫描区外，analyze 会提示，需加宽 region
-重建 helper。wildcard v1.4 参考（`ramfx/`）已解密 CL 架构：sen_dma 数据表写入，
-不需要 CP 代码补丁——万事俱备只欠内存地图。
+CL 矩阵/gamma、自定义肤质和 `fx30_cl_capture.py` 捕获管线归 `ramfx/`/仓库共享
+`tools/` 工作线，不由 pilot 维护。本文不再复制 CL 进度；需要时只把 ramfx 已冻结
+证据当外部参考读取。pilot 会话不要因为 OG 与 CL 都涉及 CP 内存而把两条线合并。
 
 ## 5. 入口与工具
 
 | 入口 | 用途 |
 |---|---|
-| `python fx30.py` | RAM-only 交互菜单：功能解锁（只有解锁+恢复）+ 开发选项（测试/诊断/CL 捕获，标注仅开发用） |
+| `python fx30.py` | 仓库级 RAM-only 交互入口（其中 CL 功能不属于 pilot 线） |
 | `python fx30_flash.py` | 持久化修改：PDT 写入、burst/RAW 预设、Pilot SD 部署 |
 | `pilot/fx30_pilot.py` | Pilot SD 卡模块管理/日志/固件核对（不装框架） |
-| `tools/fx30_cl_capture.py` | CL 捕获四命令：plan/pin/capture/analyze |
 | `tools/README.md` | tools/ 索引 |
 
 `.venv` 在仓库根（pyusb+pycryptodome+libusb-package）。真机 USB 需 Zadig 驱动。
@@ -114,13 +94,13 @@ python fx30.py   # 开发选项 → CL: capture
 - im.elf 输出在 `/tmp/im.log` 不在 console.log
 - guest→host 二进制提取用 extract-mmca.py（ONLCR 逆转管线），不要内存扫描
 
-## 7. 建议的下一步顺序
+## 7. 建议的下一步顺序（pilot 线）
 
-1. **真机 CL 捕获一轮**（管线就绪，风险最低的真机操作——纯读）
-2. CL 内存地图确定后：stock 矩阵喂 C1 引擎 → 第一份可审查表数据
-3. opengate 的 /dev/mem 路径真机探测（可先做纯读测试：`avcam rc` 是否 -40）
-4. 帧率强制 UX 逆向（FX30 appFw 视频菜单枚举处理函数 xref，量级≈burst 链式分析）
-5. oversample 链接部署（独立于 OG，先用原厂传感器窗口验证）
+1. opengate 的 /dev/mem 路径真机探测（可先做纯读测试：`avcam rc` 是否 -40）
+2. 帧率/格式/画质 enforcement 的 UX 与真机验证（puremem 设计见 `FX30-OG-PUREMEM-DESIGN.md`）
+3. oversample 链接部署（独立于 OG，先用原厂传感器窗口验证）
+
+CL 捕获和 CL 内存地图不是 pilot 下一步；那条线由 ramfx/共享 tools 侧单独推进。
 
 不要做：cardspeed 任何构建/测试；5.7K 进菜单；任何 flash 写入；loader。
 
@@ -128,4 +108,4 @@ python fx30.py   # 开发选项 → CL: capture
 
 - **说"验证过"必须指明层级**：编译过 ≠ 加载过 ≠ QEMU 菜单出现 ≠ QEMU 功能 ≠ 真机功能 ≠ 真机出片
 - QEMU 验证不了 CP 行为；无 CMOS 出不了片
-- 帧证据归档进 qemu-frames/ 才作数，口头"跑过一次"不作数
+- 新帧证据归档进 `pilot/evidence/qemu-frames/` 才作数；`pilot/modules/qemu-frames/` 是 legacy 本地缓存且被 gitignore，口头"跑过一次"不作数

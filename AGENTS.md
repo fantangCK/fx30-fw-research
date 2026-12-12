@@ -20,6 +20,14 @@ dumps/                    # 固件 dump（不入库）
 上游基础：[chocotan/fx30-qemu](https://github.com/chocotan/fx30-qemu)（MIT），
 本仓库的 QEMU 工作是对它的增强（RAW 补丁、交互导航、速度优化、组合补丁）。
 
+## ramfx / pilot 分离纪律（2026-12-12 用户明确要求）
+
+- `ramfx/`：QEMU 原生运行时菜单实验 + CL（Creative Look）滤镜线。
+- `pilot/`：Pilot 框架适配、OG/超采和 Pilot 模块实现；OG 专属 host 工具在 `pilot/tools/`。
+- 两边不共享构建入口，不把对方源码当实现依赖；交叉引用只允许作为已冻结证据。
+- ramfx 会话除非用户明确要求切到 pilot 线，不得修改/构建/验证 `pilot/`；反之亦然。
+- `ramfx/start.sh` 删除测试 rootfs 中可能残留的 pilot framework artifact 是隔离措施，不是依赖。
+
 ## WSL /root 布局（2026-12-12 整理后）
 
 ```

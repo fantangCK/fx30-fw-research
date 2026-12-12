@@ -26,6 +26,13 @@
 RAMFX 是仅存在于 QEMU 进程内存的菜单实验；
 它们都不是持久固件刷写。
 
+### ramfx 与 pilot 的边界
+
+- `ramfx/`：QEMU 原生运行时菜单实验与 CL（Creative Look）滤镜线。
+- `pilot/`：Pilot 框架适配、OG/超采和 Pilot 模块实现；`pilot/tools/` 保存 OG 专属 host 工具。
+- 两边不共享构建入口、不互相作为实现依赖；交叉引用只允许作为已冻结证据。
+- `ramfx/start.sh` 删除测试 rootfs 中可能残留的 pilot framework artifact 是隔离措施，不是 pilot 依赖。
+
 ## 交互入口
 
 仓库提供两个用途明确分开的入口：
@@ -73,7 +80,8 @@ fx30.py             # RAM-only / 可逆操作入口
 fx30_flash.py       # PDT、固件补丁等持久化修改入口
 tools/              # USB、PDT、Open Gate、补丁、ARW 验证和检查工具
 qemu/               # QEMU 启动脚本与增强套件
-ramfx/              # QEMU 原生运行时菜单和 setter 实验
+ramfx/              # QEMU 原生运行时菜单和 setter/CL 实验
+pilot/              # Pilot 框架模块与 OG/超采独立子项目
 docs/               # 使用指南与稳定研究结论
 reference/          # 上游参考项目 submodule
 dumps/              # 本地快照，不入库

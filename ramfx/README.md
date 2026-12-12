@@ -4,7 +4,12 @@ RAMFX 是独立的 FX30 6.01 QEMU 运行时菜单实验：借鉴 Wildcard 的原
 
 它不是真机部署方案，不直接写固件、PDT/BK4 或 SD 配置。
 
-## 目录结构（Pilot 范式模块化）
+**与 pilot 的边界**：ramfx 不加载、不构建、不维护 `pilot/` 模块；OG/超采和
+Pilot 框架菜单归 `pilot/`。pilot 文件只可作为外部证据参考，除非用户明确要求
+pilot 线，ramfx 工作成果不得写入 `pilot/`。`ramfx/start.sh` 会主动移除测试
+rootfs 中可能残留的 pilot framework artifact，这是隔离措施，不是对 pilot 的依赖。
+
+## 目录结构（ramfx 模块化）
 
 ```
 ramfx/
@@ -48,7 +53,7 @@ bash ramfx/start.sh --entry-preview  # 只验证入口可见
 bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
 ```
 
-默认不启用 pilot/ramfx 任何 mod，开机后无任何自动按键序列；
+默认不启用任何 ramfx/pilot 运行时 mod，开机后无任何自动按键序列；
 相机落在出厂首次向导属正常（Backup 不持久，见 RAMFX-HANDOFF.md §2）。
 会话交接与新 AI 开场提示词：[RAMFX-HANDOFF.md](RAMFX-HANDOFF.md)。
 

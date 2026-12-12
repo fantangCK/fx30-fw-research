@@ -1,5 +1,9 @@
 # CL 滤镜 + OG/超采 开发计划（2026-12-11 侦察后修订）
 
+> **所有权冻结说明（2026-12-12）**：本文是 CL+OG 联合侦察时期的历史工作文件。
+> 现行边界：CL/ramfx 原生菜单归 `ramfx/`；OG/超采/Pilot 模块归 `pilot/`。
+> 本文只作证据档案，不再作为跨线任务所有权依据。OG host 工具已迁至 `pilot/tools/`。
+
 ## 颠覆性发现：上游 Pilot 已实现 a6700 版全部三种视频模式
 
 `pilot/upstream/modules/video_modes/`（Himpq/Pilot，a6700 fw2.00 真机验证）：
@@ -134,12 +138,12 @@ cpapp-b.bin 明文区内的指针（如 0xba9160、0x8238af）直接以自身文
 
 **OG 补丁机器在 QEMU 全链路验证通过**：
 
-1. `ramfx/tools/scan-og-sites.py`：在 live QEMU 内存中定位全部 9 个 OG 补丁站点（9/9），
+1. `pilot/tools/scan-og-sites.py`：在 live QEMU 内存中定位全部 9 个 OG 补丁站点（9/9），
    每站点 4 份拷贝。**关键架构发现：CP 表不在 24GB 主 RAM 对象里，而在一个独立的
    ~1.4GB QEMU 内存 region**（host VA 紧邻主 RAM 之前）——QEMU 把 CP 内存建模为
    独立 memory object。这解释了 sen_dma 失败之外的第二个事实：guest 侧 /dev/mem
    扫描需先确认该 region 的 guest 物理映射（fx30_qemu.py 未明示，待查）。
-2. `ramfx/tools/og-engine.py`：**参考补丁引擎**——定位→verify stock→写入→读回校验→
+2. `pilot/tools/og-engine.py`：**参考补丁引擎**——定位→verify stock→写入→读回校验→
    失败全量回滚。host 侧对 live QEMU 实测：9/9 站点 write+verify+restore 全部通过。
    引擎逻辑与真机 cp_mem 版完全同构，只差内存访问通道——**这就是将来 C 模块的参考实现**。
 3. 状态缓存：engine-state.json 按 pid 记录命中地址，二次操作免扫描。
