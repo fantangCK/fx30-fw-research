@@ -31,6 +31,8 @@ hevc_compact=os.environ.get('FX30_HEVC_COMPACT') == '1'
 pixel_enabled=os.environ.get('FX30_PIXEL_SHIFT') == '1'
 focus_enabled=os.environ.get('FX30_MOVIE_FOCUS') == '1'
 rawmenu_enabled=os.environ.get('FX30_RAW_MENU') == '1'
+native_still_enabled=os.environ.get('FX30_NATIVE_STILL') == '1'
+native_still_audit={'enabled':native_still_enabled}
 if hevc_compact and not hevc_enabled:
     raise ValueError('FX30_HEVC_COMPACT requires FX30_HEVC30')
 combo = appfw_enabled and rawmenu_enabled and not (hevc_enabled or pixel_enabled or focus_enabled or burst_enabled)
@@ -238,7 +240,7 @@ if os.environ.get('FX30_CAPTURE_INPUT_PROBE') == '1':
 if burst_enabled:
     settings=settings.replace('export LD_PRELOAD=', 'export FX30_BURST_CONFIG=1\nexport LD_PRELOAD=', 1)
     settings += '(sleep 8; /simulation/backup-dump 0x02cf013b 1; /simulation/backup-dump 0x02cf02ae 1) &\n'
-if appfw_enabled or pixel_enabled or rawmenu_enabled:
+if native_still_enabled:
     settings=settings.replace('export LD_PRELOAD=', 'export FX30_NATIVE_STILL=1\nexport LD_PRELOAD=', 1)
 if pixel_enabled:
     settings=settings.replace('export LD_PRELOAD=', 'export FX30_PIXEL_SHIFT_OBSERVE=1\nexport LD_PRELOAD=', 1)
@@ -275,6 +277,7 @@ manifest={'schema':1,'model':'0x11030082','version':'6.01',
           'appfw_pixel_shift':pixel_audit,
           'appfw_movie_focus':focus_audit,
           'appfw_rawmenu':rawmenu_audit,
+          'native_still':native_still_audit,
           'cpio':{'path':output.name,'size':size,'sha256':sha256_file(output)},
           'guest_files':{str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest()
                          for p in [root/'cp/SysSound.bin',target,usb_target,*sorted((root/'simulation').glob('*.so')),

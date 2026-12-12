@@ -27,10 +27,15 @@ if [[ "$source" == modules/cpprobe/cp-probe.c ]]; then
     libs=(-l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6)
 fi
 
+extra_sources=()
+if [[ "${defines[*]}" == "-DRAMFX_SUBMENU" ]]; then
+    extra_sources+=("$HERE/modules/puremem/puremem.c")
+    libs+=(-l:libpthread.so.0)
+fi
 mkdir -- "$2"
 out="$2/ramfx.so"
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden "${defines[@]}" \
     -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=0x1000 \
-    -Wl,-soname,ramfx.so -o "$out" "$HERE/$source" \
+    -Wl,-soname,ramfx.so -o "$out" "$HERE/$source" "${extra_sources[@]}" \
     -L "$LIB" "${libs[@]}"
 sha256sum "$out"

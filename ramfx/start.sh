@@ -3,26 +3,32 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash $0 [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu] [--thread-probe] [--no-observe] [--no-bootseq] [--power-save-off] [--movie-mode] [--settle SECONDS] [--web] [--port PORT] [--open-browser]"
+    echo "Usage: bash $0 [--restore-menu | --restore CHECKPOINT_DIR] [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu] [--thread-probe] [--no-observe] [--no-bootseq|--first-setup-english] [--still-mode] [--power-save-off] [--movie-mode] [--settle SECONDS] [--web] [--port PORT] [--open-browser]"
 }
 
+restore_dir=
+menu_swipe=0
 prepare_only=0
 wildcard=1
 thread_probe=0
 observe=1
-bootseq=0
+bootseq=1
 power_save_off=0
 movie_mode=0
+still_mode=0
 prefix=ramfx
 mode=
 build_args=()
 settle=20
+settle_explicit=0
 web=0
 web_port=8765
 open_browser=0
 while (( $# )); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
+        --restore-menu) menu_swipe=1; restore_dir=/root/ramfx-build/menu-checkpoint; shift ;;
+        --restore) [[ $# -ge 2 ]] || exit 2; restore_dir="$(realpath -e -- "$2")"; shift 2 ;;
         --prepare-only) prepare_only=1; shift ;;
         --stock-control|--layout-probe|--entry-preview|--native-menu|--cp-probe|--runtime)
             [[ -z "$mode" ]] || { usage >&2; exit 2; }
@@ -30,13 +36,14 @@ while (( $# )); do
             shift ;;
         --thread-probe) thread_probe=1; shift ;;
         --no-thread-probe) thread_probe=0; shift ;; # legacy spelling; probing is already off by default
-        --no-observe) observe=0; shift ;;
+        --no-observe) observe=0; bootseq=0; shift ;;
         --no-bootseq) bootseq=0; shift ;;
-        --bootseq) bootseq=1; shift ;;
+        --bootseq|--first-setup-english) bootseq=1; shift ;;
+        --still-mode) still_mode=1; shift ;;
         --power-save-off) power_save_off=1; bootseq=1; shift ;;
         --movie-mode) movie_mode=1; shift ;;
         --settle) [[ $# -ge 2 && "$2" =~ ^([0-9]|[1-5][0-9]|60)$ ]] || { usage >&2; exit 2; }
-                  settle="$2"; shift 2 ;;
+                  settle="$2"; settle_explicit=1; shift 2 ;;
         --web) web=1; shift ;;
         --port) [[ $# -ge 2 && "$2" =~ ^[0-9]{1,5}$ ]] && (( 10#$2 >= 1 && 10#$2 <= 65535 )) || { usage >&2; exit 2; }
                 web=1; web_port=$((10#$2)); shift 2 ;;
@@ -57,6 +64,9 @@ case "$mode" in
 esac
 (( observe || ! wildcard )) || die "--no-observe is only supported with --stock-control."
 (( ! power_save_off || (observe && bootseq) )) || die "--power-save-off requires the observer and bootseq."
+if (( bootseq && !settle_explicit && settle < 45 )); then
+    settle=45
+fi
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 analysis=/root/fx30/fx30-qemu/runtime/analysis
 source_root="$analysis/menu-root"
@@ -80,9 +90,15 @@ stock_cp=2877ba56332e9157bfea7610b2ac8561e6edfbea9c26ff8bafa0531f8fe3a247
 sha_check "$stock_ap" "$analysis/ui-originals/appFw.so"
 
 cd -- "$analysis"
+[[ -z "$restore_dir" ]] || prefix=ramfx-restored
 run="$(mktemp -d "$analysis/menu-runs/$prefix-$(date +%Y%m%d-%H%M%S)-XXXX")"
 name="${run##*/}"
 initrd="$analysis/$name.cpio"
+if [[ -n "$restore_dir" ]]; then
+    [[ -s "$restore_dir/state.bin" && -s "$restore_dir/initrd.path" ]] || die "Incomplete RAMFX checkpoint"
+    IFS= read -r initrd < "$restore_dir/initrd.path"
+    [[ -f "$initrd" ]] || die "Checkpoint initrd missing: $initrd"
+else
 scratch="$(mktemp -d "$analysis/.ramfx-stage-XXXX")"
 cleanup() { rm -r -- "$scratch"; }
 trap cleanup EXIT
@@ -106,7 +122,7 @@ if (( wildcard )); then
     bash "$here/build-ramfx.sh" "${build_args[@]}" "$source_root" "$run/build"
     install -m 0555 "$run/build/ramfx.so" "$root/simulation/ramfx.so"
 fi
-python3 -B - "$root" "$wildcard" "$thread_probe" "$observe" "$mode" <<'PY'
+python3 -B - "$root" "$wildcard" "$thread_probe" "$observe" "$mode" "$still_mode" <<'PY'
 import sys
 from pathlib import Path
 
@@ -129,6 +145,14 @@ if sys.argv[3] == "0":
     if len(probes) != 1 or "FX30_THREADS_END" not in probes[0] or "/task/" not in probes[0]:
         raise SystemExit("Expected one standard QEMU thread probe")
     text = text.replace(probes[0], "")
+still_line = "export FX30_NATIVE_STILL=1\n"
+text = text.replace(still_line, "")
+if sys.argv[6] == "1":
+    preloads = [line for line in text.splitlines(keepends=True)
+                if line.startswith('export LD_PRELOAD=') and 'file-media-config.so' in line]
+    if len(preloads) != 1:
+        raise SystemExit("Expected one app preload line for still mode")
+    text = text.replace(preloads[0], still_line + preloads[0], 1)
 session.write_text(text)
 for artifact in ("usr/lib/pilot_fx30.so", "simulation/pilotmod-preload.so"):
     (root / artifact).unlink(missing_ok=True)
@@ -139,17 +163,19 @@ PY
 mv -n -- "$scratch/ui.cpio" "$initrd"
 [[ ! -e "$scratch/ui.cpio" ]] || die "Initrd path already exists: $initrd"
 if (( observe && bootseq )); then
-    bootseq_keys='ENTER,DELETE,MENU,UP'
+    bootseq_keys='UP,ENTER,SHUTTER_HALF'
     if (( movie_mode )); then
-        bootseq_keys=EXPOSURE_MODE,ENTER,DELETE,MENU,UP
+        bootseq_keys+=',EXPOSURE_MODE'
     fi
     if (( power_save_off )); then
+        bootseq_keys+=',MENU,UP'
         for ((i = 0; i < 21; i++)); do
             bootseq_keys+=',DOWN'
         done
         bootseq_keys+=',ENTER,UP,UP,ENTER,UP,ENTER'
     fi
     printf '%s\n' "$bootseq_keys" > "$run/bootseq.txt"
+fi
 fi
 echo "Initrd: $initrd"
 echo "Run:    $run"
@@ -158,6 +184,9 @@ echo "Run:    $run"
 nav_wildcard=0
 [[ "$mode" != runtime ]] || nav_wildcard=1
 nav_env=(
+    FX30_RAMFX_MENU_SWIPE="$menu_swipe"
+    FX30_RAMFX_CHECKPOINT=1
+    FX30_NAV_RESTORE="$restore_dir"
     FX30_NAV_INITRD="$initrd"
     FX30_NAV_BOOTSEQ="$run/bootseq.txt"
     FX30_NAV_WILDCARD="$nav_wildcard"
@@ -168,6 +197,18 @@ fi
 env -u FX30_WEB_PORT -u FX30_WEB_OPEN "${nav_env[@]}" \
     setsid nohup python3 -u "$here/../qemu/kit/navdriver.py" "$run" --seconds "$settle" \
     > "$run/navdriver.log" 2>&1 < /dev/null &
+navigator_pid=$!
+if [[ -n "$restore_dir" ]]; then
+    for ((n=0; n<240; n++)); do
+        grep -q '^NAVLOOP_START' "$run/navdriver.log" && break
+        if ! kill -0 "$navigator_pid" 2>/dev/null; then
+            cat "$run/navdriver.log" >&2
+            die "Restore failed; see $run/console.log"
+        fi
+        sleep 0.5
+    done
+    grep -q '^NAVLOOP_START' "$run/navdriver.log" || die "Restore still pending: $run/navdriver.log"
+fi
 echo "Navigator: $run/navdriver.log"
 echo "Console:   $run/console.log"
 if (( web )); then

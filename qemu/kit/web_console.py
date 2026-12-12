@@ -1,6 +1,7 @@
 """Local browser console for the FX30 navigation driver."""
 
 import json
+import os
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -73,6 +74,7 @@ class WebConsole:
         except FileNotFoundError:
             logs = []
         return {'phase': self.phase, 'result': self.result, 'logs': logs,
+                'menu_swipe': os.environ.get('FX30_RAMFX_MENU_SWIPE') == '1',
                 'touch_ready': self.touch_ready, 'touch_result': self.touch_result}
 
     def handler(self):

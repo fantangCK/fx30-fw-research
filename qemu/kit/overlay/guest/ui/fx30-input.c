@@ -96,6 +96,7 @@ static unsigned key_mask(uint32_t code) {
     for (unsigned i = 0; i < sizeof nav_keys / sizeof nav_keys[0]; ++i)
         if (nav_keys[i] == code) return 1u << i;
     if (code == 0x1f1) return 1u << 10;
+    if (code == 0x1f8) return 1u << 11;
     /* Original UIBIZ_KEY_TACT_FN is in the same App subscription table. */
     if (code == 0x7095) return 1u << 9;
     /* Exposure mode dial key: required for movie-mode switching. */
@@ -202,13 +203,10 @@ int fx30_input_submit(uint32_t code, uint32_t status) {
     pthread_mutex_unlock(&registration_lock);
 #ifndef FX30_INPUT_SELFTEST
     extern void fx30_log_drive_state(void);
-    extern int fx30_drive_mode_request_still(void);
     const char *burst = getenv("FX30_BURST_CONFIG");
     const char *native_still = getenv("FX30_NATIVE_STILL");
-    if ((burst && !strcmp(burst, "1")) || (native_still && !strcmp(native_still, "1"))) {
+    if ((burst && !strcmp(burst, "1")) || (native_still && !strcmp(native_still, "1")))
         fx30_log_drive_state();
-        if (code == 0x1ab && status == 1) (void)fx30_drive_mode_request_still();
-    }
 #endif
 #ifndef FX30_INPUT_SELFTEST
     const char *pixel = getenv("FX30_PIXEL_SHIFT_OBSERVE");
@@ -399,6 +397,13 @@ void fx30_widget_update_time(void *widget) {
 
 static void *live_key_worker(void *unused) {
     (void)unused;
+    /* The explicit still profile requests its initial mode once, independently
+       of the navigation keys. MENU must preserve subsequent dial selections. */
+    const char *still = getenv("FX30_NATIVE_STILL");
+    if (still && !strcmp(still, "1")) {
+        extern int fx30_drive_mode_request_still(void);
+        (void)fx30_drive_mode_request_still();
+    }
     for (;;) {
         int result = consume_request("/tmp/fx30-key.request");
         if (result < 0) {
@@ -459,6 +464,7 @@ int main(void) {
     assert(fx30_input_submit(0x71c7, 1) == 0 && seen_event.code == 0x71c7 && seen_event.status == 1);
     assert(seen_event.previous_status == 0 && seen_event.from_type == 1 && !seen_event.repeat);
     assert(fx30_input_submit(0x71c7, 0) == 0 && seen_event.status == 0 && seen_event.previous_status == 1);
+    assert(fx30_input_submit(0x1f8, 1) == 0 && seen_event.code == 0x1f8 && seen_event.status == 1);
     assert(fx30_input_submit(0xa7, 1) == -EINVAL);
     setenv("FX30_CAPTURE_INPUT_PROBE", "1", 1);
     assert(fx30_input_submit(0xa7, 1) == 0 && seen_event.code == 0xa7);

@@ -32,11 +32,11 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VMODE };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE };
-enum { AV_ALWAYS, AV_RAW, AV_BURST };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VMODE, LV_QUALITY };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE, ACT_QUALITY };
+enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_OG };
 #define SLOT_COUNT 6
-#define LEVEL_COUNT 5
+#define LEVEL_COUNT 6
 static const struct rowdef {
     const char *label;
     uint8_t action, value, avail;
@@ -67,11 +67,17 @@ static const struct rowdef {
     },
     [LV_VMODE] = {
         {"Mode: Stock",     ACT_VMODE, 0, AV_ALWAYS},
-        {"Mode: 4K OG 24/25/30p",  ACT_VMODE, 1, AV_ALWAYS},
+        {"OG: XAVC S 4K",  ACT_VMODE, 1, AV_ALWAYS},
         {"Mode: 1080p OS 24-60p",   ACT_VMODE, 2, AV_ALWAYS},
+        {"OG Recording Quality", ACT_OPEN, LV_QUALITY, AV_OG},
+    },
+    [LV_QUALITY] = {
+        {"60M 4:2:0", ACT_QUALITY, 0, AV_OG},
+        {"100M 4:2:0", ACT_QUALITY, 1, AV_OG},
+        {"4:2:2", ACT_QUALITY, 2, AV_OG},
     },
 };
-static const uint8_t level_count[LEVEL_COUNT] = {4, 3, 5, 4, 3};
+static const uint8_t level_count[LEVEL_COUNT] = {4, 3, 5, 4, 4, 3};
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
 static const uint32_t stock_rids[9] = {
@@ -122,11 +128,12 @@ __attribute__((weak, visibility("default"))) int ramfx_apply_look_pack(int pack)
     return 0;
 }
 
-__attribute__((weak, visibility("default"))) int ramfx_apply_video_mode(int mode)
-{
-    fprintf(stderr, "FX30_RAMFX_VMODE mode=%d engine=stub\n", mode);
-    return 0;
-}
+extern int ramfx_og_active(void);
+extern int ramfx_og_region(void);
+extern int ramfx_og_apply(int enabled);
+extern int ramfx_og_quality(int choice, int apply);
+
+static uint32_t og_active(void) { return ramfx_og_active(); }
 
 static int our_group(void)
 {
@@ -176,6 +183,7 @@ static const uintptr_t slot_visibility[SLOT_COUNT] = {
 
 static uintptr_t availability(uint8_t which)
 {
+    if (which == AV_OG) return (uintptr_t)og_active;
     return which == AV_RAW ? (uintptr_t)raw_available :
            which == AV_BURST ? (uintptr_t)burst_available : (uintptr_t)always_available;
 }
@@ -231,6 +239,7 @@ static void snapshot_labels(void)
         }
         const struct rowdef *r = &level_rows[cur_level][i];
         int active = 0;
+        const char *label = r->label;
         if (r->action == ACT_RAW)
             active = main_raw && raw == r->value;
         else if (r->action == ACT_BURST)
@@ -238,10 +247,20 @@ static void snapshot_labels(void)
                                drive == 1 && speed == r->value);
         else if (r->action == ACT_LOOK)
             active = cur_pack == (int)r->value;
-        else if (r->action == ACT_VMODE)
-            active = cur_vmode == (int)r->value;
+        else if (r->action == ACT_VMODE) {
+            active = (og_active() ? 1 : cur_vmode) == (int)r->value;
+            if (r->value == 1) {
+                int region = ramfx_og_region();
+                label = region == 1 ? "OG: XAVC S 4K 25p" :
+                        region == 0 ? "OG: XAVC S 4K 23.98p" : "OG: unknown region";
+            }
+        } else if (r->action == ACT_QUALITY) {
+            active = ramfx_og_quality(r->value, 0);
+            if (r->value == 2)
+                label = ramfx_og_region() == 1 ? "140M 4:2:2" : "100M 4:2:2";
+        }
         snprintf(action_text[i], sizeof(action_text[i]), "%s%s",
-                 r->label, active ? " *" : "");
+                 label, active ? " *" : "");
     }
 }
 
@@ -389,6 +408,8 @@ static uint32_t confirm(void *ctrl, void *event)
             slot, cur_level, r->action, r->value);
     switch (r->action) {
     case ACT_OPEN:
+        if (r->avail == AV_OG && !og_active())
+            return 1;
         enter_level(r->value, "open");
         return 1;
     case ACT_LOOK:
@@ -396,10 +417,23 @@ static uint32_t confirm(void *ctrl, void *event)
         ramfx_apply_look_pack(r->value);
         close_list(ctrl);
         return 1;
-    case ACT_VMODE:
-        cur_vmode = r->value;
-        ramfx_apply_video_mode(r->value);
-        close_list(ctrl);
+    case ACT_VMODE: {
+        int rc = ramfx_og_apply(r->value == 1);
+        if (rc == 0) {
+            cur_vmode = r->value == 2 ? 2 : 0;
+            enter_level(LV_VMODE, "profile");
+        } else {
+            const char *reason = rc == -71 ? "Exit S&Q first" :
+                                 rc == -72 ? "Turn proxy off first" :
+                                 rc == -79 ? "Unsupported region" : "OG settings unavailable";
+            snprintf(action_text[slot], sizeof(action_text[slot]), "%s", reason);
+            force_repaint();
+        }
+        return 1;
+    }
+    case ACT_QUALITY:
+        if (ramfx_og_quality(r->value, 1))
+            enter_level(LV_QUALITY, "quality");
         return 1;
     case ACT_RAW:
         if (!still_mode()) {
@@ -426,7 +460,7 @@ static uint32_t shortcut(void *ctrl, void *event)
     if (ctrl != list_owner || !our_group())
         return original_shortcut(ctrl, event);
     if (cur_level != LV_CAT)
-        enter_level(LV_CAT, "shortcut");
+        enter_level(cur_level == LV_QUALITY ? LV_VMODE : LV_CAT, "shortcut");
     else
         close_list(ctrl);
     return 1;
@@ -437,7 +471,7 @@ static uint32_t shortcut2(void *ctrl, void *event)
     if (ctrl != list_owner || !our_group())
         return original_shortcut2(ctrl, event);
     if (cur_level != LV_CAT)
-        enter_level(LV_CAT, "shortcut2");
+        enter_level(cur_level == LV_QUALITY ? LV_VMODE : LV_CAT, "shortcut2");
     else
         close_list(ctrl);
     return 1;

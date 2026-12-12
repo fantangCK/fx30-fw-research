@@ -208,12 +208,12 @@ echo 'ENTER,MENU,LEFT,DOWN,RIGHT' > /root/bootseq.txt
 
 `ramfx/start.sh --power-save-off` 会把关闭电源节能所需的菜单导航追加到 bootseq：
 进入 `设置 → 电源选项 → パワーセーブ 開始時間`，选择 `切` 并在确认框选择 `確認`。
-这只是按正常菜单路径修改当前 guest 设置，不补丁固件；因 `Backup_save=0`，每次启动都要重新执行。
+这只是按正常菜单路径修改当前 guest 设置，不补丁固件；因 `Backup_save=0`，每次冷启动都要重新执行。RAMFX 整机快照可保留这项设置，见 [RAMFX 恢复菜单现场](../ramfx/README.md#恢复菜单现场)。
 
 ## 已知限制
 
 - QEMU 无 CMOS，不能验证真实出片。
-- TCG 软模拟慢，按键响应通常为数秒。
+- 浏览器前台约每 100 ms 请求一帧；导航器约每 120 ms 采样一次，QEMU 画面有变化才重新编码。英文菜单冷启动通过上、确认、半按快门选择 English 并跳过配对。
 - `smp>1` 已验证会拖慢串口往返，不要作为提速手段。
 - 多轮菜单操作可能遇到上游未解的 `vpool_alloc` 渲染停顿。
 - 索尼内核在 QEMU 下的 `mm/slab.c:2984` 崩溃已修复（initrd/memrsv 布局碰撞，2026-12-11）；若再出现 `Exception>`，先核对用的是否修复后的 `fx30_qemu.py`，不能直接归因于某个菜单补丁。

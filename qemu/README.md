@@ -25,7 +25,7 @@ bash qemu/start.sh -pilot /path/to/prepared-pilot.cpio
 bash qemu/start.sh -still --web           # 显式启用上游静态摄影启动桥
 ```
 
-`--web` 让 `navdriver.py` 使用 `-display none` 并启动本地网页服务；不传时保留 GTK/终端键盘诊断路径。默认不回放按键；`-pilot` 使用已注入 Pilot 的独立镜像，不会临时向基线镜像注入。默认不启用上游 `FX30_NATIVE_STILL` 启动桥，保留固件原生的动态影像启动行为。预打包的 Pilot 镜像沿用打包时的模式配置。
+`--web` 让 `navdriver.py` 使用 `-display none` 并启动本地网页服务；不传时保留 GTK/终端键盘诊断路径。冷启动默认回放一次原厂首次向导并选择 English；追加 `--no-bootseq` 可关闭。`-pilot` 使用已注入 Pilot 的独立镜像，不会临时向基线镜像注入。默认不启用上游 `FX30_NATIVE_STILL` 启动桥，MENU 不再被自动改写成静态影像模式切换；只有 `-still` / `--still-mode` 显式启用该桥。预打包的 Pilot 镜像沿用打包时的模式配置。
 
 `/root/fx30-web.sh` 是 install.sh 部署的基线镜像简易浏览器入口；仓库统一入口优先使用 `qemu/start.sh`。`kit/fx30-start*.sh` 是已安装环境的旧入口，Pilot 启动脚本用于独立实验；日常启动不再使用这些脚本。
 

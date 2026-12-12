@@ -52,7 +52,7 @@ fi
 
 mkdir -p menu-runs
 run=$(mktemp -d "menu-runs/web-$(date +%Y%m%d-%H%M%S)-XXXX")
-bootseq='ENTER,SHUTTER_HALF'
+bootseq='UP,ENTER,SHUTTER_HALF'
 if (( power_save_off )); then
     # Positional sequence from chocotan/fx30-qemu PR #2.
     bootseq+=',MENU,UP'

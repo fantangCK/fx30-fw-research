@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-KIT = Path(__file__).resolve().parent
+KIT = Path(os.environ.get('FX30_RUNTIME_ANALYSIS', Path(__file__).resolve().parent))
 ROOT = KIT.parent.parent
 SOURCES = ROOT / 'runtime/sources/qemu-11.1.2'
 QEMU = SOURCES / 'build-sony-ui/qemu-system-aarch64'
@@ -232,6 +232,12 @@ class Guest:
         gdb_path = self._qmp_dir / 'gdb' if os.environ.get('FX30_QEMU_GDB') == '1' else None
         if gdb_path is not None:
             args += ['-gdb', 'unix:%s,server=on,wait=off' % gdb_path]
+        if os.environ.get('FX30_RAMFX_CHECKPOINT') == '1':
+            self.qtest_path = self._qmp_dir / 'timer-qtest'
+            args += ['-qtest', 'unix:%s,server=on,wait=off' % self.qtest_path,
+                     '-qtest-log', '/dev/null']
+        if os.environ.get('FX30_NAV_RESTORE'):
+            args += ['-incoming', 'defer']
         environment = {**os.environ, 'QEMU_SONY_TIMERS': '1' if timers else '0'}
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=self._log,
                                      stderr=subprocess.STDOUT, cwd=str(self.dir), env=environment)
@@ -261,7 +267,9 @@ class Guest:
         data = bytearray()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            chunk = self.console.read_bytes()[start + len(data):]
+            with self.console.open('rb') as stream:
+                stream.seek(start + len(data))
+                chunk = stream.read()
             if chunk:
                 data.extend(chunk)
             match = re.search(rb'\n' + marker.encode() + rb':([0-9]+)\r?\n', bytes(data))

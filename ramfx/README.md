@@ -46,23 +46,34 @@ soname 同步区分，避免与 QEMU 探针构建混淆。构建内嵌硬门：
 新开 QEMU 实验前按仓库约定先完整重启 WSL。进入 Ubuntu，以 root 在仓库根目录运行：
 
 ```bash
-bash ramfx/start.sh                  # 默认 = 纯原厂（stock-control），零启动序列
+bash ramfx/start.sh                  # 默认 = 纯原厂（stock-control），首次向导选择 English
 bash ramfx/start.sh --prepare-only   # 只打包，不启动
 bash ramfx/start.sh --runtime        # 旧的终端 RAW 门控实验
 bash ramfx/start.sh --entry-preview  # 只验证入口可见
 bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
 ```
 
-默认不启用任何 ramfx/pilot 运行时 mod，开机后无任何自动按键序列；
+默认使用 stock-control 并通过首次向导选择 English。使用 --no-bootseq 可手动设置语言；
 相机落在出厂首次向导属正常（Backup 不持久，见 RAMFX-HANDOFF.md §2）。
 会话交接与新 AI 开场提示词：[RAMFX-HANDOFF.md](RAMFX-HANDOFF.md)。
 
 已有 QEMU 正在运行时，启动模式会拒绝执行。测试 initrd 使用经 SHA-256 校验的原厂 `appFw.so` 和 CP 镜像；不会修改已有测试卡、guest root 或 `ui.cpio`。guest `/proc` 线程扫描默认关闭；只有明确诊断需要时才加 `--thread-probe`（旧拼写 `--no-thread-probe` 仍接受但已是默认行为）。
 
+## 恢复菜单现场
+
+在 WSL 重启后运行 `bash ramfx/start.sh --restore-menu --web`，从
+`/root/ramfx-build/menu-checkpoint` 恢复。也可用 `--restore <checkpoint目录>`
+指定另一份快照。保存时在所需画面向 `/tmp/navq/` 投递内容为 `RAMFX_SAVE` 的队列文件。
+导航器在本次运行目录创建 `checkpoint/`，日志出现 `RAMFX_SAVED` 表示写完。
+在首次配置的机器上，用 `ln -s /完整运行目录/checkpoint /root/ramfx-build/menu-checkpoint` 将已验证的快照设为默认入口。
+保留 `initrd.path` 指向的原始 initrd；恢复时会校验内核、initrd、设备树和 QEMU，并恢复四个索尼硬件定时器。
+快照保存当时运行的模块，修改菜单代码后需要冷启动并重新保存。
+
 ## 原生菜单行为
 
 - `--entry-preview` 只发布 `44/56 操作カスタマイズ` 中的 RAMFX 行，不注册子菜单；不要在该行按 Enter。
 - `--native-menu` 注册 `RAMFX` 子菜单（两级 pseudo-三级：分类页→行页）。上下键选择，ENTER 调用原厂 setter；读回成功后返回父页。MENU 或 LEFT 逐级返回（叶级→分类页，分类页→关列表），不写设置。`*` 表示当前值。产物名 `ramfx.so`。
+- Video Modes 的 OG 项使用 XAVC S 4K；NTSC 为 23.98p，PAL 为 25p。选中后进入 OG Recording Quality，可选 60M 或 100M 4:2:0，4:2:2 为 NTSC 100M、PAL 140M。星号来自当前设置的读回值。Proxy 开启、S&Q 或未知区域会拒绝启用。Stock 解除 OG 录制设置限制。此模块控制 AP 菜单和设置，OG 的传感器与编码器模式仍需相应引擎。
 - RAW 提供 `Lossless`、`Compressed`、`Uncompressed`；只改主槽 `0x387`，不切换 File Format，双槽上下文不写。
 - Burst 提供 `Hi+`、`Hi`、`Mid`、`Lo` 和 `Drive: Single`；只在静态照片模式提交，Drive 仅在 Single/Continuous 间切换。
 - 原厂 setter 可以按正常路径持久化。测试后应把 RAW/Burst 改回进入前的值；进程重启只能移除 RAMFX 菜单和 hook，不能作为设置回滚手段。

@@ -25,7 +25,7 @@ cp "$KIT/overlay/guest/ui/fx30-input.c"       "$CLONE/guest/ui/fx30-input.c"
 cp "$KIT/navdriver.py" "$CLONE/runtime/analysis/navdriver.py"
 cp "$KIT/display_debug.py" "$CLONE/runtime/analysis/display_debug.py"
 cp "$KIT/ppm2png.py"   "$CLONE/runtime/analysis/ppm2png.py"
-install -m 644 "$KIT/web_console.py" "$KIT/astra_web_ui.html" \
+install -m 644 "$KIT/ramfx_checkpoint.py" "$KIT/web_console.py" "$KIT/astra_web_ui.html" \
     "$KIT/ASTRA-COPYING" "$CLONE/runtime/analysis/"
 cp "$KIT/slab-watch.py" "$CLONE/runtime/analysis/slab-watch.py"
 cp "$KIT/slab-cache-trace.py" "$CLONE/runtime/analysis/slab-cache-trace.py"

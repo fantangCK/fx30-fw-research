@@ -195,11 +195,24 @@
       font-weight: 700;
     }
 
-    .btn-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
+    .function-keys { display:flex; flex-wrap:wrap; gap:8px; }
+    .wheel {
+      position:relative; width:180px; height:180px; margin:18px auto;
+      border-radius:50%; background:var(--surface-2); border:1px solid var(--border);
     }
+    .wheel button { position:absolute; width:50px; height:50px; border-radius:50%; padding:0; }
+    .wheel [data-key=UP] { top:3px; left:65px; }
+    .wheel [data-key=DOWN] { bottom:3px; left:65px; }
+    .wheel [data-key=LEFT] { left:3px; top:65px; }
+    .wheel [data-key=RIGHT] { right:3px; top:65px; }
+    .wheel [data-key=ENTER] { top:65px; left:65px; }
+    #touchMarker {
+      position:absolute; transform:translate(-50%,-50%); pointer-events:none;
+      width:22px; height:22px; border-radius:50%; border:2px solid white;
+      background:#ff702a55; box-shadow:0 0 0 2px #25180e;
+    }
+    #touchMarker.pressed { background:#ff702acc; }
+    #lcdFrame:not([src]) { visibility:hidden; }
 
     .ctrl-btn {
       min-block-size: 44px;
@@ -282,6 +295,7 @@
     <section class="camera-shell" aria-label="相机 LCD">
       <div class="lcd-stage">
         <img id="lcdFrame" alt="FX30 LCD 画面" draggable="false">
+        <span hidden id="touchMarker" aria-hidden="true"></span>
         <div id="bootOverlay" class="boot-overlay">
           <strong>等待 FX30 首帧</strong>
           <progress aria-label="启动进度"></progress>
@@ -297,17 +311,23 @@
     <aside class="side-panel" aria-label="相机按键与运行日志">
       <section class="card">
         <h2>相机按键</h2>
-        <div class="btn-grid">
+        <div class="function-keys">
           <button type="button" class="ctrl-btn primary" data-key="MENU" disabled>MENU</button>
           <button type="button" class="ctrl-btn" data-key="FN" disabled>Fn</button>
-          <button type="button" class="ctrl-btn" data-key="UP" disabled>↑ 上</button>
-          <button type="button" class="ctrl-btn" data-key="DOWN" disabled>↓ 下</button>
-          <button type="button" class="ctrl-btn" data-key="LEFT" disabled>← 左</button>
-          <button type="button" class="ctrl-btn" data-key="RIGHT" disabled>→ 右</button>
+          <button type="button" class="ctrl-btn" data-key="EXPOSURE_MODE" disabled>MODE</button>
+          <button type="button" class="ctrl-btn" data-key="DELETE" disabled>删除</button>
+        </div>
+        <div class="wheel" role="group" aria-label="方向与确认">
+          <button type="button" class="ctrl-btn" data-key="UP" aria-label="上" disabled>↑</button>
+          <button type="button" class="ctrl-btn" data-key="DOWN" aria-label="下" disabled>↓</button>
+          <button type="button" class="ctrl-btn" data-key="LEFT" aria-label="左" disabled>←</button>
+          <button type="button" class="ctrl-btn" data-key="RIGHT" aria-label="右" disabled>→</button>
           <button type="button" class="ctrl-btn" data-key="ENTER" disabled>确认</button>
+        </div>
+        <div class="function-keys">
           <a id="snapshot" class="ctrl-btn" aria-disabled="true">保存截图</a>
         </div>
-        <p class="hint-text">键盘支持方向键、Enter、M（MENU）和 F（Fn）。</p>
+        <p class="hint-text">键盘支持方向键、Enter、M（MENU）、F（Fn）、O（MODE）和 Delete（删除）。</p>
       </section>
       <section class="card">
         <h2>Guest 串口日志</h2>
@@ -330,7 +350,8 @@
     const keyBindings = new Map([
       ['ArrowUp', 'UP'], ['ArrowDown', 'DOWN'],
       ['ArrowLeft', 'LEFT'], ['ArrowRight', 'RIGHT'],
-      ['Enter', 'ENTER'], ['m', 'MENU'], ['f', 'FN']
+      ['Enter', 'ENTER'], ['m', 'MENU'], ['f', 'FN'], ['o', 'EXPOSURE_MODE'],
+      ['Delete', 'DELETE'], ['Backspace', 'DELETE']
     ]);
     const phases = {
       booting: '正在启动 FX30…',
@@ -341,6 +362,8 @@
 
     let ready = false;
     let touchReady = false;
+    let menuSwipe = false;
+    let swipeStart = null;
     let pointerId = null;
     let lastPoint = null;
     let sendingTouch = false;
@@ -350,6 +373,7 @@
     let previousResult = '';
 
     function setPhase(phase) {
+      if (phase !== 'ready') marker.hidden = true;
       ready = phase === 'ready';
       statusIcon.dataset.state = ready ? 'ready' : 'booting';
       statusText.textContent = phases[phase] || phases.disconnected;
@@ -420,6 +444,24 @@
       drainTouch();
     }
 
+    const marker = document.getElementById('touchMarker');
+    function showMarker(event) {
+      const point = lcdPoint(event, frame.hasPointerCapture(event.pointerId));
+      marker.hidden = !point || !touchReady || !frameUrl;
+      if (marker.hidden) return;
+      const rect = frame.getBoundingClientRect();
+      const scale = Math.min(rect.width / 640, rect.height / 480);
+      marker.style.left = ((rect.width - 640 * scale) / 2 + (point.x + 0.5) * scale) + 'px';
+      marker.style.top = ((rect.height - 480 * scale) / 2 + (point.y + 0.5) * scale) + 'px';
+      marker.classList.toggle('pressed', Boolean(event.buttons & 1));
+    }
+    for (const name of ['pointerdown', 'pointermove', 'pointerup']) {
+      frame.addEventListener(name, showMarker);
+    }
+    for (const name of ['pointerleave', 'pointercancel']) {
+      frame.addEventListener(name, () => { marker.hidden = true; });
+    }
+
     frame.addEventListener('pointerdown', event => {
       if (!touchReady || !frameUrl || pointerId !== null || event.button !== 0 ||
           touchEvents.some(pending => pending.phase === 'up')) return;
@@ -429,21 +471,37 @@
       frame.setPointerCapture(event.pointerId);
       pointerId = event.pointerId;
       lastPoint = point;
-      queueTouch('down', point);
+      if (menuSwipe) swipeStart = point;
+      else queueTouch('down', point);
     });
     frame.addEventListener('pointermove', event => {
       if (event.pointerId !== pointerId) return;
       const point = lcdPoint(event, true);
       if (!point || (point.x === lastPoint.x && point.y === lastPoint.y)) return;
       lastPoint = point;
-      queueTouch('move', point);
+      if (!swipeStart) queueTouch('move', point);
     });
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       frame.addEventListener(name, event => {
         if (event.pointerId !== pointerId) return;
         pointerId = null;
         const point = name === 'pointerup' ? (lcdPoint(event, true) || lastPoint) : lastPoint;
-        queueTouch('up', point);
+        if (!swipeStart) {
+          queueTouch('up', point);
+          return;
+        }
+        const dx = point.x - swipeStart.x;
+        const dy = point.y - swipeStart.y;
+        swipeStart = null;
+        if (name !== 'pointerup') return;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) {
+          queueTouch('down', point);
+          queueTouch('up', point);
+        } else if (Math.abs(dx) > Math.abs(dy)) {
+          sendKey(dx < 0 ? 'RIGHT' : 'LEFT');
+        } else {
+          sendKey(dy < 0 ? 'DOWN' : 'UP');
+        }
       });
     }
 
@@ -478,7 +536,7 @@
       } catch {
         // Keep the last available frame until the connection returns.
       } finally {
-        setTimeout(pollFrame, 500);
+        setTimeout(pollFrame, document.hidden ? 800 : 100);
       }
     }
 
@@ -488,9 +546,10 @@
         if (!response.ok) throw new Error('State unavailable');
         const state = await response.json();
         setPhase(state.phase);
+        menuSwipe = state.menu_swipe;
         touchReady = ready && state.touch_ready;
         frame.classList.toggle('touch-ready', touchReady);
-        touchReadout.textContent = touchReady ? (state.touch_result || '可点击或拖动 LCD') :
+        touchReadout.textContent = touchReady ? (state.touch_result || (menuSwipe ? '滑动 LCD 可移动一项' : '可点击或拖动 LCD')) :
           (ready ? 'Guest 触控未就绪' : '等待触控就绪');
         if (state.result !== previousResult) {
           keyReadout.textContent = state.result;

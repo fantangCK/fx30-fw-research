@@ -1,7 +1,7 @@
 {
  "name": "menu",
  "title": "RAMFX native menu",
- "description": "两级 pseudo 嵌套菜单：RAW/Burst 已验收功能 + Creative Looks 包选择器（CP 引擎桩）",
+ "description": "原生菜单包含 RAW、连拍、Creative Looks 包选择和按制式过滤的 OG 录制设置",
  "version": "0.1.0",
  "target": "fx30-6.01",
  "artifact": "ramfx.so",

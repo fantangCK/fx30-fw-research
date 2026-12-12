@@ -16,12 +16,17 @@ from pathlib import Path
 from queue import Empty
 
 KIT = Path('/root/fx30/fx30-qemu/runtime/analysis')
-sys.path.insert(0, str(KIT))
+sys.path.insert(1, str(KIT))
+if os.environ.get('FX30_RAMFX_CHECKPOINT') == '1':
+    overlay = Path(__file__).resolve().parent / 'overlay/runtime/analysis'
+    if (overlay / 'fx30_qemu.py').is_file():
+        os.environ['FX30_RUNTIME_ANALYSIS'] = str(KIT)
+        sys.path.insert(1, str(overlay))
 from fx30_qemu import Guest
 
 CMDS = {'MENU': '1ab', 'FN': '7095', 'ENTER': '1ac', 'UP': '3', 'DOWN': '30',
         'LEFT': '15', 'RIGHT': '1af', 'EXPOSURE_MODE': '71c7', 'SHUTTER': 'a7',
-        'SHUTTER_HALF': '1f1', 'DELETE': '1f1'}
+        'SHUTTER_HALF': '1f1', 'DELETE': '1f8'}
 
 EXTRA = ('fx30.run=1 memrsv=0x00020000@0x41d000000:uc fullsystem.sound-owner=1 '
          'memrsv=0x00500000@0x41e100000:uc memrsv=0x00160000@0x41c000000:uc '
@@ -181,7 +186,7 @@ def main():
         target.write_bytes(b''.join(line + b'\n' for line in lines))
         print('IMLOG rc', rc, 'lines', len(lines), target, flush=True)
 
-    def press(vm, key, code=None):
+    def press(vm, key, code=None, interactive=False):
         code = code or CMDS[key]
         for status in (1, 0):
             if guest_in_exception_monitor(vm.console):
@@ -191,10 +196,10 @@ def main():
             command = ("if test -e /tmp/fx30-key.request; then false; else "
                        "echo '%s %d' > /tmp/fx30-key.request.new && "
                        "mv /tmp/fx30-key.request.new /tmp/fx30-key.request && ("
-                       "sleep 0.8; tries=0; "
+                       "%s tries=0; "
                        "while test -e /tmp/fx30-key.request && test $tries -lt 50; do "
                        "sleep 0.1; tries=$((tries + 1)); done; "
-                       "test ! -e /tmp/fx30-key.request); fi" % (code, status))
+                       "test ! -e /tmp/fx30-key.request); fi" % (code, status, "" if interactive else "sleep 0.8;"))
             # rc can be corrupted by OBS serial noise; verify delivery by
             # checking whether the request file was consumed, retry if not.
             delivered = False
@@ -210,7 +215,7 @@ def main():
                     break
                 try:
                     chk, crc = vm.run('test -e /tmp/fx30-key.request && echo HELD || echo GONE', timeout=15)
-                    if b'GONE' in chk if isinstance(chk, bytes) else 'GONE' in chk:
+                    if not crc and b'GONE' in chk.splitlines():
                         print('KEY', key, status, 'delivered-despite-rc', flush=True)
                         delivered = True
                         break
@@ -232,6 +237,13 @@ def main():
             rawtext = fields[2]
         text = rawtext.upper()
         if not text:
+            return True
+        if text == 'RAMFX_SAVE' and os.environ.get('FX30_RAMFX_CHECKPOINT') == '1':
+            try:
+                from ramfx_checkpoint import save
+                save(vm)
+            except Exception as exc:
+                print('RAMFX_SAVE_FAILED', exc, flush=True)
             return True
         if text == 'QUIT':
             return False
@@ -343,20 +355,29 @@ def main():
         if web_port:
             from web_console import WebConsole
             web = stack.enter_context(WebConsole(int(web_port), run, {
-                'MENU', 'FN', 'ENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT',
+                'MENU', 'FN', 'EXPOSURE_MODE', 'DELETE', 'ENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT',
             }))
         display = 'none' if web else 'gtk,gl=off'
         vm = stack.enter_context(Guest(run, initrd, smp=1, display=display, extra_cmdline=EXTRA))
         if web and os.environ.get('FX30_WEB_OPEN') == '1':
             web.open_windows_browser()
-        vm.wait_ready(240)
+        restored = os.environ.get('FX30_NAV_RESTORE')
+        if restored:
+            from ramfx_checkpoint import restore
+            restore(vm, Path(restored))
+            _, rc = vm.run('true', timeout=15)
+            if rc:
+                raise RuntimeError('Restored guest shell failed')
+        else:
+            vm.wait_ready(240)
         telemetry(vm, 'ready')
-        print('READY, settling %ds' % settle, flush=True)
-        time.sleep(settle)
+        if not restored:
+            print('READY, settling %ds' % settle, flush=True)
+            time.sleep(settle)
         dump(vm, 'initial')
         bootseq = Path(os.environ.get('FX30_NAV_BOOTSEQ', '/nonexistent-no-bootseq-default'))
         crashed = guest_in_exception_monitor(vm.console)
-        if bootseq.exists() and not crashed:
+        if not restored and bootseq.exists() and not crashed:
             keys = [k.strip().upper() for k in bootseq.read_text().replace('\n', ',').split(',') if k.strip()]
             print('BOOTSEQ replay:', keys, flush=True)
             for key in keys:
@@ -404,7 +425,7 @@ def main():
                     print('DISPLAY_DEBUG_ERROR', exc, flush=True)
             if web and time.monotonic() >= next_frame:
                 web.capture(vm)
-                next_frame = time.monotonic() + 0.5
+                next_frame = time.monotonic() + 0.12
             if web and not crashed:
                 try:
                     touch = web.touch_pending.get_nowait()
@@ -422,9 +443,8 @@ def main():
                 except Empty:
                     pass
                 else:
-                    ok = press(vm, key)
-                    time.sleep(2)
-                    dump(vm, key.lower())
+                    ok = press(vm, key, interactive=True)
+                    next_frame = 0
                     web.result = f'{key} · 已注入' if ok else f'{key} · 注入失败'
             jobs = sorted(QDIR.iterdir()) if QDIR.exists() else []
             for job in jobs:
