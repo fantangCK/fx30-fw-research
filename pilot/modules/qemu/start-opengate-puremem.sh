@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Prepare and optionally boot an isolated QEMU Pilot/Open Gate pure-memory test.
+# The stock menu-root is copied first; this script never modifies the default boot tree.
+set -euo pipefail
+
+usage() {
+    echo "Usage: bash $0 [--prepare-only] [--settle SECONDS]"
+}
+
+prepare_only=0
+settle=20
+while (($#)); do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --prepare-only) prepare_only=1; shift ;;
+        --settle)
+            [[ $# -ge 2 && "$2" =~ ^([0-9]|[1-5][0-9]|60)$ ]] || { usage >&2; exit 2; }
+            settle="$2"; shift 2 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+die() { echo "[FAIL] $*" >&2; exit 1; }
+analysis=/root/fx30/fx30-qemu/runtime/analysis
+source_root="$analysis/menu-root"
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+module="$repo/pilot/modules/opengate/build/pilot_opengate_qemu.so"
+
+[[ $EUID == 0 ]] || die "Run as root inside WSL Ubuntu."
+[[ "$(stat -f -c %T "$analysis")" == ext2/ext3 ]] || die "The QEMU workspace must be on WSL ext4."
+[[ -f "$source_root/system/vmlinux.bin" && -f "$source_root/simulation/ui-card.fat" ]] ||
+    die "The staged FX30 QEMU root or its test card is missing."
+[[ -f "$analysis/ui-originals/appFw.so" ]] || die "Missing pristine appFw.so."
+[[ -f "$source_root/usr/lib/pilot_fx30.so" ]] || die "Missing QEMU pilot_fx30.so framework in menu-root."
+[[ -f "$module" ]] || die "Missing QEMU opengate module: $module"
+[[ -x /root/qemu/kit/navdriver.py || -f /root/qemu/kit/navdriver.py ]] || die "Missing /root/qemu/kit/navdriver.py."
+
+if (( ! prepare_only )); then
+    exec 9>/tmp/fx30-pilot-og.lock
+    flock -n 9 || die "A Pilot OG launcher is already active."
+    if pgrep -x qemu-system-aar >/dev/null ||
+       pgrep -f '(^|/)python3? ([^ ]*/)?navdriver[.]py ' >/dev/null; then
+        die "QEMU or navdriver is still running. Restart WSL before a new experiment."
+    fi
+fi
+
+sha_check() { printf '%s  %s\n' "$1" "$2" | sha256sum --check --status || die "SHA-256 mismatch: $2"; }
+stock_ap=72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883
+pilot_ap=7bc8582f98c06554c2e8a84e59a60c61f4bd6501b03c099bc4355d34b02f6ce5
+sha_check "$stock_ap" "$analysis/ui-originals/appFw.so"
+
+cd "$analysis"
+run="$(mktemp -d "$analysis/menu-runs/pilot-og-$(date +%Y%m%d-%H%M%S)-XXXX")"
+name="${run##*/}"
+initrd="$analysis/$name.cpio"
+scratch="$(mktemp -d "$analysis/.pilot-og-stage-XXXX")"
+mnt="$(mktemp -d /tmp/fx30-og-card-XXXX)"
+cleanup() {
+    if mountpoint -q "$mnt"; then umount "$mnt" || true; fi
+    rm -rf -- "$mnt" "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir -p "$run/build"
+echo "Preparing $run"
+python3 "$repo/pilot/modules/qemu/patch-appfw-pilot.py" \
+    "$analysis/ui-originals/appFw.so" "$run/build/appFw.pilot.so" \
+    --audit "$run/build/pilot-patch-audit.json" >/dev/null
+sha_check "$pilot_ap" "$run/build/appFw.pilot.so"
+
+cp -a --reflink=auto -- "$source_root" "$scratch/root"
+root="$scratch/root"
+install -m 0555 "$run/build/appFw.pilot.so" "$root/usr/lib/appFw.so"
+
+python3 - "$root/simulation/session.sh" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+marker = "export FX30_NATIVE_STILL=1\n"
+if text.count(marker) != 1:
+    raise SystemExit("Expected one FX30_NATIVE_STILL line in session.sh")
+if "PILOT_OG_QEMU_TEST" not in text:
+    text = text.replace(marker, marker + "export PILOT_OG_QEMU_TEST=1\n", 1)
+path.write_text(text)
+PY
+
+card="$root/simulation/ui-card.fat"
+mount -o loop "$card" "$mnt"
+[[ -f "$mnt/PILOT/MENUUI.SO" ]] || die "Test card does not contain PILOT/MENUUI.SO."
+install -m 0555 "$module" "$mnt/PILOT/OPENGATE.SO"
+printf '%s\n' '{"modules":["menuui.so","opengate.so"]}' > "$mnt/PILOT/MODULES.JSN"
+sync
+module_sha="$(sha256sum "$module" | awk '{print $1}')"
+card_sha="$(sha256sum "$mnt/PILOT/OPENGATE.SO" | awk '{print $1}')"
+[[ "$module_sha" == "$card_sha" ]] || die "OPENGATE.SO copy verification failed."
+umount "$mnt"
+
+( cd -- "$root"; find . -path ./pilot -prune -o -print0 | cpio --null -o -H newc --quiet ) > "$scratch/ui.cpio"
+[[ "$(head -c 6 "$scratch/ui.cpio")" == 070701 ]] || die "Expected plain newc initrd."
+mv -n -- "$scratch/ui.cpio" "$initrd"
+[[ ! -e "$scratch/ui.cpio" ]] || die "Initrd path already exists: $initrd"
+
+echo "Initrd: $initrd"
+echo "Run:    $run"
+echo "Module: $module"
+sha256sum "$module"
+(( prepare_only )) && exit 0
+
+FX30_NAV_INITRD="$initrd" FX30_NAV_BOOTSEQ=/nonexistent-no-bootseq-default \
+    setsid nohup python3 -u /root/qemu/kit/navdriver.py "$run" --seconds "$settle" \
+    > "$run/navdriver.log" 2>&1 < /dev/null &
+
+echo "Navigator: $run/navdriver.log"
+echo "Console:   $run/console.log"
+echo "No bootseq is installed. Complete the first-run wizard manually with:"
+echo "  python3 /root/qemu/kit/keypad.py"
+echo "After the shooting screen is up, pure-memory controls can be triggered with SHX files:"
+echo "  /tmp/pilot-og-apply, /tmp/pilot-og-apply-full, /tmp/pilot-og-violate-{fps,rec25,rec24,proxy,fmt}, /tmp/pilot-og-stock"

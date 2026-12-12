@@ -5,9 +5,11 @@
  *   apply:   CP tables -> stored records -> output size -> av-cam encoder
  *            data (/dev/mem) -> libmpr (in-process) -> lcd screen
  *   restore: exact reverse.
- * 5.7K is NOT exposed (never run on any camera). Frame-rate/codec menu
- * enforcement hooks are a documented TODO, not implemented here: users must
- * follow the docs (XAVC S 4K 23.98p/25p only).
+ * 5.7K is NOT exposed (never run on any camera). While 4K OG is active the
+ * native File Format/rate/record-setting/proxy setters are hooked and the
+ * unsupported menu rows are hidden; apply also normalizes to XAVC S 4K at
+ * 23.98p (NTSC) or 25p (PAL). This is still runtime code under validation,
+ * not recording evidence.
  */
 #define _GNU_SOURCE
 #include "pilot.h"
@@ -15,6 +17,7 @@
 
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +30,9 @@
 __asm__(".symver dlopen,dlopen@GLIBC_2.17");
 __asm__(".symver dlclose,dlclose@GLIBC_2.17");
 __asm__(".symver dlerror,dlerror@GLIBC_2.17");
+__asm__(".symver dlsym,dlsym@GLIBC_2.17");
+__asm__(".symver pthread_create,pthread_create@GLIBC_2.17");
+__asm__(".symver pthread_join,pthread_join@GLIBC_2.17");
 #endif
 
 PILOT_DECLARE_MODULE_MODEL();
@@ -40,12 +46,76 @@ enum { VM_STOCK = 0, VM_OG4K = 1, VM_HDOS = 2 };
 enum layer_bit { L_TABLES = 1, L_RECS = 2, L_OUTSZ = 4, L_AVCAM = 8,
                  L_LIBMPR = 16, L_LCD = 32 };
 
+/* FX30 6.01 appFw menu/model offsets, derived from the pinned stock image
+ * (SHA256 72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883).
+ * Parent layout: +0x54 count, +0x58 rows, +0x64 model, +0x70 visibility,
+ * +0x78 locked getter, +0x80 setter, +0x88 command callback. */
+#define FX_FMT_PARENT        0x43afa88u
+#define FX_FPS_S4K_PARENT    0x43d7398u
+#define FX_REC_S4K25_PARENT  0x43f34a0u  /* shared 30p/25p record-setting bank */
+#define FX_REC_S4K24_PARENT  0x43e9cb8u
+#define FX_PROXY_PARENT      0x43e6078u
+
+#define FX_FMT_GET           0x1de69f4u
+#define FX_FMT_SET           0x1e34a58u
+#define FX_FPS_S4K_GET       0x1de72f4u
+#define FX_FPS_S4K_SET       0x1e49870u
+#define FX_REC_S4K25_GET     0x1de781cu
+#define FX_REC_S4K25_SET     0x1e4a4e0u
+#define FX_REC_S4K24_GET     0x1de7894u
+#define FX_REC_S4K24_SET     0x1e4a464u
+#define FX_PROXY_GET         0x1de976cu
+#define FX_PROXY_SET         0x1e3505cu
+
+/* Leaf functions return the live u32 cell addresses used by the official
+ * getters. 0x293dc78 is region-like with high-confidence static evidence:
+ * NTSC rows are visible when the cell is 0 and PAL rows when it is 1. */
+#define FX_FMT_PTR           0x2934928u
+#define FX_FPS_S4K_PTR       0x29349c8u
+#define FX_REC_S4K25_PTR     0x2934b80u
+#define FX_REC_S4K24_PTR     0x2934ba8u
+#define FX_PROXY_PTR         0x2935738u
+#define FX_REGION_PTR        0x293dc78u
+#define FX_EXPO_SMS_PTR      0x294e2c0u
+
+#define FX_FMT_XAVC_S_4K     7u
+#define FX_RATE_30P          2u
+#define FX_RATE_25P          3u
+#define FX_RATE_24P          4u
+#define FX_REC_60M           22u
+#define FX_REC_100M420       18u
+#define FX_REC_100M422       16u
+#define FX_REC_140M422       14u
+
+#define FX_ROWS_FILE_FORMAT  0x43663b8u
+#define FX_ROWS_FPS_S4K      0x43db120u
+#define FX_ROW_STRIDE        0x98u
+#define FX_ROW_VIS_OFF       0x38u
+#define FX_PARENT_SET_OFF    0x80u
+/* Standalone appFw leaf: mov w0,#0; ret. Reuse an in-image callback rather
+ * than placing this module's high-memory text address in native menu rows. */
+#define FX_MENU_HIDE         0x1dc1630u
+
+#define RID_XAVC_HS_4K       0x021c76dfu
+#define RID_XAVC_S_4K        0x021c690cu
+#define RID_XAVC_SI_4K       0x021c70bau
+#define RID_XAVC_S_HD        0x021c7659u
+#define RID_XAVC_SI_HD       0x021c6b04u
+#define RID_XAVC_SI_DCI_4K   0x021c7336u
+
 static const PilotApi *g_api;
 static const PilotCpMemApi *cp;
 static int g_mode = VM_STOCK;
 static int g_desired = VM_STOCK;
 static int g_screen = 1;
 static volatile int g_busy;
+static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_monitor_tid;
+static int g_monitor_started;
+static int g_enforcer_enabled = 1;
+#ifdef PILOT_OG_QEMU_TEST
+static int g_qemu_puremem;
+#endif
 
 /* ---------- logging ---------- */
 static void vlog(const char *msg)
@@ -53,6 +123,9 @@ static void vlog(const char *msg)
     char line[160];
     int n = snprintf(line, sizeof(line), "opengate: %s", msg);
     if (n <= 0) return;
+#ifdef PILOT_OG_QEMU_TEST
+    fprintf(stderr, "%s\n", line);
+#endif
     if (g_api->mlog && g_api->mlog->print) (void)g_api->mlog->print(g_api->mlog, line);
     else if (g_api->log && g_api->log->print) (void)g_api->log->print(line);
 }
@@ -294,14 +367,14 @@ static unsigned long long hexnum(const char **pp)
     return v;
 }
 
-static uintptr_t find_libmpr(void)
+static uintptr_t find_so_base(const char *soname)
 {
     FILE *f = fopen("/proc/self/maps", "r");
     if (!f) return 0;
     char line[512];
     uintptr_t base = 0;
     while (fgets(line, sizeof(line), f)) {
-        if (!strstr(line, "libmpr.so")) continue;
+        if (!strstr(line, soname)) continue;
         const char *cur = line;
         unsigned long long start = hexnum(&cur);
         if (*cur != '-') continue;
@@ -317,6 +390,11 @@ static uintptr_t find_libmpr(void)
     }
     fclose(f);
     return base;
+}
+
+static uintptr_t find_libmpr(void)
+{
+    return find_so_base("libmpr.so");
 }
 
 /* data sites live in read-only pages: write through /proc/self/mem (which
@@ -367,6 +445,327 @@ static int patch_libmpr(int apply, int *already)
     return 1;
 }
 
+/* ---------- native recording-setting enforcement ---------- */
+typedef uint32_t (*fx_get_fn)(void);
+typedef void (*fx_set_fn)(uint32_t);
+typedef const volatile uint32_t *(*fx_ptr_fn)(void);
+
+static uintptr_t g_appfw;
+static const volatile uint32_t *g_cell_fmt;
+static const volatile uint32_t *g_cell_fps;
+static const volatile uint32_t *g_cell_rec25;
+static const volatile uint32_t *g_cell_rec24;
+static const volatile uint32_t *g_cell_proxy;
+static const volatile uint32_t *g_cell_region;
+static const volatile uint32_t *g_cell_expo;
+
+static fx_get_fn fx_get(uint32_t off) { return (fx_get_fn)(g_appfw + off); }
+static fx_set_fn fx_set(uint32_t off) { return (fx_set_fn)(g_appfw + off); }
+static fx_ptr_fn fx_ptr(uint32_t off) { return (fx_ptr_fn)(g_appfw + off); }
+
+static int og_resolve_cells(void)
+{
+    if (!g_appfw) g_appfw = find_so_base("appFw.so");
+    if (!g_appfw) return 0;
+    if (!g_cell_fmt) g_cell_fmt = fx_ptr(FX_FMT_PTR)();
+    if (!g_cell_fps) g_cell_fps = fx_ptr(FX_FPS_S4K_PTR)();
+    if (!g_cell_rec25) g_cell_rec25 = fx_ptr(FX_REC_S4K25_PTR)();
+    if (!g_cell_rec24) g_cell_rec24 = fx_ptr(FX_REC_S4K24_PTR)();
+    if (!g_cell_proxy) g_cell_proxy = fx_ptr(FX_PROXY_PTR)();
+    if (!g_cell_region) g_cell_region = fx_ptr(FX_REGION_PTR)();
+    if (!g_cell_expo) g_cell_expo = fx_ptr(FX_EXPO_SMS_PTR)();
+    return g_cell_fmt && g_cell_fps && g_cell_rec25 && g_cell_rec24 &&
+           g_cell_proxy && g_cell_region && g_cell_expo;
+}
+
+static uint32_t fx_region(void)
+{
+    const volatile uint32_t *p = g_cell_region ? g_cell_region : fx_ptr(FX_REGION_PTR)();
+    return p ? *p : 0xffffffffu;
+}
+static uint32_t fx_exposure_category(void)
+{
+    const volatile uint32_t *p = g_cell_expo ? g_cell_expo : fx_ptr(FX_EXPO_SMS_PTR)();
+    return p ? *p : 0xffffffffu;
+}
+static int rate_ok_for_region(uint32_t rate, uint32_t region)
+{
+    if (region == 0) return rate == FX_RATE_24P;
+    if (region == 1) return rate == FX_RATE_25P;
+    return rate == FX_RATE_24P || rate == FX_RATE_25P;
+}
+static int fx_rate_ok(uint32_t rate)
+{
+    return rate_ok_for_region(rate, fx_region());
+}
+static uint32_t fx_target_rate(void)
+{
+    return fx_region() == 1 ? FX_RATE_25P : FX_RATE_24P;
+}
+
+static int rec24_ok(uint32_t v)
+{
+    return v == FX_REC_100M422 || v == FX_REC_100M420 || v == FX_REC_60M;
+}
+static int rec25_ok(uint32_t v)
+{
+    return v == FX_REC_140M422 || v == FX_REC_100M420 || v == FX_REC_60M;
+}
+
+/* Original setter pointers are captured before descriptor hooks are installed. */
+static fx_set_fn orig_fmt_set, orig_fps_set, orig_rec25_set, orig_rec24_set, orig_proxy_set;
+
+static void hook_fmt_set(uint32_t v)
+{
+    if (g_mode == VM_OG4K && v != FX_FMT_XAVC_S_4K) {
+        toast("Open Gate: XAVC S 4K only");
+        return;
+    }
+    orig_fmt_set(v);
+}
+static void hook_fps_set(uint32_t v)
+{
+    if (g_mode == VM_OG4K && !fx_rate_ok(v)) {
+        uint32_t region = fx_region();
+        toast(region == 1 ? "Open Gate: 25p only" :
+              region == 0 ? "Open Gate: 23.98p only" :
+              "Open Gate: 23.98p/25p only");
+        return;
+    }
+    orig_fps_set(v);
+}
+static void hook_rec25_set(uint32_t v)
+{
+    if (g_mode == VM_OG4K && !rec25_ok(v)) {
+        toast("Open Gate: unsupported bitrate/chroma");
+        return;
+    }
+    orig_rec25_set(v);
+}
+static void hook_rec24_set(uint32_t v)
+{
+    if (g_mode == VM_OG4K && !rec24_ok(v)) {
+        toast("Open Gate: unsupported bitrate/chroma");
+        return;
+    }
+    orig_rec24_set(v);
+}
+static void hook_proxy_set(uint32_t v)
+{
+    if (g_mode == VM_OG4K && v != 1u) {  /* menu enum: 0=On, 1=Off */
+        toast("Open Gate: Proxy Recording must stay off");
+        return;
+    }
+    orig_proxy_set(v);
+}
+struct setter_hook {
+    uint32_t parent;
+    fx_set_fn *original;
+    fx_set_fn replacement;
+    uintptr_t saved;
+    int active;
+};
+static struct setter_hook setter_hooks[] = {
+    { FX_FMT_PARENT, &orig_fmt_set, hook_fmt_set, 0, 0 },
+    { FX_FPS_S4K_PARENT, &orig_fps_set, hook_fps_set, 0, 0 },
+    { FX_REC_S4K25_PARENT, &orig_rec25_set, hook_rec25_set, 0, 0 },
+    { FX_REC_S4K24_PARENT, &orig_rec24_set, hook_rec24_set, 0, 0 },
+    { FX_PROXY_PARENT, &orig_proxy_set, hook_proxy_set, 0, 0 },
+};
+
+struct row_hook {
+    uint32_t row;
+    uintptr_t saved;
+    int active;
+};
+#define ROW_AT(base, idx) ((base) + (idx) * FX_ROW_STRIDE)
+static struct row_hook row_hooks[] = {
+    /* File Format: keep only the current XAVC S 4K row (value 7). */
+    { ROW_AT(FX_ROWS_FILE_FORMAT, 0), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 1), 0, 0 },
+    { ROW_AT(FX_ROWS_FILE_FORMAT, 2), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 3), 0, 0 },
+    { ROW_AT(FX_ROWS_FILE_FORMAT, 4), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 5), 0, 0 },
+    { ROW_AT(FX_ROWS_FILE_FORMAT, 6), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 8), 0, 0 },
+    { ROW_AT(FX_ROWS_FILE_FORMAT, 9), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 10), 0, 0 },
+    { ROW_AT(FX_ROWS_FILE_FORMAT, 11), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 12), 0, 0 },
+    /* XAVC S 4K rates: keep only 25p (PAL) and 23.98p (NTSC). */
+    { ROW_AT(FX_ROWS_FPS_S4K, 0), 0, 0 }, { ROW_AT(FX_ROWS_FPS_S4K, 1), 0, 0 },
+    { ROW_AT(FX_ROWS_FPS_S4K, 2), 0, 0 }, { ROW_AT(FX_ROWS_FPS_S4K, 5), 0, 0 },
+    { ROW_AT(FX_ROWS_FPS_S4K, 6), 0, 0 }, { ROW_AT(FX_ROWS_FPS_S4K, 7), 0, 0 },
+};
+
+/* Menu parents/rows are in RELRO read-only pages on FX30, even though their
+ * content is runtime-relocated data. Write through /proc/self/mem, as with
+ * libmpr, and verify with an ordinary in-process read. */
+static int write_ptr(uintptr_t where, uintptr_t value)
+{
+    int fd = open("/proc/self/mem", O_RDWR);
+    if (fd < 0) return -81;
+    ssize_t wr = pwrite(fd, &value, sizeof(value), (off_t)where);
+    close(fd);
+    if (wr != (ssize_t)sizeof(value)) return -82;
+    __sync_synchronize();
+    uintptr_t verify = 0;
+    memcpy(&verify, (const void *)where, sizeof(verify));
+    return verify == value ? 0 : -83;
+}
+
+static void enforcement_restore(void);
+
+static int menu_hide_valid(void)
+{
+    static const uint8_t expect[8] = { 0x00, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6 };
+    return memcmp((const void *)(g_appfw + FX_MENU_HIDE), expect, sizeof(expect)) == 0;
+}
+
+static int enforcement_apply(void)
+{
+    if (!g_appfw) return -80;
+    if (!menu_hide_valid()) return -84;
+    for (size_t i = 0; i < sizeof(setter_hooks) / sizeof(setter_hooks[0]); i++) {
+        struct setter_hook *h = &setter_hooks[i];
+        uintptr_t slot = g_appfw + h->parent + FX_PARENT_SET_OFF;
+        if (!h->active) {
+            memcpy(&h->saved, (const void *)slot, sizeof(h->saved));
+            *h->original = (fx_set_fn)h->saved;
+        }
+        int rc = write_ptr(slot, (uintptr_t)h->replacement);
+        if (rc) {
+            enforcement_restore();
+            return rc;
+        }
+        h->active = 1;
+    }
+    for (size_t i = 0; i < sizeof(row_hooks) / sizeof(row_hooks[0]); i++) {
+        struct row_hook *h = &row_hooks[i];
+        uintptr_t slot = g_appfw + h->row + FX_ROW_VIS_OFF;
+        if (!h->active) memcpy(&h->saved, (const void *)slot, sizeof(h->saved));
+        int rc = write_ptr(slot, g_appfw + FX_MENU_HIDE);
+        if (rc) {
+            enforcement_restore();
+            return rc;
+        }
+        h->active = 1;
+    }
+    return 0;
+}
+
+static void enforcement_restore(void)
+{
+    if (!g_appfw) return;
+    for (size_t i = sizeof(setter_hooks) / sizeof(setter_hooks[0]); i-- > 0;) {
+        struct setter_hook *h = &setter_hooks[i];
+        if (!h->active) continue;
+        (void)write_ptr(g_appfw + h->parent + FX_PARENT_SET_OFF, h->saved);
+        h->active = 0;
+    }
+    for (size_t i = sizeof(row_hooks) / sizeof(row_hooks[0]); i-- > 0;) {
+        struct row_hook *h = &row_hooks[i];
+        if (!h->active) continue;
+        (void)write_ptr(g_appfw + h->row + FX_ROW_VIS_OFF, h->saved);
+        h->active = 0;
+    }
+}
+
+static void update_format_labels(int mode)
+{
+    if (mode == VM_OG4K) {
+        (void)pilot_ui_set_rid_override(RID_XAVC_S_4K, "S 4K OG (23.98/25p)");
+        (void)pilot_ui_set_rid_override(RID_XAVC_HS_4K, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_SI_4K, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_SI_DCI_4K, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_S_HD, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_SI_HD, NULL);
+    } else {
+        (void)pilot_ui_set_rid_override(RID_XAVC_S_4K, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_HS_4K, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_SI_4K, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_SI_DCI_4K, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_S_HD, NULL);
+        (void)pilot_ui_set_rid_override(RID_XAVC_SI_HD, NULL);
+    }
+}
+
+struct og_settings_snapshot {
+    int valid;
+    uint32_t fmt;
+    uint32_t fps;
+    uint32_t rec25;
+    uint32_t rec24;
+};
+
+static void og_snapshot_settings(struct og_settings_snapshot *s)
+{
+    s->fmt = fx_get(FX_FMT_GET)();
+    s->fps = fx_get(FX_FPS_S4K_GET)();
+    s->rec25 = fx_get(FX_REC_S4K25_GET)();
+    s->rec24 = fx_get(FX_REC_S4K24_GET)();
+    s->valid = 1;
+}
+
+static int og_restore_settings(const struct og_settings_snapshot *s)
+{
+    if (!s->valid) return 0;
+    if (fx_get(FX_REC_S4K25_GET)() != s->rec25) {
+        fx_set(FX_REC_S4K25_SET)(s->rec25);
+        if (fx_get(FX_REC_S4K25_GET)() != s->rec25) return -90;
+    }
+    if (fx_get(FX_REC_S4K24_GET)() != s->rec24) {
+        fx_set(FX_REC_S4K24_SET)(s->rec24);
+        if (fx_get(FX_REC_S4K24_GET)() != s->rec24) return -91;
+    }
+    if (fx_get(FX_FPS_S4K_GET)() != s->fps) {
+        fx_set(FX_FPS_S4K_SET)(s->fps);
+        if (fx_get(FX_FPS_S4K_GET)() != s->fps) return -92;
+    }
+    if (fx_get(FX_FMT_GET)() != s->fmt) {
+        fx_set(FX_FMT_SET)(s->fmt);
+        if (fx_get(FX_FMT_GET)() != s->fmt) return -93;
+    }
+    return 0;
+}
+
+/* Normalize the destination recording banks before touching sensor/encoder
+ * state. S&Q and Proxy are hard preflight refusals; format/rate are forced to
+ * the camera-proven OG combination. Invalid or absent bitrate state is moved
+ * to the conservative stock 100M 4:2:0 8bit row. */
+static int og_prepare_settings(struct og_settings_snapshot *snap)
+{
+    g_appfw = find_so_base("appFw.so");
+    if (!g_appfw) return -70;
+    if (!og_resolve_cells()) return -77;
+    og_snapshot_settings(snap);
+    if (fx_exposure_category() == 2u) return -71;   /* S&Q */
+    if (fx_get(FX_PROXY_GET)() != 1u) return -72;   /* 1=Off in the FX30 menu enum */
+
+    uint32_t want_fmt = FX_FMT_XAVC_S_4K;
+    if (fx_get(FX_FMT_GET)() != want_fmt) {
+        fx_set(FX_FMT_SET)(want_fmt);
+        if (fx_get(FX_FMT_GET)() != want_fmt) return -73;
+    }
+
+    uint32_t rate = fx_get(FX_FPS_S4K_GET)();
+    if (!fx_rate_ok(rate)) {
+        fx_set(FX_FPS_S4K_SET)(fx_target_rate());
+        rate = fx_get(FX_FPS_S4K_GET)();
+        if (!fx_rate_ok(rate)) return -74;
+    }
+
+    if (rate == FX_RATE_24P) {
+        uint32_t q = fx_get(FX_REC_S4K24_GET)();
+        if (!rec24_ok(q)) {
+            fx_set(FX_REC_S4K24_SET)(FX_REC_100M420);
+            if (!rec24_ok(fx_get(FX_REC_S4K24_GET)())) return -75;
+        }
+    } else {
+        uint32_t q = fx_get(FX_REC_S4K25_GET)();
+        if (!rec25_ok(q)) {
+            fx_set(FX_REC_S4K25_SET)(FX_REC_100M420);
+            if (!rec25_ok(fx_get(FX_REC_S4K25_GET)())) return -76;
+        }
+    }
+    return 0;
+}
+
 /* ---------- layer driver: apply order, restore reverse ---------- */
 static int og4k_apply(int apply)
 {
@@ -374,6 +773,13 @@ static int og4k_apply(int apply)
         {L_TABLES, "cp_tables"}, {L_RECS, "records"}, {L_OUTSZ, "output"},
         {L_AVCAM, "avcam"}, {L_LIBMPR, "libmpr"}, {L_LCD, "screen"},
     };
+#ifdef PILOT_OG_QEMU_TEST
+    if (g_qemu_puremem) {
+        vlog(apply ? "qemu test: sensor/encoder layers skipped"
+                   : "qemu test: sensor/encoder restore skipped");
+        return 0;
+    }
+#endif
     int count = g_screen ? 6 : 5;
     int done_idx[6], ndone = 0;
     for (int k = 0; k < count; k++) {
@@ -426,15 +832,224 @@ static int hdos_apply(int apply)
     return rc < 0 ? rc : 0;
 }
 
-/* ---------- mutually-exclusive state machine (through stock) ---------- */
-static int transition(int to)
+/* ---------- mutually-exclusive state machine (through stock) ----------
+ * g_state_lock must be held by the caller. */
+static int transition_locked(int to)
 {
     if (to == g_mode) return 0;
-    if (g_mode == VM_OG4K) { int rc = og4k_apply(0); if (rc) return rc; g_mode = VM_STOCK; }
-    else if (g_mode == VM_HDOS) { int rc = hdos_apply(0); if (rc) return rc; g_mode = VM_STOCK; }
-    if (to == VM_OG4K) { int rc = og4k_apply(1); if (!rc) g_mode = VM_OG4K; return rc; }
-    if (to == VM_HDOS) { int rc = hdos_apply(1); if (!rc) g_mode = VM_HDOS; return rc; }
+    if (g_mode == VM_OG4K) {
+        enforcement_restore();
+        update_format_labels(VM_STOCK);
+        int rc = og4k_apply(0);
+        if (rc) {
+            (void)enforcement_apply();
+            update_format_labels(VM_OG4K);
+            return rc;
+        }
+        g_mode = VM_STOCK;
+    } else if (g_mode == VM_HDOS) {
+        int rc = hdos_apply(0);
+        if (rc) return rc;
+        g_mode = VM_STOCK;
+    }
+    if (to == VM_OG4K) {
+        struct og_settings_snapshot snap = {0};
+        int rc = og_prepare_settings(&snap);
+        if (!rc) rc = og4k_apply(1);
+        if (!rc) {
+            rc = enforcement_apply();
+            if (rc) {
+                enforcement_restore();
+                int rrc = og4k_apply(0);
+                if (rrc) vlogf("enforcement rollback layers", rrc);
+            }
+        }
+        if (rc) {
+            vlogf("og apply failed", rc);
+            int src = og_restore_settings(&snap);
+            if (src) {
+                vlogf("settings rollback failed", src);
+                return src;
+            }
+            return rc;
+        }
+        g_mode = VM_OG4K;
+        update_format_labels(VM_OG4K);
+        return 0;
+    }
+    if (to == VM_HDOS) {
+        int rc = hdos_apply(1);
+        if (!rc) g_mode = VM_HDOS;
+        return rc;
+    }
     return 0;
+}
+
+static void vlog_state(const char *tag)
+{
+    if (!og_resolve_cells()) {
+        vlogf(tag, -78);
+        return;
+    }
+    char b[160];
+    snprintf(b, sizeof(b),
+             "%s mode=%d fmt=%u fps=%u rec25=%u rec24=%u proxy=%u region=%u expo=%u",
+             tag, g_mode, *g_cell_fmt, *g_cell_fps, *g_cell_rec25, *g_cell_rec24,
+             *g_cell_proxy, *g_cell_region, *g_cell_expo);
+    vlog(b);
+}
+
+/* Returns 0 clean, 1 violation corrected, 2 violation still present,
+ * 3 S&Q rollback was triggered. */
+static int monitor_enforce_locked(void)
+{
+    if (!og_resolve_cells()) return 0;
+    if (*g_cell_expo == 2u) {
+        vlog_state("monitor sq-detected");
+        int rc = transition_locked(VM_STOCK);
+        vlogf("monitor sq rollback", rc);
+        toast("Open Gate rollback: S&Q selected");
+        return 3;
+    }
+
+    int violation = 0;
+    int failed = 0;
+    if (*g_cell_fmt != FX_FMT_XAVC_S_4K) {
+        violation = 1;
+        fx_set(FX_FMT_SET)(FX_FMT_XAVC_S_4K);
+        if (*g_cell_fmt != FX_FMT_XAVC_S_4K) failed = 1;
+        else vlog("monitor corrected format");
+    }
+
+    uint32_t region = *g_cell_region;
+    if (!rate_ok_for_region(*g_cell_fps, region)) {
+        violation = 1;
+        fx_set(FX_FPS_S4K_SET)(region == 1 ? FX_RATE_25P : FX_RATE_24P);
+        if (!rate_ok_for_region(*g_cell_fps, region)) failed = 1;
+        else vlog("monitor corrected frame rate");
+    }
+
+    uint32_t rate = *g_cell_fps;
+    if (rate == FX_RATE_24P && !rec24_ok(*g_cell_rec24)) {
+        violation = 1;
+        fx_set(FX_REC_S4K24_SET)(FX_REC_100M420);
+        if (!rec24_ok(*g_cell_rec24)) failed = 1;
+        else vlog("monitor corrected 24p quality");
+    } else if (rate == FX_RATE_25P && !rec25_ok(*g_cell_rec25)) {
+        violation = 1;
+        fx_set(FX_REC_S4K25_SET)(FX_REC_100M420);
+        if (!rec25_ok(*g_cell_rec25)) failed = 1;
+        else vlog("monitor corrected 25p quality");
+    }
+
+    if (*g_cell_proxy != 1u) {
+        violation = 1;
+        fx_set(FX_PROXY_SET)(1u);
+        if (*g_cell_proxy != 1u) failed = 1;
+        else vlog("monitor corrected proxy");
+    }
+
+    if (!violation) return 0;
+    return failed ? 2 : 1;
+}
+
+#ifdef PILOT_OG_QEMU_TEST
+static int qemu_test_enabled(void)
+{
+    return getenv("PILOT_OG_QEMU_TEST") != NULL;
+}
+
+static void qemu_control_locked(void)
+{
+    if (!qemu_test_enabled()) return;
+    if (access("/tmp/pilot-og-stock", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-stock");
+        int rc = transition_locked(VM_STOCK);
+        vlogf("qemu control stock", rc);
+        vlog_state("qemu stock state");
+    }
+    if (access("/tmp/pilot-og-apply", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-apply");
+        g_qemu_puremem = 1;
+        g_desired = VM_OG4K;
+        int rc = transition_locked(VM_OG4K);
+        vlogf("qemu control apply", rc);
+        vlog_state("qemu apply state");
+    }
+    if (access("/tmp/pilot-og-apply-full", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-apply-full");
+        g_qemu_puremem = 0;
+        g_desired = VM_OG4K;
+        int rc = transition_locked(VM_OG4K);
+        vlogf("qemu control apply-full", rc);
+        vlog_state("qemu apply-full state");
+    }
+    if (access("/tmp/pilot-og-violate-fps", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-violate-fps");
+        if (g_mode == VM_OG4K && og_resolve_cells()) {
+            fx_set(FX_FPS_S4K_SET)(FX_RATE_30P);
+            vlog_state("qemu fps violation injected");
+        }
+    }
+    if (access("/tmp/pilot-og-violate-rec25", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-violate-rec25");
+        if (g_mode == VM_OG4K && og_resolve_cells()) {
+            fx_set(FX_REC_S4K25_SET)(FX_REC_100M422);
+            vlog_state("qemu rec25 violation injected");
+        }
+    }
+    if (access("/tmp/pilot-og-violate-rec24", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-violate-rec24");
+        if (g_mode == VM_OG4K && og_resolve_cells()) {
+            fx_set(FX_REC_S4K24_SET)(FX_REC_140M422);
+            vlog_state("qemu rec24 violation injected");
+        }
+    }
+    if (access("/tmp/pilot-og-violate-proxy", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-violate-proxy");
+        if (g_mode == VM_OG4K && og_resolve_cells()) {
+            fx_set(FX_PROXY_SET)(0u);
+            vlog_state("qemu proxy violation injected");
+        }
+    }
+    if (access("/tmp/pilot-og-violate-fmt", F_OK) == 0) {
+        (void)unlink("/tmp/pilot-og-violate-fmt");
+        if (g_mode == VM_OG4K && og_resolve_cells()) {
+            fx_set(FX_FMT_SET)(0u);
+            vlog_state("qemu fmt violation injected");
+        }
+    }
+}
+#endif
+
+static void *og_monitor_thread(void *arg)
+{
+    (void)arg;
+    unsigned failures = 0;
+    for (;;) {
+        usleep(150000);
+        pthread_mutex_lock(&g_state_lock);
+#ifdef PILOT_OG_QEMU_TEST
+        qemu_control_locked();
+#endif
+        if (g_enforcer_enabled && g_mode == VM_OG4K) {
+            int rc = monitor_enforce_locked();
+            if (rc == 2) {
+                failures++;
+                if (failures >= 3) {
+                    vlog_state("monitor correction failed");
+                    int trc = transition_locked(VM_STOCK);
+                    vlogf("monitor failure rollback", trc);
+                    toast("Open Gate rollback: enforcement failed");
+                    failures = 0;
+                }
+            } else if (rc == 0 || rc == 1 || rc == 3) {
+                failures = 0;
+            }
+        }
+        pthread_mutex_unlock(&g_state_lock);
+    }
+    return NULL;
 }
 
 /* ---------- menu ---------- */
@@ -443,27 +1058,42 @@ static const char *const kModes[] = {"Stock", "4K Open Gate (24/25p)", "HD overs
 static void on_apply(PilotUiOption *opt, void *user)
 {
     (void)user;
-    if (g_busy) { opt->action_text = "Busy"; return; }
-    g_busy = 1;
     (void)pilot_ui_show_busy("Switching video mode");
-    int rc = transition(g_desired);
-    (void)pilot_ui_hide_busy();
+    pthread_mutex_lock(&g_state_lock);
+    if (g_busy) {
+        pthread_mutex_unlock(&g_state_lock);
+        (void)pilot_ui_hide_busy();
+        opt->action_text = "Busy";
+        return;
+    }
+    g_busy = 1;
+    int desired = g_desired;
+    int rc = transition_locked(desired);
     g_busy = 0;
+    pthread_mutex_unlock(&g_state_lock);
+    (void)pilot_ui_hide_busy();
     if (rc == 0) {
-        if (g_desired == VM_OG4K) {
+        if (desired == VM_OG4K) {
             opt->action_text = "OG active";
             toast("Open Gate 3:2 - XAVC S 4K 23.98p/25p only");
-        } else if (g_desired == VM_HDOS) {
+        } else if (desired == VM_HDOS) {
             opt->action_text = "HD OS active";
             toast("HD oversample - 50p/59.94p paths only");
         } else {
             opt->action_text = "Stock active";
             toast("Video mode: stock");
         }
-        vlogf("mode switched to", g_desired);
+        vlogf("mode switched to", desired);
     } else {
         opt->action_text = "Failed; rolled back";
-        toast("Video mode switch failed - rolled back");
+        if (rc == -71) toast("Open Gate refused: exit S&Q first");
+        else if (rc == -72) toast("Open Gate refused: turn Proxy Recording off");
+        else if (rc == -73 || rc == -74) toast("Open Gate refused: cannot set XAVC S 4K rate");
+        else if (rc == -75 || rc == -76) toast("Open Gate refused: cannot set record quality");
+        else if (rc == -70) toast("Open Gate refused: appFw not ready");
+        else if (rc == -77) toast("Open Gate refused: appFw cells not ready");
+        else if (rc <= -90 && rc >= -93) toast("Open Gate rollback incomplete");
+        else toast("Video mode switch failed - rolled back");
         vlogf("mode switch failed", rc);
     }
 }
@@ -487,19 +1117,47 @@ static void on_check(PilotUiOption *opt, void *user)
 static void on_mode(PilotUiOption *opt, void *user)
 {
     (void)user;
+    pthread_mutex_lock(&g_state_lock);
     g_desired = opt->value;
+    pthread_mutex_unlock(&g_state_lock);
 }
 
 static void on_screen(PilotUiOption *opt, void *user)
 {
     (void)user;
+    pthread_mutex_lock(&g_state_lock);
     g_screen = opt->value ? 1 : 0;
+    pthread_mutex_unlock(&g_state_lock);
 }
+
+static void on_enforcer(PilotUiOption *opt, void *user)
+{
+    (void)user;
+    pthread_mutex_lock(&g_state_lock);
+    g_enforcer_enabled = opt->value ? 1 : 0;
+    pthread_mutex_unlock(&g_state_lock);
+}
+
+#ifdef PILOT_OG_QEMU_TEST
+static void on_qemu_puremem(PilotUiOption *opt, void *user)
+{
+    (void)user;
+    pthread_mutex_lock(&g_state_lock);
+    if (g_mode == VM_STOCK) g_qemu_puremem = opt->value ? 1 : 0;
+    opt->value = g_qemu_puremem;
+    pthread_mutex_unlock(&g_state_lock);
+}
+#endif
 
 static PilotUiOption g_opts[] = {
     {.label = "Video mode", .kind = PILOT_UI_OPT_ENUM, .value = 0,
      .choices = kModes, .choice_count = 3, .on_change = on_mode},
     {.label = "3:2 rear screen", .kind = PILOT_UI_OPT_BOOL, .value = 1, .on_change = on_screen},
+    {.label = "Enforcer monitor", .kind = PILOT_UI_OPT_BOOL, .value = 1, .on_change = on_enforcer},
+#ifdef PILOT_OG_QEMU_TEST
+    {.label = "QEMU skip sensor patches", .kind = PILOT_UI_OPT_BOOL, .value = 0,
+     .on_change = on_qemu_puremem},
+#endif
     {.label = "Apply selected mode", .kind = PILOT_UI_OPT_ACTION, .action_text = "Apply", .on_change = on_apply},
     {.label = "Check output state", .kind = PILOT_UI_OPT_ACTION, .action_text = "Read", .on_change = on_check},
 };
@@ -517,6 +1175,19 @@ PilotStatus pilot_module_init(const PilotApi *api)
     cp = api->cp_mem;
     PilotStatus st = pilot_ui_register_options("opengate.so", g_opts,
                                                sizeof(g_opts) / sizeof(g_opts[0]));
+    if (st != PILOT_STATUS_OK) return st;
+    pthread_mutex_lock(&g_state_lock);
+    if (!g_monitor_started) {
+        int prc = pthread_create(&g_monitor_tid, NULL, og_monitor_thread, NULL);
+        if (prc == 0) g_monitor_started = 1;
+        pthread_mutex_unlock(&g_state_lock);
+        if (prc != 0) {
+            vlogf("monitor thread create failed", prc);
+            return PILOT_STATUS_SYSTEM;
+        }
+    } else {
+        pthread_mutex_unlock(&g_state_lock);
+    }
     vlog("ready (RAM-only; XAVC S 4K 23.98p/25p only)");
     return st;
 }

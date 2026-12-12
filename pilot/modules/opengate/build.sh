@@ -11,13 +11,18 @@ CC="${AARCH64_CC:-aarch64-linux-gnu-gcc}"
 MODEL_MACRO="${PILOT_MODEL_MACRO:-PILOT_MODEL_FX30}"
 OUT="${1:-$ROOT/build/pilot_opengate.so}"
 
+EXTRA_DEFS=()
+if [[ "${PILOT_OG_QEMU_TEST:-0}" == 1 ]]; then
+    EXTRA_DEFS+=(-DPILOT_OG_QEMU_TEST=1)
+fi
+
 TMP="$(mktemp -d /tmp/pilot-opengate.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$(dirname "$OUT")"
 "$CC" -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
     -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
-    -D"$MODEL_MACRO" \
+    -D"$MODEL_MACRO" "${EXTRA_DEFS[@]}" \
     -I "$UPSTREAM/patch" -I "$UPSTREAM/modules/menu_ui" -I "$ROOT" -c "$ROOT/pilot_opengate.c" \
     -o "$TMP/pilot_opengate.o"
 
@@ -27,9 +32,9 @@ mkdir -p "$(dirname "$OUT")"
     -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_opengate.o" \
     -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
 
-readelf -h "$OUT" | grep -q AArch64
-readelf -sW "$OUT" | grep -q pilot_module_init
-if readelf -d "$OUT" | grep -q '(TEXTREL)'; then
+readelf -h "$OUT" | grep AArch64 >/dev/null
+readelf -sW "$OUT" | grep pilot_module_init >/dev/null
+if readelf -d "$OUT" | grep '(TEXTREL)' >/dev/null; then
     echo "text relocation found" >&2
     exit 1
 fi
