@@ -29,3 +29,15 @@ python tools/arw_check.py image.ARW --json
 ```powershell
 python tools/arw_check.py --quick dumps/arw
 ```
+
+## FX30 暗纹时序换算
+
+从根目录启动 `python fx30.py`，依次选择 **6 → 4** 进入 RAW 对照测试。菜单可读取 PDT、预览或写入 RAW 类型、恢复 Compressed。已设好 RAW 格式时可直接拍摄。拍摄后选择 **7**，输入测试时使用的调光频率、Bayer 图像高度和实测条纹数据。每一项留空可取消本次换算。
+
+`pwm_timing.py` 可单独运行。它只需要 Python 标准库，输出暗纹间距、行周期、有效图像首末行扫描时间，以及两套固件模式的标称时序对照。`--help` 列出三个输入方式。
+
+- `--spacing` 输入平均暗纹间距。
+- `--count` 与 `--first-row`、`--last-row` 一起使用时，按首末中心之间的完整周期换算。计数包括首尾。
+- 只输入 `--count` 时，按全图计数粗估。
+
+命令行需要用 `--hz` 提供频率，`--height` 默认采用 4168 行。条纹量测使用原始图像行号，屏幕标称频率可先用于筛查。确认时序前须核对实际调光频率及亮度曲线的主周期。

@@ -658,6 +658,62 @@ def flash_feature_menu():
         execute_flash(choice)
 
 
+def raw_timing_prompt():
+    print(translate('  1. 平均暗纹间距'))
+    print(translate('  2. 暗纹数量和首末中心行号'))
+    print(translate('  3. 仅全图暗纹总数（粗估）'))
+    print(translate('  0. 返回'))
+    method = input(translate('输入数字: ')).strip()
+    if method == "0":
+        return
+    fields = {
+        "1": [("--spacing", '平均暗纹间距（原始图像行）: ')],
+        "2": [
+            ("--count", '同相暗纹数（含首尾）: '),
+            ("--first-row", '第一条暗纹中心行号（从 0 起）: '),
+            ("--last-row", '最后一条暗纹中心行号（从 0 起）: '),
+        ],
+        "3": [("--count", '同相暗纹数（含首尾）: ')],
+    }
+    if method not in fields:
+        print(translate('无效选择。'))
+        input(translate('按回车返回。'))
+        return
+    args = []
+    for option, prompt in [
+        ("--hz", '测试所用调光频率（Hz）: '),
+        ("--height", '原始 Bayer 图像高度（行）: '),
+        *fields[method],
+    ]:
+        value = input(translate(prompt)).strip()
+        if not value:
+            print(translate('已取消。'))
+            return
+        args.extend([option, value])
+    core.run_tool("arw/pwm_timing.py", args)
+    input(translate('\n按回车返回。'))
+
+
+def raw_test_menu():
+    pdt_choices = dict(zip("123456", map(str, range(15, 21))))
+    while True:
+        clear_screen()
+        print(translate('RAW 对照测试（PDT 注入与时序换算）'))
+        print(translate('每次选择一种 RAW 格式。拍摄后用第 7 项换算测试者自己的读数。'))
+        for number, item_id in pdt_choices.items():
+            item = FLASH_BY_ID[item_id]
+            print_feature_row(int(number), item["command"], item["description"])
+        print(translate('  7. 暗纹时序换算'))
+        print(translate('  0. 返回'))
+        choice = input(translate('输入数字: ')).strip()
+        if choice == "0":
+            return
+        if choice == "7":
+            raw_timing_prompt()
+        else:
+            execute_flash(pdt_choices.get(choice))
+
+
 def flash_menu():
     while True:
         clear_screen()
@@ -670,6 +726,7 @@ def flash_menu():
         print(translate('  1. PDT 与固件补丁'))
         print(translate('  2. Pilot SD 卡与离线检查'))
         print(translate('  3. RAMFX 菜单补丁（本地构建）'))
+        print(translate('  4. RAW 对照测试（PDT 注入与时序换算）'))
         print(translate('  0. 返回'))
 
         choice = input(translate('输入数字: ')).strip()
@@ -679,6 +736,8 @@ def flash_menu():
             pilot_menu()
         elif choice == "3":
             ramfx_menu()
+        elif choice == "4":
+            raw_test_menu()
         elif choice == "0":
             return 0
         else:

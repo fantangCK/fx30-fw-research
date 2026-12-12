@@ -8,6 +8,19 @@ def translate(message):
 
 
 MESSAGES = {
+    'RAW 对照测试（PDT 注入与时序换算）': 'RAW comparison (PDT write and timing calculation)',
+    '  4. RAW 对照测试（PDT 注入与时序换算）': '  4. RAW comparison (PDT write and timing calculation)',
+    '每次选择一种 RAW 格式。拍摄后用第 7 项换算测试者自己的读数。': 'Select one RAW format at a time. After shooting, use option 7 with your own measurements.',
+    '  7. 暗纹时序换算': '  7. Calculate PWM stripe timing',
+    '  1. 平均暗纹间距': '  1. Average dark stripe spacing',
+    '  2. 暗纹数量和首末中心行号': '  2. Stripe count and first/last center rows',
+    '  3. 仅全图暗纹总数（粗估）': '  3. Full-image stripe count (rough estimate)',
+    '测试所用调光频率（Hz）: ': 'PWM frequency used for the test (Hz): ',
+    '原始 Bayer 图像高度（行）: ': 'Original Bayer image height (rows): ',
+    '平均暗纹间距（原始图像行）: ': 'Average dark stripe spacing (original image rows): ',
+    '同相暗纹数（含首尾）: ': 'Number of same-phase dark stripes (including both endpoints): ',
+    '第一条暗纹中心行号（从 0 起）: ': 'First dark stripe center row (zero-based): ',
+    '最后一条暗纹中心行号（从 0 起）: ': 'Last dark stripe center row (zero-based): ',
     '输入相机菜单显示的固件版本（留空取消）：': 'Enter the firmware version shown on the camera (leave blank to cancel): ',
     '注意': 'Notice',
     '操作：': 'Action: ',
