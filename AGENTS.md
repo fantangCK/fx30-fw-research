@@ -56,8 +56,8 @@ cd /root/fx30/fx30-qemu/runtime/analysis && python3 fx30_import.py
 bash /path/to/qemu/kit/install.sh /root/fx30/fx30-qemu
 # 4. guest 注入件 + 打包
 bash tools/build-ui.sh && FX30_RAW_MENU=1 python3 tools/stage-ui.py
-# 5. 启动
-/root/fx30-start.sh
+# 5. 启动（默认浏览器界面；Windows 也可用 qemu/fx30-start.bat）
+bash qemu/start.sh --web
 ```
 
 ### 验证命令
@@ -98,8 +98,8 @@ tools/patch_appfw_rawmenu.py: patch_bytes(source, expected_sha256) -> (patched, 
 
 ## QEMU 运行架构要点
 
-- 交互链：keypad.py → `/tmp/navq/` 队列文件（纳秒时间戳命名）→ navdriver.py 按序消费 → 串口 shell 写 `/tmp/fx30-key.request` → guest fx30-input 注入原厂回调
-- 显示：`-display gtk,gl=off` + ramfb 帧缓冲 → WSLg 直出 Windows 桌面；窗口键鼠对相机**永远无意义**（相机无键盘驱动），操控只走注入链
+- 交互链：浏览器按键/触控 → `web_console.py` → navdriver.py → 串口 shell 写 `/tmp/fx30-key.request` 或 `/tmp/fx30-touch.request` → guest fx30-input 注入原厂回调；keypad.py 仍可按原路径写 `/tmp/navq/` 队列文件（纳秒时间戳命名）
+- 显示：默认 `-display none`，QMP screendump → 本地浏览器工作台；不再依赖 WSLg/GTK 窗口。GTK 仅保留为诊断路径，窗口键鼠对相机**永远无意义**（相机无键盘驱动），操控只走注入链
 - `-m 24576` 是覆盖固定高位物理地址布局的虚拟内存尺寸，不是宿主常驻需求；2026-12-10 实测启动后 RSS 约 4.35GB。`.wslconfig` 建议 `memory=16GB`，不要再按 27GB 放大宿主压力
 - 速度优化已应用：loglevel=3、去 initcall_debug、tb-size=1024（在 overlay 的 fx30_qemu.py）
 
