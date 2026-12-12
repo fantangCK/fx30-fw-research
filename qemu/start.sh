@@ -12,7 +12,12 @@ if (( $# )); then
 fi
 
 case "$profile" in
-    -ramfx|native) args=(--native-menu --first-setup-english) ;;
+    -ramfx|native)
+        if (( $# == 0 )); then
+            args=(--restore-menu --web)
+        else
+            args=(--native-menu --first-setup-english)
+        fi ;;
     manual) args=(--native-menu --first-setup-english) ;;
     movie) args=(--native-menu --first-setup-english) ;;
     -still) args=(--stock-control --first-setup-english --still-mode) ;;

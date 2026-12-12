@@ -32,11 +32,11 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VMODE, LV_QUALITY };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE, ACT_QUALITY };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_QUALITY, LV_OG, LV_OS };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE, ACT_QUALITY, ACT_OS_INFO };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_OG };
 #define SLOT_COUNT 6
-#define LEVEL_COUNT 6
+#define LEVEL_COUNT 7
 static const struct rowdef {
     const char *label;
     uint8_t action, value, avail;
@@ -45,7 +45,8 @@ static const struct rowdef {
         {"RAW Settings",   ACT_OPEN,  LV_RAW,   AV_ALWAYS},
         {"Burst Settings", ACT_OPEN,  LV_BURST, AV_ALWAYS},
         {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
-        {"Video Modes",    ACT_OPEN,  LV_VMODE, AV_ALWAYS},
+        {"Open Gate (OG)", ACT_OPEN, LV_OG, AV_ALWAYS},
+        {"Oversampling (OS)", ACT_OPEN, LV_OS, AV_ALWAYS},
     },
     [LV_RAW] = {
         {"RAW: Lossless",     ACT_RAW, 1, AV_RAW},
@@ -65,11 +66,14 @@ static const struct rowdef {
         {"Looks: Fujifilm", ACT_LOOK, 2, AV_ALWAYS},
         {"Looks: Leica",    ACT_LOOK, 3, AV_ALWAYS},
     },
-    [LV_VMODE] = {
-        {"Mode: Stock",     ACT_VMODE, 0, AV_ALWAYS},
-        {"OG: XAVC S 4K",  ACT_VMODE, 1, AV_ALWAYS},
-        {"Mode: 1080p OS 24-60p",   ACT_VMODE, 2, AV_ALWAYS},
+    [LV_OG] = {
+        {"Mode: Stock", ACT_VMODE, 0, AV_ALWAYS},
+        {"OG: XAVC S 4K", ACT_VMODE, 1, AV_ALWAYS},
         {"OG Recording Quality", ACT_OPEN, LV_QUALITY, AV_OG},
+    },
+    [LV_OS] = {
+        {"1080p OS: HD 50/59.94p", ACT_OS_INFO, 0, AV_ALWAYS},
+        {"2K OS: 2048x1080", ACT_OS_INFO, 1, AV_ALWAYS},
     },
     [LV_QUALITY] = {
         {"60M 4:2:0", ACT_QUALITY, 0, AV_OG},
@@ -77,7 +81,7 @@ static const struct rowdef {
         {"4:2:2", ACT_QUALITY, 2, AV_OG},
     },
 };
-static const uint8_t level_count[LEVEL_COUNT] = {4, 3, 5, 4, 4, 3};
+static const uint8_t level_count[LEVEL_COUNT] = {5, 3, 5, 4, 3, 3, 2};
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
 static const uint32_t stock_rids[9] = {
@@ -116,7 +120,6 @@ static char action_text[SLOT_COUNT][32];
 static _Thread_local int rendering_actions;
 static int cur_level;
 static int cur_pack;
-static int cur_vmode;
 static uint32_t last_refresh_flags;
 static int have_refresh_flags;
 
@@ -248,7 +251,7 @@ static void snapshot_labels(void)
         else if (r->action == ACT_LOOK)
             active = cur_pack == (int)r->value;
         else if (r->action == ACT_VMODE) {
-            active = (og_active() ? 1 : cur_vmode) == (int)r->value;
+            active = (og_active() ? 1 : 0) == (int)r->value;
             if (r->value == 1) {
                 int region = ramfx_og_region();
                 label = region == 1 ? "OG: XAVC S 4K 25p" :
@@ -420,8 +423,7 @@ static uint32_t confirm(void *ctrl, void *event)
     case ACT_VMODE: {
         int rc = ramfx_og_apply(r->value == 1);
         if (rc == 0) {
-            cur_vmode = r->value == 2 ? 2 : 0;
-            enter_level(LV_VMODE, "profile");
+            enter_level(LV_OG, "profile");
         } else {
             const char *reason = rc == -71 ? "Exit S&Q first" :
                                  rc == -72 ? "Turn proxy off first" :
@@ -431,6 +433,11 @@ static uint32_t confirm(void *ctrl, void *event)
         }
         return 1;
     }
+    case ACT_OS_INFO:
+        snprintf(action_text[slot], sizeof(action_text[slot]), "%s",
+                 r->value == 0 ? "1080p OS engine unavailable" : "2K OS output unverified");
+        force_repaint();
+        return 1;
     case ACT_QUALITY:
         if (ramfx_og_quality(r->value, 1))
             enter_level(LV_QUALITY, "quality");
@@ -455,12 +462,19 @@ static uint32_t confirm(void *ctrl, void *event)
     return 1;
 }
 
+static int parent_level(void)
+{
+    if (cur_level == LV_QUALITY)
+        return LV_OG;
+    return LV_CAT;
+}
+
 static uint32_t shortcut(void *ctrl, void *event)
 {
     if (ctrl != list_owner || !our_group())
         return original_shortcut(ctrl, event);
     if (cur_level != LV_CAT)
-        enter_level(cur_level == LV_QUALITY ? LV_VMODE : LV_CAT, "shortcut");
+        enter_level(parent_level(), "shortcut");
     else
         close_list(ctrl);
     return 1;
@@ -471,7 +485,7 @@ static uint32_t shortcut2(void *ctrl, void *event)
     if (ctrl != list_owner || !our_group())
         return original_shortcut2(ctrl, event);
     if (cur_level != LV_CAT)
-        enter_level(cur_level == LV_QUALITY ? LV_VMODE : LV_CAT, "shortcut2");
+        enter_level(parent_level(), "shortcut2");
     else
         close_list(ctrl);
     return 1;

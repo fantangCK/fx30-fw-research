@@ -365,11 +365,13 @@ def main():
         if restored:
             from ramfx_checkpoint import restore
             restore(vm, Path(restored))
-            _, rc = vm.run('true', timeout=15)
+            _, rc = vm.run('stty -echo 2>/dev/null || true', timeout=15)
             if rc:
                 raise RuntimeError('Restored guest shell failed')
         else:
             vm.wait_ready(240)
+            if web:
+                vm.run('stty -echo 2>/dev/null || true', timeout=15)
         telemetry(vm, 'ready')
         if not restored:
             print('READY, settling %ds' % settle, flush=True)

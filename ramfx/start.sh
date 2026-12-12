@@ -24,6 +24,9 @@ settle_explicit=0
 web=0
 web_port=8765
 open_browser=0
+if (( $# == 0 )); then
+    set -- --restore-menu --web
+fi
 while (( $# )); do
     case "$1" in
         --help|-h) usage; exit 0 ;;

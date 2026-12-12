@@ -46,14 +46,14 @@ soname 同步区分，避免与 QEMU 探针构建混淆。构建内嵌硬门：
 新开 QEMU 实验前按仓库约定先完整重启 WSL。进入 Ubuntu，以 root 在仓库根目录运行：
 
 ```bash
-bash ramfx/start.sh                  # 默认 = 纯原厂（stock-control），首次向导选择 English
+bash ramfx/start.sh                  # 默认恢复中文 RAMFX 菜单并打开 Web 服务
 bash ramfx/start.sh --prepare-only   # 只打包，不启动
 bash ramfx/start.sh --runtime        # 旧的终端 RAW 门控实验
 bash ramfx/start.sh --entry-preview  # 只验证入口可见
 bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
 ```
 
-默认使用 stock-control 并通过首次向导选择 English。使用 --no-bootseq 可手动设置语言；
+显式使用 --stock-control 时，冷启动会通过首次向导选择 English。使用 --no-bootseq 可手动设置语言；
 相机落在出厂首次向导属正常（Backup 不持久，见 RAMFX-HANDOFF.md §2）。
 会话交接与新 AI 开场提示词：[RAMFX-HANDOFF.md](RAMFX-HANDOFF.md)。
 
@@ -61,7 +61,7 @@ bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
 
 ## 恢复菜单现场
 
-在 WSL 重启后运行 `bash ramfx/start.sh --restore-menu --web`，从
+在 WSL 重启后运行 `bash ramfx/start.sh`，从
 `/root/ramfx-build/menu-checkpoint` 恢复。也可用 `--restore <checkpoint目录>`
 指定另一份快照。保存时在所需画面向 `/tmp/navq/` 投递内容为 `RAMFX_SAVE` 的队列文件。
 导航器在本次运行目录创建 `checkpoint/`，日志出现 `RAMFX_SAVED` 表示写完。

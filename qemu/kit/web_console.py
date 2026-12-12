@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,6 +12,40 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 from ppm2png import ppm_to_png_bytes
+
+
+# The raw console file remains available for diagnostics. The workbench tail
+# omits serial transport framing and the idle input-observer message stream.
+IDLE_INPUT_TRACE = re.compile(
+    r"^OBS SND_MSG_(?:OTHER|PAYLOAD) tid=\d+ dest=0x5503e0 code=0x15\b"
+)
+TRANSACTION_MARKER = re.compile(r"FX30_DONE_[0-9a-f]{16}:(?:\d+|\$rc)$")
+
+
+def display_serial_tail(raw):
+    visible = []
+    echo_lines = []
+    for line in raw.decode(errors='replace').splitlines():
+        line = line.strip()
+        if not line or IDLE_INPUT_TRACE.match(line):
+            continue
+        if line.startswith('/ #'):
+            echo_lines = []
+            if line != '/ #':
+                echo_lines.append(line)
+            continue
+        if TRANSACTION_MARKER.search(line):
+            if line.endswith(':$rc'):
+                echo_lines = []
+            elif echo_lines:
+                visible.extend(echo_lines)
+                echo_lines = []
+            continue
+        if echo_lines and not line.startswith(('OBS ', 'FX30_', 'Exception>')):
+            echo_lines.append(line)
+        else:
+            visible.append(line)
+    return visible[-70:]
 
 
 class WebConsole:
@@ -69,12 +104,16 @@ class WebConsole:
     def state(self):
         try:
             with (self.run / 'console.log').open('rb') as stream:
-                stream.seek(max(0, stream.seek(0, 2) - 16_384))
-                logs = stream.read(16_384).decode(errors='replace').splitlines()[-70:]
+                start = max(0, stream.seek(0, 2) - 131_072)
+                stream.seek(start)
+                if start:
+                    stream.readline()
+                logs = display_serial_tail(stream.read(131_072))
         except FileNotFoundError:
             logs = []
         return {'phase': self.phase, 'result': self.result, 'logs': logs,
-                'menu_swipe': os.environ.get('FX30_RAMFX_MENU_SWIPE') == '1',
+                'pilot_menu': os.environ.get('FX30_WEB_PILOT') == '1',
+                'menu_swipe': os.environ.get('FX30_MENU_SWIPE', os.environ.get('FX30_RAMFX_MENU_SWIPE')) == '1',
                 'touch_ready': self.touch_ready, 'touch_result': self.touch_result}
 
     def handler(self):

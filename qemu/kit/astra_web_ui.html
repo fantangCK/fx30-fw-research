@@ -363,6 +363,7 @@
     let ready = false;
     let touchReady = false;
     let menuSwipe = false;
+    let pilotMenu = false;
     let swipeStart = null;
     let pointerId = null;
     let lastPoint = null;
@@ -390,6 +391,7 @@
         });
         if (response.status === 429) keyReadout.textContent = '请等待上一个按键';
         else if (!response.ok) keyReadout.textContent = '按键未提交';
+        else keyReadout.textContent = '';
       } catch {
         keyReadout.textContent = '连接已断开';
       }
@@ -495,8 +497,7 @@
         swipeStart = null;
         if (name !== 'pointerup') return;
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) {
-          queueTouch('down', point);
-          queueTouch('up', point);
+          sendKey(pilotMenu && point.x >= 500 && point.y >= 425 ? 'MENU' : 'ENTER');
         } else if (Math.abs(dx) > Math.abs(dy)) {
           sendKey(dx < 0 ? 'RIGHT' : 'LEFT');
         } else {
@@ -547,17 +548,18 @@
         const state = await response.json();
         setPhase(state.phase);
         menuSwipe = state.menu_swipe;
-        touchReady = ready && state.touch_ready;
+        pilotMenu = state.pilot_menu;
+        touchReady = ready && (menuSwipe || state.touch_ready);
         frame.classList.toggle('touch-ready', touchReady);
-        touchReadout.textContent = touchReady ? (state.touch_result || (menuSwipe ? '滑动 LCD 可移动一项' : '可点击或拖动 LCD')) :
+        touchReadout.textContent = touchReady ? (menuSwipe ? '滑动导航，轻点确认' : state.touch_result || '可点击或拖动 LCD') :
           (ready ? 'Guest 触控未就绪' : '等待触控就绪');
         if (state.result !== previousResult) {
           keyReadout.textContent = state.result;
           previousResult = state.result;
         }
-        if (state.logs.length) {
+        if (state.logs.length || ready) {
           const atEnd = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 24;
-          logBox.textContent = state.logs.join('\n');
+          logBox.textContent = state.logs.join('\n') || '暂无新串口事件';
           if (atEnd) logBox.scrollTop = logBox.scrollHeight;
         }
       } catch {
