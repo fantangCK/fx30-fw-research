@@ -313,6 +313,38 @@ static void dispatch_touch(void *widget, const char *phase, int x, int y, uint64
     }
 }
 
+static int touch_space(char c) {
+    return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
+/* New host headers redirect sscanf to __isoc23_sscanf, absent in guest glibc 2.25.
+ * Matches "%4s %4u %4u %c" == 3 semantics: trailing whitespace only, no garbage. */
+static int parse_touch_message(const char *message, char phase[5], unsigned *x, unsigned *y) {
+    const char *p = message;
+    while (touch_space(*p)) ++p;
+    size_t len = 0;
+    while (p[len] && !touch_space(p[len])) ++len;
+    if (!len || len > 4) return 0;
+    memcpy(phase, p, len);
+    phase[len] = 0;
+    p += len;
+    unsigned *out[2] = {x, y};
+    for (int field = 0; field < 2; ++field) {
+        while (touch_space(*p)) ++p;
+        unsigned value = 0;
+        int digits = 0;
+        while (*p >= '0' && *p <= '9') {
+            if (++digits > 4) return 0;
+            value = value * 10 + (unsigned)(*p - '0');
+            ++p;
+        }
+        if (!digits) return 0;
+        *out[field] = value;
+    }
+    while (touch_space(*p)) ++p;
+    return *p == 0;
+}
+
 static void poll_touch(void *widget) {
     int fd = open(touch_path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0 && !touch_deadline) return;
@@ -335,9 +367,9 @@ static void poll_touch(void *widget) {
     close(fd);
     if (count > 0 && count == info.st_size && !memchr(message, 0, (size_t)count)) {
         message[count] = 0;
-        char phase[5], extra;
+        char phase[5];
         unsigned x, y;
-        if (sscanf(message, "%4s %4u %4u %c", phase, &x, &y, &extra) == 3 && x < 640 && y < 480)
+        if (parse_touch_message(message, phase, &x, &y) && x < 640 && y < 480)
             dispatch_touch(widget, phase, (int)x, (int)y, now);
     }
     unlink(touch_path);
