@@ -508,6 +508,7 @@ static const struct av_guard av_guards[] = {
 #define AV_HI 0x3cdf76UL
 #if DUMP
 static const struct dump_range dump_ranges[] = {
+    {"cl_mode_index", 0x15ce000, 1},
     {"cl_lmat", 0x1329000, 8},
     {"cl_chroma", 0x1327000, 2},
     {"cl_pre", 0x1320000, 7},

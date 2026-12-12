@@ -12,6 +12,8 @@ loaded once and deleted in the same session; nothing persists on the camera.
 The helper (tools/clcapture/libJit_clcapture.so) is built in WSL:
   bash tools/clcapture/build_clcapture.sh
 """
+from fx30_i18n import translate
+
 import argparse
 import hashlib
 import struct
@@ -25,7 +27,17 @@ LIB_FILE = CL / "libJit_clcapture.so"
 KIT_CT6 = ROOT / "reference" / "fx30-open-gate-test" / "windows" / "tools" / "camera_tests" / "CT6_memory_read_check"
 FIRMWARE, MODEL = "6.01", "ILME-FX30"
 
+MODE_INDEX_VA = 0x015CE482
+LMAT_SLOT_MAP_VA = 0x01329A5E
+LMAT_MODES = (0x00, 0x01, 0x02, 0x06, 0x29, 0x2A, 0x2B, 0x2C)
+LMAT_GRID_VA = 0x01329AA8
+LMAT_SLOT_STRIDE = 0x300
+LMAT_SLOT_BYTES = 576
+CL_PRESETS = ("ST", "PT", "NT", "VV", "VV2", "FL", "IN", "SH", "BW", "SE")
+CL_CUSTOM_SLOTS = ("1ST", "2FL", "3IN", "4SH", "5VV2", "6BW")
+
 REGIONS = [
+    ("cl_mode_index", MODE_INDEX_VA & ~0xFFF, 1, "runtime mode index table"),
     ("cl_lmat", 0x1329000, 8, "lmat runtime table (registry 0x013298C8 len 0x7000)"),
     ("cl_chroma", 0x1327000, 2, "chroma runtime table (registry 0x013273C8 len 0x2000)"),
     ("cl_pre", 0x1320000, 7, "sweep before chroma: descriptor hunt"),
@@ -60,6 +72,11 @@ def command_pin(_a):
 
 
 def command_capture(a):
+    if not a.go or a.firmware_shown != FIRMWARE:
+        raise SystemExit(
+            f"{translate('真机采集需要 --go，并且相机菜单显示的固件必须为 ')}{FIRMWARE}{translate('。尚未连接相机。')}"
+        )
+
     sys.path.insert(0, str(KIT_CT6))
     sys.path.insert(0, str(KIT_CT6.parent / "CT1_usb_first_contact"))
     sys.path.insert(0, str(KIT_CT6 / "helper"))
@@ -69,6 +86,8 @@ def command_capture(a):
     import fx30_run as F  # noqa: E402
 
     sha = lib_sha()
+    if b"cl_mode_index\x00" not in LIB_FILE.read_bytes():
+        raise SystemExit("捕获库缺少模式索引页，请先重新构建 CL 捕获库。")
     # Mirror fx30_run.use(), but pointed at the CL-capture build. Level 102 =
     # "outside the A7 IV runner's levels": none of its level-specific code runs,
     # same as the stock dump library this build is shaped on.
@@ -81,12 +100,9 @@ def command_capture(a):
     c.EXPECTED_FIRMWARE = FIRMWARE
     lib = R.library()
 
-    if not a.go or a.firmware_shown != FIRMWARE:
-        raise SystemExit(f"A live run needs --go and --firmware-shown {FIRMWARE} (the version the camera's menu shows). Nothing was sent.")
-
     R.refusals(lib)
     F.selftest(lib)  # the flow must pass on the simulated camera on the day, before the real one
-    print("selftest passed; connecting to the camera")
+    print(translate('模拟自检通过，正在连接相机'))
     import platform
     import time
 
@@ -106,12 +122,12 @@ def command_capture(a):
                     fn = "cp_%s_%08x.bin" % (name, addr)
                     session.save_bytes(fn, blob)
                     saved.append(fn)
-                print(f"session complete: {len(saved)} page blobs saved")
+                print(f"{translate('采集完成，已保存 ')}{len(saved)}{translate(' 个内存页')}")
                 for fn in saved[:60]:
                     print("  ", fn)
-                print(f"session dir: {session.dir}")
+                print(f"{translate('会话目录：')}{session.dir}")
             else:
-                print("session ended without a result; see the session log")
+                print(translate('会话结束，未取得采集结果，请检查会话日志'))
         finally:
             time.sleep(3)
             c.print_pnp(session, "after the stop request")
@@ -160,6 +176,47 @@ def chains(positions, step=9, minlen=8):
     return out
 
 
+def captured_span(pages, address, size):
+    parts = []
+    while size:
+        page = address & ~0xFFF
+        offset = address - page
+        count = min(size, 0x1000 - offset)
+        data = pages.get(page, b"")
+        if len(data) < offset + count:
+            return None
+        parts.append(data[offset:offset + count])
+        address += count
+        size -= count
+    return b"".join(parts)
+
+
+def report_lmat(blobs):
+    pages = {va: data for chunks in blobs.values() for va, data in chunks}
+    print("Creative Look 原厂预设：" + ", ".join(CL_PRESETS))
+    print("Creative Look 自定义槽：" + ", ".join(CL_CUSTOM_SLOTS))
+    print("菜单项到 CP 槽的对应关系：待真机确认")
+
+    slots = captured_span(pages, LMAT_SLOT_MAP_VA, 52)
+    if slots is None:
+        print(f"Lmat 槽号表 {LMAT_SLOT_MAP_VA:#010x}：采集缺页")
+    else:
+        print(f"Lmat 槽号表 {LMAT_SLOT_MAP_VA:#010x}：")
+        for mode in LMAT_MODES:
+            slot = slots[mode]
+            if slot >= 32:
+                print(f"  mode={mode:#04x} slot={slot}（独立系数布局，未核实）")
+                continue
+            address = LMAT_GRID_VA + slot * LMAT_SLOT_STRIDE
+            raw = captured_span(pages, address, LMAT_SLOT_BYTES)
+            status = (f"sha256={hashlib.sha256(raw).hexdigest()[:12]}"
+                      if raw is not None else "系数采集缺页")
+            print(f"  mode={mode:#04x} slot={slot:2d} {address:#010x} {status}")
+    indexes = captured_span(pages, MODE_INDEX_VA, 10)
+    status = indexes.hex(" ") if indexes is not None else "采集缺页"
+    print(f"模式索引表 {MODE_INDEX_VA:#010x}：{status}")
+
+
 def command_analyze(a):
     import numpy as np
     d = Path(a.session_dir)
@@ -173,6 +230,8 @@ def command_analyze(a):
         parts = f.stem.split("_")
         name, va = "_".join(parts[1:-1]), int(parts[-1], 16)
         blobs.setdefault(name, []).append((va, f.read_bytes()))
+    report_lmat(blobs)
+
     total_u0d = total_gamma = 0
     for name, chunks in sorted(blobs.items()):
         chunks.sort()
