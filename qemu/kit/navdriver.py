@@ -446,25 +446,31 @@ def main():
                 web.capture(vm)
                 next_frame = time.monotonic() + 0.12
             if web and not crashed:
-                if not web.touch_ready and time.monotonic() >= next_touch_probe:
+                if time.monotonic() >= next_touch_probe:
+                    was_ready = web.touch_ready
                     try:
                         _, rc = vm.run('test -f /tmp/fx30-touch.ready', timeout=4)
                         # A marker survives a stalled UI. The widget loop must consume
                         # a no-op request before the console accepts another gesture.
                         web.touch_ready = rc == 0 and send_touch(vm, 'ping', 0, 0)
                         if web.touch_ready:
-                            print('TOUCH_READY', flush=True)
-                            web.touch_result = ''
+                            if not was_ready:
+                                print('TOUCH_READY', flush=True)
+                                web.touch_result = ''
                             touch_was_ready = True
                             touch_probe_failures = 0
                     except (OSError, RuntimeError, TimeoutError) as exc:
+                        web.touch_ready = False
                         print('TOUCH_PROBE_FAILED', exc, flush=True)
                     if not web.touch_ready and touch_was_ready:
+                        if was_ready:
+                            web.touch_result = '相机界面未响应触控，正在重新检测'
                         touch_probe_failures += 1
                         if touch_probe_failures == 3:
                             web.touch_result = '相机界面持续未响应，正在保存等待栈'
                             capture_ui_stall(vm, run)
-                    next_touch_probe = time.monotonic() + (10 if touch_probe_failures >= 3 else 2)
+                    probe_delay = 10 if web.touch_ready or touch_probe_failures >= 3 else 2
+                    next_touch_probe = time.monotonic() + probe_delay
                 try:
                     touch = web.touch_pending.get_nowait()
                 except Empty:

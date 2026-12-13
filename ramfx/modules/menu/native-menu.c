@@ -2,11 +2,14 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <link.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #define LABEL_RID 0x02fffd00u
@@ -23,6 +26,7 @@ typedef void (*text_cstr_fn)(void *, const char *);
 static text_rid_fn original_rid;
 static text_cstr_fn original_cstr;
 #ifdef RAMFX_SUBMENU
+#include "../features/features.h"
 #define FIRST_GID 0x1fcu
 #define STATE_COUNT 0x4b8u
 /* Two-level pseudo-nested design (ramfx/menu-next-plan.md), positional slots:
@@ -32,11 +36,10 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_QUALITY, LV_OG, LV_OS };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE, ACT_QUALITY, ACT_REFERENCE };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_VIDEO_REF, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_VIDEO_REF };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_OG };
 #define SLOT_COUNT 6
-#define LEVEL_COUNT 7
 static const struct rowdef {
     const char *label;
     uint8_t action, value, avail;
@@ -47,8 +50,34 @@ static const struct rowdef {
 #ifdef RAMFX_LOOK_LABEL_PREVIEW
         {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
 #endif
+        {"Video Settings", ACT_OPEN, LV_VIDEO, AV_ALWAYS},
+    },
+    [LV_VIDEO] = {
         {"Open Gate (OG)", ACT_OPEN, LV_OG, AV_ALWAYS},
         {"Oversampling (OS)", ACT_OPEN, LV_OS, AV_ALWAYS},
+        {"Quality", ACT_OPEN, LV_QUALITY, AV_OG},
+        {"Display / Playback [Ref]", ACT_OPEN, LV_VIDEO_REF, AV_ALWAYS},
+    },
+    [LV_OG] = {
+        {"OG: Stock", ACT_OG_MODE, 0, AV_ALWAYS},
+        {"OG: XAVC S 4K", ACT_OG_MODE, 1, AV_ALWAYS},
+        {"XAVC HS 4K 23.98/25p [Ref]", ACT_VIDEO_REF, 0, AV_ALWAYS},
+        {"XAVC S 4K 50p [Ref]", ACT_VIDEO_REF, 1, AV_ALWAYS},
+        {"XAVC HS 4K 50p [Ref]", ACT_VIDEO_REF, 1, AV_ALWAYS},
+        {"XAVC S-I 4K 24/25/50p [Ref]", ACT_VIDEO_REF, 2, AV_ALWAYS},
+    },
+    [LV_OS] = {
+        {"HD OS: Stock", ACT_OS_MODE, 0, AV_ALWAYS},
+        {"HD OS: 59.94p / 50p", ACT_OS_MODE, 1, AV_ALWAYS},
+    },
+    [LV_VIDEO_REF] = {
+        {"3:2 Playback Fix [Ref]", ACT_VIDEO_REF, 2, AV_ALWAYS},
+        {"1.3x De-Squeeze [Ref]", ACT_VIDEO_REF, 2, AV_ALWAYS},
+    },
+    [LV_QUALITY] = {
+        {"60M 4:2:0", ACT_QUALITY, 0, AV_OG},
+        {"100M 4:2:0", ACT_QUALITY, 1, AV_OG},
+        {"4:2:2", ACT_QUALITY, 2, AV_OG},
     },
     [LV_RAW] = {
         {"RAW: Lossless",     ACT_RAW, 1, AV_RAW},
@@ -74,32 +103,16 @@ static const struct rowdef {
         {"Looks: Leica",    ACT_LOOK, 3, AV_ALWAYS},
 #endif
     },
-    [LV_OG] = {
-        {"Mode: Stock", ACT_VMODE, 0, AV_ALWAYS},
-        {"OG S 4K 23.98p (NTSC)", ACT_VMODE, 1, AV_ALWAYS},
-        {"OG S 4K 25p (PAL)", ACT_VMODE, 2, AV_ALWAYS},
-        {"OG S 4K 50p (6.00 ref)", ACT_REFERENCE, 0, AV_ALWAYS},
-        {"OG HS 4K 50p (6.00 ref)", ACT_REFERENCE, 0, AV_ALWAYS},
-        {"OG Recording Quality", ACT_OPEN, LV_QUALITY, AV_OG},
-    },
-    [LV_OS] = {
-        {"HD OS 59.94p (NTSC)", ACT_REFERENCE, 1, AV_ALWAYS},
-        {"HD OS 50p (PAL)", ACT_REFERENCE, 1, AV_ALWAYS},
-        {"2K OS: 2048x1080 (unverified)", ACT_REFERENCE, 2, AV_ALWAYS},
-    },
-    [LV_QUALITY] = {
-        {"60M 4:2:0", ACT_QUALITY, 0, AV_OG},
-        {"100M 4:2:0", ACT_QUALITY, 1, AV_OG},
-        {"4:2:2", ACT_QUALITY, 2, AV_OG},
-    },
 };
 static const uint8_t level_count[LEVEL_COUNT] = {
 #ifdef RAMFX_LOOK_LABEL_PREVIEW
-    5,
+    [LV_CAT] = 4,
 #else
-    4,
+    [LV_CAT] = 3,
 #endif
-    3, 5, 4, 3, 6, 3
+    [LV_RAW] = 3, [LV_BURST] = 5, [LV_LOOKS] = 4,
+    [LV_VIDEO] = 4, [LV_OG] = 6, [LV_OS] = 2, [LV_QUALITY] = 3,
+    [LV_VIDEO_REF] = 2
 };
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
@@ -115,8 +128,6 @@ typedef void *(*view_fn)(void *, void *, void *, uint32_t, uint32_t);
 typedef uint32_t (*event_fn)(void *, void *);
 typedef void (*leave_fn)(void *, void *);
 typedef uint32_t *(*id_fn)(void);
-typedef uint32_t (*get_fn)(void);
-typedef void (*set_fn)(uint32_t);
 typedef void (*close_fn)(void *, void *);
 typedef void (*refresh_fn)(void *, uint32_t);
 typedef const void *(*setting_fn)(void *, uint32_t);
@@ -137,23 +148,12 @@ static uintptr_t settings_vtable[0x930 / sizeof(uintptr_t)];
 static _Alignas(8) unsigned char pages[0x407 * 0x58];
 static char action_text[SLOT_COUNT][32];
 static _Thread_local int rendering_actions;
+static _Thread_local int building_list;
 static int cur_level;
-static int cur_pack;
 static uint32_t last_refresh_flags;
 static int have_refresh_flags;
 
-/* CP engine hook: a future module may export a strong definition; the weak
-   stub keeps the menu functional (state-only) until the CP chain lands. */
-__attribute__((weak, visibility("default"))) int ramfx_apply_look_pack(int pack)
-{
-    fprintf(stderr, "FX30_RAMFX_LOOK pack=%d engine=stub\n", pack);
-    return -1;
-}
-
-extern int ramfx_og_active(void);
-extern int ramfx_og_region(void);
-extern int ramfx_og_apply(int enabled);
-extern int ramfx_og_quality(int choice, int apply);
+extern int ramfx_puremem_start(void);
 
 static uint32_t og_active(void) { return ramfx_og_active(); }
 
@@ -168,21 +168,8 @@ static void select_row(uint32_t slot)
     *((id_fn)(app_base + 0x2933988))() = FIRST_GID + slot;
 }
 
-static int still_mode(void)
-{
-    return *((id_fn)(app_base + 0x293c9e4))() == 0;
-}
-
-static uint32_t raw_available(void)
-{
-    return still_mode() && ((get_fn)(app_base + 0x1de42d0))();
-}
-
-static uint32_t burst_available(void)
-{
-    return still_mode() && ((get_fn)(app_base + 0x1e231fc))() <= 1 &&
-           ((get_fn)(app_base + 0x1e25684))() <= 3;
-}
+static uint32_t raw_available(void) { return ramfx_raw_available(app_base); }
+static uint32_t burst_available(void) { return ramfx_burst_available(app_base); }
 
 static uint32_t always_available(void)
 {
@@ -190,14 +177,20 @@ static uint32_t always_available(void)
 }
 
 /* Per-slot level-aware visibility predicates: a row is visible exactly when its
-   slot is populated in the current level.  Six distinct trampolines because the
+   slot is populated in the current level.  Distinct trampolines because the
    stock predicate ABI carries no row context. */
-static uint32_t slot_visible_0(void) { return 0 < level_count[cur_level]; }
-static uint32_t slot_visible_1(void) { return 1 < level_count[cur_level]; }
-static uint32_t slot_visible_2(void) { return 2 < level_count[cur_level]; }
-static uint32_t slot_visible_3(void) { return 3 < level_count[cur_level]; }
-static uint32_t slot_visible_4(void) { return 4 < level_count[cur_level]; }
-static uint32_t slot_visible_5(void) { return 5 < level_count[cur_level]; }
+/* Let stock constructors enumerate the full physical list. Runtime
+   visibility still follows the selected level, not the opening CAT page. */
+static uint32_t slot_visible(uint32_t slot)
+{
+    return slot < (building_list ? SLOT_COUNT : level_count[cur_level]);
+}
+static uint32_t slot_visible_0(void) { return slot_visible(0); }
+static uint32_t slot_visible_1(void) { return slot_visible(1); }
+static uint32_t slot_visible_2(void) { return slot_visible(2); }
+static uint32_t slot_visible_3(void) { return slot_visible(3); }
+static uint32_t slot_visible_4(void) { return slot_visible(4); }
+static uint32_t slot_visible_5(void) { return slot_visible(5); }
 static const uintptr_t slot_visibility[SLOT_COUNT] = {
     (uintptr_t)slot_visible_0, (uintptr_t)slot_visible_1, (uintptr_t)slot_visible_2,
     (uintptr_t)slot_visible_3, (uintptr_t)slot_visible_4, (uintptr_t)slot_visible_5,
@@ -249,11 +242,6 @@ static void force_repaint(void)
 
 static void snapshot_labels(void)
 {
-    uint32_t raw = ((get_fn)(app_base + 0x1e312a0))();
-    uint32_t drive = ((get_fn)(app_base + 0x1e231fc))();
-    uint32_t speed = ((get_fn)(app_base + 0x1e25684))();
-    int still = still_mode();
-    int main_raw = raw_available();
     for (uint32_t i = 0; i < SLOT_COUNT; ++i) {
         if (i >= level_count[cur_level]) {
             action_text[i][0] = 0;
@@ -263,16 +251,25 @@ static void snapshot_labels(void)
         int active = 0;
         const char *label = r->label;
         if (r->action == ACT_RAW)
-            active = main_raw && raw == r->value;
+            active = ramfx_raw_selected(app_base, r->value);
         else if (r->action == ACT_BURST)
-            active = still && (r->value == 4 ? drive == 0 :
-                               drive == 1 && speed == r->value);
+            active = ramfx_burst_selected(app_base, r->value);
         else if (r->action == ACT_LOOK)
-            active = cur_pack == (int)r->value;
-        else if (r->action == ACT_VMODE) {
-            const int region = ramfx_og_region();
-            active = r->value == 0 ? !og_active() :
-                     og_active() && region == (int)r->value - 1;
+            active = ramfx_cl_current() == (int)r->value;
+        else if (r->action == ACT_OG_MODE) {
+            active = (og_active() != 0) == r->value;
+            if (r->value) {
+                const int region = ramfx_og_region();
+                if (region == 0)
+                    label = "OG: XAVC S 4K 23.98p";
+                else if (region == 1)
+                    label = "OG: XAVC S 4K 25p";
+            }
+        } else if (r->action == ACT_OS_MODE) {
+            const int os_state = ramfx_os_state();
+            active = os_state == r->value;
+            if (os_state < 0 && r->value)
+                label = "HD OS: Cold boot required";
         } else if (r->action == ACT_QUALITY) {
             active = ramfx_og_quality(r->value, 0);
             if (r->value == 2)
@@ -319,7 +316,11 @@ static void *list_ctrl(void *buf, void *a, void *b, void *c, uint32_t flags)
         fprintf(stderr, "FX30_RAMFX_LIST ENTER group=%#x row=%#x screen=%#x\n",
                 PREVIEW_GID, FIRST_GID, LIST_SCREEN);
     }
+    int previous_build = building_list;
+    if (ours)
+        building_list = 1;
     void *result = original_ctrl(buf, a, b, c, flags);
+    building_list = previous_build;
     if (ours && result) {
         if (*(uintptr_t *)result == app_base + 0x45cd678) {
             list_owner = result;
@@ -339,12 +340,17 @@ static void *list_view(void *buf, void *a, void *b, uint32_t pool, uint32_t scre
     snapshot_labels();
     int previous = rendering_actions;
     rendering_actions = 1;
+    int previous_build = building_list;
+    building_list = 1;
     void *result = original_view(buf, a, b, pool, screen);
+    building_list = previous_build;
     rendering_actions = previous;
     if (result && *(uintptr_t *)result == app_base + 0x440c928) {
         *(uintptr_t **)result = view_vtable + 2;
         view_owner = result;
     }
+    if (result && view_owner == result)
+        force_repaint();
     fprintf(stderr, "FX30_RAMFX_LIST VIEW_%s\n", result ? "READY" : "NULL");
     return result;
 }
@@ -363,55 +369,6 @@ static void close_list(void *ctrl)
     }
 }
 
-static int set_raw(uint32_t value)
-{
-    if ((value != 0 && value != 1 && value != 5) || !raw_available()) {
-        fprintf(stderr, "FX30_RAMFX_SET rejected=raw-slot-or-value\n");
-        return 0;
-    }
-    get_fn get = (get_fn)(app_base + 0x1e312a0);
-    set_fn set = (set_fn)(app_base + 0x1e48e90);
-    uint32_t before = get();
-    if (before != value)
-        set(value);
-    uint32_t after = get();
-    fprintf(stderr, "FX30_RAMFX_SET RAW before=%u requested=%u after=%u\n",
-            before, value, after);
-    return after == value;
-}
-
-static int set_burst(uint32_t value)
-{
-    if (value > 4)
-        return 0;
-    get_fn get_drive = (get_fn)(app_base + 0x1e231fc);
-    get_fn get_speed = (get_fn)(app_base + 0x1e25684);
-    set_fn set_drive = (set_fn)(app_base + 0x1e36a9c);
-    set_fn set_speed = (set_fn)(app_base + 0x1e36b28);
-    uint32_t old_drive = get_drive(), old_speed = get_speed();
-    if (old_drive > 1 || old_speed > 3) {
-        fprintf(stderr, "FX30_RAMFX_SET rejected=unsupported-drive-state drive=%u speed=%u\n",
-                old_drive, old_speed);
-        return 0;
-    }
-    uint32_t drive = value != 4;
-    if (old_drive != drive)
-        set_drive(drive);
-    if (drive && get_drive() == drive && get_speed() != value)
-        set_speed(value);
-    uint32_t after_drive = get_drive(), after_speed = get_speed();
-    fprintf(stderr, "FX30_RAMFX_SET BURST before=%u/%u requested=%u/%u after=%u/%u\n",
-            old_drive, old_speed, drive, value, after_drive, after_speed);
-    if (after_drive == drive && (!drive || after_speed == value))
-        return 1;
-    if (drive && after_speed != old_speed)
-        set_speed(old_speed);
-    if (after_drive != old_drive)
-        set_drive(old_drive);
-    fprintf(stderr, "FX30_RAMFX_SET BURST rollback=%u/%u\n", get_drive(), get_speed());
-    return 0;
-}
-
 static uint32_t confirm(void *ctrl, void *event)
 {
     if (ctrl != list_owner || !our_group())
@@ -427,79 +384,68 @@ static uint32_t confirm(void *ctrl, void *event)
             slot, cur_level, r->action, r->value);
     switch (r->action) {
     case ACT_OPEN:
-        if (r->avail == AV_OG && !og_active())
+        if (r->avail == AV_OG && !og_active()) {
+            snprintf(action_text[slot], sizeof(action_text[slot]), "%s", "Quality: Enable OG first");
+            force_repaint();
             return 1;
+        }
         enter_level(r->value, "open");
         return 1;
     case ACT_LOOK:
-#ifdef RAMFX_LOOK_LABEL_PREVIEW
-        cur_pack = r->value;
-        fprintf(stderr, "FX30_RAMFX_LOOK pack=%d engine=label-preview\n", cur_pack);
-#else
-        if (ramfx_apply_look_pack(r->value) == 0)
-            cur_pack = r->value;
-#endif
+        ramfx_cl_select(r->value);
         close_list(ctrl);
         return 1;
-    case ACT_VMODE: {
-        const int region = r->value ? ramfx_og_region() : -1;
-        if (r->value && region >= 0 && region != (int)r->value - 1) {
-            snprintf(action_text[slot], sizeof(action_text[slot]), "%s",
-                     r->value == 1 ? "Requires NTSC" : "Requires PAL");
-            force_repaint();
-            return 1;
-        }
-        int rc = ramfx_og_apply(r->value != 0);
-        if (rc == 0) {
-            enter_level(LV_OG, "profile");
-        } else {
-            const char *reason = rc == -71 ? "Exit S&Q first" :
-                                 rc == -72 ? "Turn proxy off first" :
-                                 rc == -79 ? "Unsupported region" : "OG settings unavailable";
+    case ACT_OG_MODE:
+    case ACT_OS_MODE: {
+        const char *reason = r->action == ACT_OG_MODE ?
+            ramfx_og_select(r->value != 0) : ramfx_os_select(r->value != 0);
+        if (reason)
             snprintf(action_text[slot], sizeof(action_text[slot]), "%s", reason);
-            force_repaint();
-        }
+        else
+            snapshot_labels();
+        force_repaint();
         return 1;
     }
-    case ACT_REFERENCE: {
-        static const char *const notes[] = {
-            "6.00 reference, separate kit",
-            "Use fx30.py to apply HD OS",
-            "2K OS output unverified",
-        };
-        snprintf(action_text[slot], sizeof(action_text[slot]), "%s", notes[r->value]);
+    case ACT_VIDEO_REF: {
+        const char *note = r->value == 1 ? "FX30 proven; not in RAMFX" :
+                           r->value == 2 ? "a6700 ref; not in RAMFX" :
+                                           "Kit ref; not in RAMFX";
+        snprintf(action_text[slot], sizeof(action_text[slot]), "%s", note);
         force_repaint();
         return 1;
     }
     case ACT_QUALITY:
-        if (ramfx_og_quality(r->value, 1))
-            enter_level(LV_QUALITY, "quality");
+        if (ramfx_og_quality(r->value, 1)) {
+            snapshot_labels();
+        } else {
+            snprintf(action_text[slot], sizeof(action_text[slot]), "%s",
+                     og_active() ? "Quality unavailable" : "Enable OG first");
+        }
+        force_repaint();
         return 1;
     case ACT_RAW:
-        if (!still_mode()) {
-            fprintf(stderr, "FX30_RAMFX_SET rejected=not-still\n");
-            return 1;
-        }
-        if (set_raw(r->value))
+        if (ramfx_raw_select(app_base, r->value))
             close_list(ctrl);
         return 1;
     case ACT_BURST:
-        if (!still_mode()) {
-            fprintf(stderr, "FX30_RAMFX_SET rejected=not-still\n");
-            return 1;
-        }
-        if (set_burst(r->value))
+        if (ramfx_burst_select(app_base, r->value))
             close_list(ctrl);
         return 1;
     }
     return 1;
 }
 
-static int parent_level(void)
+static int parent_level(int level)
 {
-    if (cur_level == LV_QUALITY)
-        return LV_OG;
-    return LV_CAT;
+    switch (level) {
+    case LV_OG:
+    case LV_OS:
+    case LV_QUALITY:
+    case LV_VIDEO_REF:
+        return LV_VIDEO;
+    default:
+        return LV_CAT;
+    }
 }
 
 static uint32_t shortcut(void *ctrl, void *event)
@@ -507,7 +453,7 @@ static uint32_t shortcut(void *ctrl, void *event)
     if (ctrl != list_owner || !our_group())
         return original_shortcut(ctrl, event);
     if (cur_level != LV_CAT)
-        enter_level(parent_level(), "shortcut");
+        enter_level(parent_level(cur_level), "shortcut");
     else
         close_list(ctrl);
     return 1;
@@ -518,7 +464,7 @@ static uint32_t shortcut2(void *ctrl, void *event)
     if (ctrl != list_owner || !our_group())
         return original_shortcut2(ctrl, event);
     if (cur_level != LV_CAT)
-        enter_level(parent_level(), "shortcut2");
+        enter_level(parent_level(cur_level), "shortcut2");
     else
         close_list(ctrl);
     return 1;
@@ -534,7 +480,9 @@ static uint32_t event_diag(void *ctrl, void *event)
 #else
 static _Alignas(8) unsigned char descriptor[0x60];
 #endif
+#ifndef RAMFX_SERVICE
 static int attempted;
+#endif
 
 #ifdef RAMFX_LOOK_LABEL_PREVIEW
 /* FX30 6.01 string_english_f.uxc plain Creative Look labels.
@@ -606,7 +554,7 @@ static void set_text(void *sprite, uint32_t rid)
     }
 #endif
 #ifdef RAMFX_LOOK_LABEL_PREVIEW
-    const char *look_label = look_label_preview(rid, cur_pack);
+    const char *look_label = look_label_preview(rid, ramfx_cl_current());
     if (look_label) {
         original_cstr(sprite, look_label);
         return;
@@ -805,6 +753,283 @@ static const char *install(uintptr_t base, lookup_fn lookup, void *handle)
     return NULL;
 }
 
+#ifdef RAMFX_SERVICE
+/* Service-mode loader: the camera writes this file as /tmp/jiritsu/libJit.so,
+ * dlopen()s it once in the service-hosting im.elf process and then dlclose()s
+ * its own handle.  The constructor therefore performs a late install directly
+ * and keeps one extra handle to itself open.  Without that extra reference the
+ * menu callbacks would point at memory the service loader is about to unmap. */
+#define RAMFX_SERVICE_RESULT "/tmp_wbshd/readcheck_result.txt"
+#define APPFW_INIT_OFFSET 0x16ef760u
+
+static void *service_pin_handle;
+static void *service_nodelete_handle;
+
+static int path_is_appfw(const char *path)
+{
+    size_t n = path ? strlen(path) : 0;
+    return n >= 8 && strcmp(path + n - 8, "appFw.so") == 0;
+}
+
+static char *skip_spaces(char *p)
+{
+    while (*p == ' ')
+        p++;
+    return p;
+}
+
+static char *skip_token(char *p)
+{
+    while (*p && *p != ' ' && *p != '\n')
+        p++;
+    return p;
+}
+
+static unsigned long long service_hexnum(const char **pp)
+{
+    unsigned long long value = 0;
+    const char *p = *pp;
+    for (;;) {
+        unsigned digit;
+        if (*p >= '0' && *p <= '9')
+            digit = (unsigned)(*p - '0');
+        else if ((*p | 0x20) >= 'a' && (*p | 0x20) <= 'f')
+            digit = (unsigned)((*p | 0x20) - 'a') + 10;
+        else
+            break;
+        value = (value << 4) | digit;
+        p++;
+    }
+    *pp = p;
+    return value;
+}
+
+static int parse_maps_line(char *line, unsigned long long *start,
+                           unsigned long long *end, unsigned long long *offset,
+                           char *path, size_t path_size)
+{
+    const char *p = line;
+    *start = service_hexnum(&p);
+    if (*p != '-')
+        return 0;
+    p++;
+    *end = service_hexnum(&p);
+    p = skip_spaces((char *)p);
+    p = skip_spaces(skip_token((char *)p));          /* permissions */
+    *offset = service_hexnum(&p);
+    p = skip_spaces((char *)p);
+    p = skip_spaces(skip_token((char *)p));          /* device */
+    p = skip_spaces(skip_token((char *)p));          /* inode */
+    if (!*p || *p == '\n')
+        return 0;
+    size_t n = strcspn(p, "\n");
+    if (!n || n >= path_size)
+        return 0;
+    memcpy(path, p, n);
+    path[n] = 0;
+    return 1;
+}
+
+static int find_appfw_mapping(uintptr_t *base_out, char *path_out, size_t path_size)
+{
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps)
+        return 0;
+    char line[1024];
+    int found = 0;
+    while (!found && fgets(line, sizeof(line), maps)) {
+        unsigned long long start = 0, end = 0, offset = 0;
+        char path[512] = {0};
+        if (parse_maps_line(line, &start, &end, &offset, path, sizeof(path)) &&
+            offset == 0 && end > start && path_is_appfw(path)) {
+            *base_out = (uintptr_t)start;
+            snprintf(path_out, path_size, "%s", path);
+            found = 1;
+        }
+    }
+    fclose(maps);
+    return found;
+}
+
+static void write_service_result(const char *outcome, const char *reason,
+                                 uintptr_t base, const char *appfw_path,
+                                 const char *self_path, const char *pin_state,
+                                 int puremem_rc)
+{
+    const char *process = program_invocation_short_name ? program_invocation_short_name : "unknown";
+    char report[2048];
+    int len = snprintf(report, sizeof(report),
+        "ramfxmenu 1 for ILME-FX30 6.01\n"
+        "euid %u\n"
+        "pid %d\n"
+        "process %s\n"
+        "self %s\n"
+        "appfw %s\n"
+        "appfw_base 0x%llx\n"
+        "pin %s\n"
+        "install %s\n"
+        "reason %s\n"
+        "puremem %d\n"
+        "== done\n",
+        (unsigned)geteuid(), (int)getpid(), process,
+        self_path ? self_path : "-", appfw_path ? appfw_path : "-",
+        (unsigned long long)base, pin_state ? pin_state : "none",
+        outcome, reason ? reason : "none", puremem_rc);
+    if (len < 0)
+        return;
+    if ((size_t)len >= sizeof(report))
+        len = (int)sizeof(report) - 1;
+    int fd = open(RAMFX_SERVICE_RESULT, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd >= 0) {
+        int done = 0;
+        while (done < len) {
+            ssize_t n = write(fd, report + done, (size_t)(len - done));
+            if (n <= 0)
+                break;
+            done += (int)n;
+        }
+        close(fd);
+    }
+    fprintf(stderr, "FX30_RAMFX_SERVICE install=%s reason=%s pin=%s result=%s\n",
+            outcome, reason ? reason : "none", pin_state ? pin_state : "none",
+            fd >= 0 ? "written" : "not-written");
+}
+
+__attribute__((constructor)) static void ramfx_service_constructor(void)
+{
+    uintptr_t base = 0;
+    char appfw_path[512] = {0};
+    const char *self_path = NULL;
+    const char *pin_state = "none";
+    int puremem_rc = -999;
+
+    if (!program_invocation_short_name || strcmp(program_invocation_short_name, "im.elf")) {
+        write_service_result("REJECTED", "not_imelf", 0, NULL, NULL, pin_state, puremem_rc);
+        return;
+    }
+    if (!find_appfw_mapping(&base, appfw_path, sizeof(appfw_path))) {
+        write_service_result("REJECTED", "appfw_not_mapped", 0, NULL, NULL, pin_state, puremem_rc);
+        return;
+    }
+
+    void *app_handle = dlopen(appfw_path, RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD);
+    /* Application_System_Init is only the startup-time trigger in the preload
+     * design.  In service mode the event has already passed, so the pinned
+     * file offset is the anchor; resolving the name is actively wrong here
+     * because another preloaded object can provide an earlier interposing
+     * symbol.  Verify that the pinned runtime address belongs to the same
+     * appFw mapping instead. */
+    void *init = (void *)(base + APPFW_INIT_OFFSET);
+    Dl_info init_info;
+    memset(&init_info, 0, sizeof(init_info));
+    if (!dladdr(init, &init_info) || !init_info.dli_fbase ||
+        (uintptr_t)init_info.dli_fbase != base) {
+        fprintf(stderr, "FX30_RAMFX_SERVICE_DEBUG init=%p fbase=%p base=0x%lx app=%p path=%s\n",
+                init, init_info.dli_fbase, (unsigned long)base, app_handle, appfw_path);
+        write_service_result("REJECTED", "appfw_init_preimage", base, appfw_path, NULL,
+                             pin_state, puremem_rc);
+        if (app_handle)
+            dlclose(app_handle);
+        return;
+    }
+
+    Dl_info self_info;
+    memset(&self_info, 0, sizeof(self_info));
+    if (!dladdr((void *)ramfx_service_constructor, &self_info) || !self_info.dli_fname) {
+        write_service_result("REJECTED", "self_path", base, appfw_path, NULL, pin_state, puremem_rc);
+        if (app_handle)
+            dlclose(app_handle);
+        return;
+    }
+    self_path = self_info.dli_fname;
+
+    /* One extra reference is enough for the single dlclose in libJiritsu.  It
+     * is taken before install(): if installation is rejected, closing this
+     * handle restores the ordinary one-shot lifecycle and nothing remains. */
+    service_pin_handle = dlopen(self_path, RTLD_LAZY | RTLD_LOCAL);
+    if (!service_pin_handle) {
+        write_service_result("REJECTED", "self_pin", base, appfw_path, self_path,
+                             pin_state, puremem_rc);
+        if (app_handle)
+            dlclose(app_handle);
+        return;
+    }
+    pin_state = "self-reference";
+
+    void *lookup_handle = app_handle ? app_handle : RTLD_DEFAULT;
+    const char *why = install(base, dlsym, lookup_handle);
+    if (why) {
+        dlclose(service_pin_handle);
+        service_pin_handle = NULL;
+        write_service_result("REJECTED", why, base, appfw_path, self_path, pin_state, puremem_rc);
+        if (app_handle)
+            dlclose(app_handle);
+        return;
+    }
+
+    /* NODELETE is a second, independent guard for the menu's whole lifetime.
+     * The handle is intentionally never closed.  Even if this flags call is
+     * not honoured, the extra reference above already survives libJiritsu's
+     * one dlclose. */
+    service_nodelete_handle = dlopen(self_path, RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE);
+    if (service_nodelete_handle)
+        pin_state = "self-reference+nodelete";
+
+    puremem_rc = ramfx_puremem_start();
+    write_service_result("PUBLISHED", "none", base, appfw_path, self_path, pin_state, puremem_rc);
+    if (app_handle)
+        dlclose(app_handle);
+}
+#else
+#ifdef RAMFX_LATE_INSTALL
+/* QEMU-only validation of the service-mode timing question: the module is
+ * still preloaded, but publication is deliberately delayed until long after
+ * Application_System_Init.  If the menu appears from this build, the native
+ * menu framework accepts a late-published row; if it does not, a service-mode
+ * late install cannot be validated by the ordinary preload evidence. */
+#ifndef RAMFX_LATE_INSTALL_SECONDS
+#define RAMFX_LATE_INSTALL_SECONDS 20
+#endif
+#if defined(__GLIBC__) && defined(__aarch64__)
+__asm__(".symver pthread_create,pthread_create@GLIBC_2.17");
+__asm__(".symver pthread_detach,pthread_detach@GLIBC_2.17");
+#endif
+
+struct late_install_request {
+    uintptr_t base;
+    lookup_fn lookup;
+    void *handle;
+};
+
+static struct late_install_request late_request;
+
+static void *late_install_main(void *arg)
+{
+    struct late_install_request *request = arg;
+    sleep(RAMFX_LATE_INSTALL_SECONDS);
+    const char *why = install(request->base, request->lookup, request->handle);
+    fprintf(stderr, "FX30_RAMFX_MENU %s reason=%s gid=0x4b7 submenu=actions mode=late%d\n",
+            why ? "REJECTED" : "PUBLISHED", why ? why : "none", RAMFX_LATE_INSTALL_SECONDS);
+    return NULL;
+}
+
+static int start_late_install(uintptr_t base, lookup_fn lookup, void *handle)
+{
+    late_request.base = base;
+    late_request.lookup = lookup;
+    late_request.handle = handle;
+    pthread_t thread;
+    int rc = pthread_create(&thread, NULL, late_install_main, &late_request);
+    if (!rc)
+        rc = pthread_detach(thread);
+    if (!rc)
+        fprintf(stderr, "FX30_RAMFX_MENU LATE_ARMED seconds=%d\n", RAMFX_LATE_INSTALL_SECONDS);
+    else
+        fprintf(stderr, "FX30_RAMFX_MENU REJECTED reason=late_thread rc=%d\n", rc);
+    return rc;
+}
+#endif
+
 __attribute__((visibility("default"))) void *dlsym(void *handle, const char *name)
 {
     /* Keep the existing QEMU loader/device adapter in the chain. */
@@ -824,6 +1049,9 @@ __attribute__((visibility("default"))) void *dlsym(void *handle, const char *nam
     if (native && dladdr(native, &info) && info.dli_fbase &&
         (uintptr_t)native - (uintptr_t)info.dli_fbase == 0x16ef760 &&
         !__atomic_exchange_n(&attempted, 1, __ATOMIC_ACQ_REL)) {
+#ifdef RAMFX_LATE_INSTALL
+        (void)start_late_install((uintptr_t)info.dli_fbase, libc_lookup, handle);
+#else
         const char *why = install((uintptr_t)info.dli_fbase, libc_lookup, handle);
         fprintf(stderr, "FX30_RAMFX_MENU %s reason=%s gid=0x4b7 submenu=%s\n",
                 why ? "REJECTED" : "PUBLISHED", why ? why : "none",
@@ -833,6 +1061,8 @@ __attribute__((visibility("default"))) void *dlsym(void *handle, const char *nam
                 "disabled"
 #endif
         );
+#endif
     }
     return result;
 }
+#endif

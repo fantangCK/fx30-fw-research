@@ -1,0 +1,65 @@
+--- before/native-menu.c
++++ after/native-menu.c
+@@ -140,6 +140,7 @@
+ static _Alignas(8) unsigned char pages[0x407 * 0x58];
+ static char action_text[SLOT_COUNT][32];
+ static _Thread_local int rendering_actions;
++static _Thread_local int building_list;
+ static int cur_level;
+ static int cur_pack;
+ static uint32_t last_refresh_flags;
+@@ -196,12 +197,18 @@
+ /* Per-slot level-aware visibility predicates: a row is visible exactly when its
+    slot is populated in the current level.  Six distinct trampolines because the
+    stock predicate ABI carries no row context. */
+-static uint32_t slot_visible_0(void) { return 0 < level_count[cur_level]; }
+-static uint32_t slot_visible_1(void) { return 1 < level_count[cur_level]; }
+-static uint32_t slot_visible_2(void) { return 2 < level_count[cur_level]; }
+-static uint32_t slot_visible_3(void) { return 3 < level_count[cur_level]; }
+-static uint32_t slot_visible_4(void) { return 4 < level_count[cur_level]; }
+-static uint32_t slot_visible_5(void) { return 5 < level_count[cur_level]; }
++/* Let stock constructors enumerate the full physical list. Runtime
++   visibility still follows the selected level, not the opening CAT page. */
++static uint32_t slot_visible(uint32_t slot)
++{
++    return slot < (building_list ? SLOT_COUNT : level_count[cur_level]);
++}
++static uint32_t slot_visible_0(void) { return slot_visible(0); }
++static uint32_t slot_visible_1(void) { return slot_visible(1); }
++static uint32_t slot_visible_2(void) { return slot_visible(2); }
++static uint32_t slot_visible_3(void) { return slot_visible(3); }
++static uint32_t slot_visible_4(void) { return slot_visible(4); }
++static uint32_t slot_visible_5(void) { return slot_visible(5); }
+ static const uintptr_t slot_visibility[SLOT_COUNT] = {
+     (uintptr_t)slot_visible_0, (uintptr_t)slot_visible_1, (uintptr_t)slot_visible_2,
+     (uintptr_t)slot_visible_3, (uintptr_t)slot_visible_4, (uintptr_t)slot_visible_5,
+@@ -323,7 +330,11 @@
+         fprintf(stderr, "FX30_RAMFX_LIST ENTER group=%#x row=%#x screen=%#x\n",
+                 PREVIEW_GID, FIRST_GID, LIST_SCREEN);
+     }
++    int previous_build = building_list;
++    if (ours)
++        building_list = 1;
+     void *result = original_ctrl(buf, a, b, c, flags);
++    building_list = previous_build;
+     if (ours && result) {
+         if (*(uintptr_t *)result == app_base + 0x45cd678) {
+             list_owner = result;
+@@ -343,12 +354,17 @@
+     snapshot_labels();
+     int previous = rendering_actions;
+     rendering_actions = 1;
++    int previous_build = building_list;
++    building_list = 1;
+     void *result = original_view(buf, a, b, pool, screen);
++    building_list = previous_build;
+     rendering_actions = previous;
+     if (result && *(uintptr_t *)result == app_base + 0x440c928) {
+         *(uintptr_t **)result = view_vtable + 2;
+         view_owner = result;
+     }
++    if (result && view_owner == result)
++        force_repaint();
+     fprintf(stderr, "FX30_RAMFX_LIST VIEW_%s\n", result ? "READY" : "NULL");
+     return result;
+ }

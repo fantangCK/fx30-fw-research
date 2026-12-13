@@ -22,9 +22,10 @@ for m in "${MODULES[@]}"; do
     [ -f "$src/module.json" ] || { echo "module.json missing for $m" >&2; exit 1; }
     grep -q '"camera": true' "$src/module.json" || { echo "module $m is not camera-eligible" >&2; exit 1; }
     out="$2/ramfx-$m.so"
-    "$CC" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden -DRAMFX_SUBMENU \
+    "$CC" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
+        -DRAMFX_SUBMENU -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
         -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=0x1000 \
-        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$HERE/modules/puremem/puremem.c" \
+        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$HERE/modules/puremem/puremem.c" "$src/hd-os.c" "$HERE"/modules/features/*.c \
         -L "$LIB" -l:libdl.so.2 -l:libpthread.so.0 -l:libc.so.6
     # Check the ELF version table with the target tool before publishing.
     versions="$("$READELF" --version-info --wide "$out")"

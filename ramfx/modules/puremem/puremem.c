@@ -641,10 +641,13 @@ static void *pm_monitor_thread(void *arg)
     return NULL;
 }
 
-__attribute__((constructor)) static void pm_constructor(void)
+/* Start the monitor thread.  In the service-mode build the caller decides when
+ * it is safe to create a thread: after the menu has been installed and the
+ * library has pinned itself against the service loader's dlclose. */
+int ramfx_puremem_start(void)
 {
     if (!program_invocation_short_name || strcmp(program_invocation_short_name, "im.elf"))
-        return;
+        return -100;
     pthread_mutex_lock(&g_state_lock);
     int prc = 0;
     if (!g_monitor_started) {
@@ -654,4 +657,13 @@ __attribute__((constructor)) static void pm_constructor(void)
     pthread_mutex_unlock(&g_state_lock);
     if (prc) pm_logf("monitor thread create failed", prc);
     else pm_log("ready (AP pure memory; XAVC S 4K 23.98p/25p only)");
+    return prc;
 }
+
+#ifndef RAMFX_PUREMEM_NO_CTOR
+__attribute__((constructor)) static void pm_constructor(void)
+{
+    int rc = ramfx_puremem_start();
+    (void)rc;
+}
+#endif

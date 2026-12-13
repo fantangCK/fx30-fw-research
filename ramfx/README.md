@@ -2,7 +2,7 @@
 
 RAMFX 是独立的 FX30 6.01 QEMU 运行时菜单实验：借鉴 Wildcard 的原生菜单思路，不依赖外部模块框架或固件补丁。菜单安装和 hook 只存在于进程内存；RAW/Burst 功能项调用原厂 setter，因此设置本身按原厂路径处理，不能简单等同为“拔电即恢复”。
 
-它不是真机部署方案，不直接写固件、PDT/BK4 或 SD 配置。
+它不写固件、PDT/BK4 或 SD 配置。真机入口是普通 USB 服务会话的临时 libJit 投递：服务分区文件会同会话删除，菜单/hook 只驻留在 `im.elf` RAM；这不是严格零 flash 写入。
 
 **与 pilot 的边界**：ramfx 不加载、不构建、不维护 `pilot/` 模块；OG/超采和
 Pilot 框架菜单归 `pilot/`。pilot 文件只可作为外部证据参考，除非用户明确要求
@@ -28,9 +28,19 @@ ramfx/
 每个模块目录带 `module.json` 描述，`camera` 标记真机资格：
 仅 `menu` 为 true；`rawgate`（实验）、`cpprobe`/`layoutprobe`（QEMU 探针）永不进入真机构建。
 
-## 预编译包
+## 预编译包与真机服务载荷
 
-运行 `python fx30.py export-ramfx <输出目录>`，或从持久化工具进入 RAMFX。脚本校验 SHA-256 后导出 FX30 6.01 菜单模块。用户端只需要 Python。
+运行 `python fx30.py export-ramfx <输出目录>` 可导出 FX30 6.01 菜单模块；`python fx30.py load-ramfx --dry-run` 只做离线 SHA-256 校验。真机服务加载入口为：
+
+```powershell
+python fx30.py load-ramfx --go --firmware-shown 6.01
+python fx30.py remove-ramfx --go --firmware-shown 6.01  # 只清理中断残留
+# 或直接：python tools/fx30_ramfx_menu.py load --go --firmware-shown 6.01
+```
+
+runner 会先做完整模拟自检，再经 CT1/CT6 服务通道认证、上传一次 SHA-256 固定载荷、同会话删除 `/tmp/jiritsu/libJit.so` 并读取 `/tmp_wbshd/readcheck_result.txt`。通过结果必须包含 `install PUBLISHED` 与 `pin self-reference+nodelete`。交互入口为 `python fx30.py` 主菜单第 8 项“RAMFX 真机菜单导入”，其中包含机制说明、离线校验、正式导入、残留清理和导出。`remove-ramfx` / runner `remove` 只清理中断会话留下的同一载荷。
+
+边界：载荷文件会短暂写入服务分区 flash；菜单结构、hook 与 puremem 监视线程在 RAM。RAW/Burst/OG/OS 行被选中时会调用原厂 setter 或 puremem 路径，设置本身可能按索尼正常路径持久化。
 
 ## 维护者构建
 
@@ -41,9 +51,9 @@ bash ramfx/build-camera.sh CAMERA_LIB_ROOT OUTPUT_DIR
 只编译 `camera: true` 的模块，产物按模块命名（`ramfx-menu.so`），
 soname 同步区分，避免与 QEMU 探针构建混淆。构建内嵌硬门：
 引用 GLIBC_2.18+ 符号的产物直接删除并失败（真机 glibc 2.25）。
-模块是互斥的 LD_PRELOAD 载荷变体，
-构建时由 `--layout-probe/--entry-preview/--native-menu/--cp-probe` 选择，
-产物统一为 `ramfx.so`（soname 相同，一次实验只装一个）。
+QEMU 模块是互斥的 LD_PRELOAD 载荷变体，
+构建时由 `--layout-probe/--entry-preview/--native-menu/--native-menu-late/--service-shim/--cp-probe` 选择，
+产物统一为 `ramfx.so`（soname 相同，一次实验只装一个）。`build-camera.sh` 生成的真机服务载荷不是 LD_PRELOAD 变体。
 
 ## 运行
 
@@ -55,6 +65,8 @@ bash ramfx/start.sh --prepare-only   # 只打包，不启动
 bash ramfx/start.sh --runtime        # 旧的终端 RAW 门控实验
 bash ramfx/start.sh --entry-preview  # 只验证入口可见
 bash ramfx/start.sh --native-menu --web # 用最新模块冷启动，只走首次向导
+bash ramfx/start.sh --native-menu-late   # 初始化后 20 秒晚期发布对照
+bash ramfx/start.sh --service-qemu       # 模拟服务 dlopen/dlclose 生命周期
 ```
 
 默认冷启动引导只选择 English、确认并返回拍摄界面。省电菜单流程仅在显式传入 `--power-save-off` 时执行。恢复已有菜单快照时跳过引导。使用 `--no-bootseq` 可手动设置语言；
@@ -88,6 +100,8 @@ bash ramfx/start.sh --native-menu --web # 用最新模块冷启动，只走首�
 
 QEMU 已验证：
 
+- `--native-menu-late`：菜单在 `Application_System_Init` 之后 20 秒发布，仍能进入并处理列表事件（[imlog](evidence/native-menu-late-imlog.txt)）。
+- `--service-qemu`：真实服务载荷经 shim `dlopen`、constructor、外层 `dlclose` 后报告 `install=PUBLISHED pin=self-reference+nodelete`，随后仍能进入菜单并到达 `VIEW_READY`（[imlog](evidence/service-qemu-dlclose-imlog.txt)）。
 - RAMFX 入口、子页、返回和重进。
 - RAW getter/setter 读回链：`5 → 1 → 0 → 5`。
 - Burst 部分档位读回链：Hi+ `0/0 → 1/0`、Hi `1/0 → 1/1`，以及一轮 `0/0 → 1/3 → 0/3`。
@@ -98,7 +112,7 @@ QEMU 已验证：
 - Mid 档位在一次提交前遇到已知 QEMU 基线 `mm/slab.c:2984`，不能计为通过。
 - QEMU 无 CMOS，不能验证 ARW 编码、位深、连拍帧率、缓冲或写卡影响。
 - `0x1100` 是否由后续通知/规则引擎联动仍未动态确认。
-- 真机兼容性、跨重启持久化和恢复流程未验收。
+- 用户已报告一次真机 USB 服务导入成功；仓库尚未归档该次会话 manifest、画面照片或逐项功能验收。跨重启恢复和 WBI/暖启动行为仍未验收。
 
 关键证据在 `ramfx/evidence/`，静态 setter 分析见 [R3 原厂 setter 证据](evidence/r3-static-setters.md)。
 

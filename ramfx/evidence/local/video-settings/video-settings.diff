@@ -1,0 +1,167 @@
+--- before/native-menu.c
++++ after/native-menu.c
+@@ -35,15 +35,10 @@
+    (which bypasses the paint substitution via a thread-local) always resolves
+    text positionally -- the label it finds is whatever the slot currently means,
+    which is correct by construction regardless of the logical row. */
+-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS };
+-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE };
+-enum { AV_ALWAYS, AV_RAW, AV_BURST };
+-#ifdef RAMFX_LOOK_LABEL_PREVIEW
+-#define SLOT_COUNT 7
+-#else
++enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LEVEL_COUNT };
++enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY };
++enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_OG };
+ #define SLOT_COUNT 6
+-#endif
+-#define LEVEL_COUNT 4
+ static const struct rowdef {
+     const char *label;
+     uint8_t action, value, avail;
+@@ -54,10 +49,25 @@
+ #ifdef RAMFX_LOOK_LABEL_PREVIEW
+         {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
+ #endif
++        {"Video Settings", ACT_OPEN, LV_VIDEO, AV_ALWAYS},
++    },
++    [LV_VIDEO] = {
++        {"Open Gate (OG)", ACT_OPEN, LV_OG, AV_ALWAYS},
++        {"Oversampling (OS)", ACT_OPEN, LV_OS, AV_ALWAYS},
++        {"Quality", ACT_OPEN, LV_QUALITY, AV_OG},
++    },
++    [LV_OG] = {
+         {"OG: Stock", ACT_OG_MODE, 0, AV_ALWAYS},
+         {"OG: XAVC S 4K", ACT_OG_MODE, 1, AV_ALWAYS},
++    },
++    [LV_OS] = {
+         {"HD OS: Stock", ACT_OS_MODE, 0, AV_ALWAYS},
+         {"HD OS: 59.94p / 50p", ACT_OS_MODE, 1, AV_ALWAYS},
++    },
++    [LV_QUALITY] = {
++        {"60M 4:2:0", ACT_QUALITY, 0, AV_OG},
++        {"100M 4:2:0", ACT_QUALITY, 1, AV_OG},
++        {"4:2:2", ACT_QUALITY, 2, AV_OG},
+     },
+     [LV_RAW] = {
+         {"RAW: Lossless",     ACT_RAW, 1, AV_RAW},
+@@ -86,11 +96,12 @@
+ };
+ static const uint8_t level_count[LEVEL_COUNT] = {
+ #ifdef RAMFX_LOOK_LABEL_PREVIEW
+-    7,
++    [LV_CAT] = 4,
+ #else
+-    6,
+-#endif
+-    3, 5, 4
++    [LV_CAT] = 3,
++#endif
++    [LV_RAW] = 3, [LV_BURST] = 5, [LV_LOOKS] = 4,
++    [LV_VIDEO] = 3, [LV_OG] = 2, [LV_OS] = 2, [LV_QUALITY] = 3
+ };
+ /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
+    for the positional cursor-resolution mapping in set_text. */
+@@ -148,6 +159,7 @@
+ 
+ extern int ramfx_og_active(void);
+ extern int ramfx_og_region(void);
++extern int ramfx_og_quality(int choice, int apply);
+ extern int ramfx_og_apply(int enabled);
+ extern int ramfx_puremem_start(void);
+ 
+@@ -200,19 +212,14 @@
+ static uint32_t slot_visible_3(void) { return slot_visible(3); }
+ static uint32_t slot_visible_4(void) { return slot_visible(4); }
+ static uint32_t slot_visible_5(void) { return slot_visible(5); }
+-#ifdef RAMFX_LOOK_LABEL_PREVIEW
+-static uint32_t slot_visible_6(void) { return slot_visible(6); }
+-#endif
+ static const uintptr_t slot_visibility[SLOT_COUNT] = {
+     (uintptr_t)slot_visible_0, (uintptr_t)slot_visible_1, (uintptr_t)slot_visible_2,
+     (uintptr_t)slot_visible_3, (uintptr_t)slot_visible_4, (uintptr_t)slot_visible_5,
+-#ifdef RAMFX_LOOK_LABEL_PREVIEW
+-    (uintptr_t)slot_visible_6,
+-#endif
+ };
+ 
+ static uintptr_t availability(uint8_t which)
+ {
++    if (which == AV_OG) return (uintptr_t)og_active;
+     return which == AV_RAW ? (uintptr_t)raw_available :
+            which == AV_BURST ? (uintptr_t)burst_available : (uintptr_t)always_available;
+ }
+@@ -289,6 +296,10 @@
+             active = os_state == r->value;
+             if (os_state < 0 && r->value)
+                 label = "HD OS: Cold boot required";
++        } else if (r->action == ACT_QUALITY) {
++            active = ramfx_og_quality(r->value, 0);
++            if (r->value == 2)
++                label = ramfx_og_region() == 1 ? "140M 4:2:2" : "100M 4:2:2";
+         }
+         snprintf(action_text[i], sizeof(action_text[i]), "%s%s",
+                  label, active ? " *" : "");
+@@ -448,6 +459,11 @@
+             slot, cur_level, r->action, r->value);
+     switch (r->action) {
+     case ACT_OPEN:
++        if (r->avail == AV_OG && !og_active()) {
++            snprintf(action_text[slot], sizeof(action_text[slot]), "%s", "Quality: Enable OG first");
++            force_repaint();
++            return 1;
++        }
+         enter_level(r->value, "open");
+         return 1;
+     case ACT_LOOK:
+@@ -506,6 +522,15 @@
+         force_repaint();
+         return 1;
+     }
++    case ACT_QUALITY:
++        if (ramfx_og_quality(r->value, 1)) {
++            snapshot_labels();
++        } else {
++            snprintf(action_text[slot], sizeof(action_text[slot]), "%s",
++                     og_active() ? "Quality unavailable" : "Enable OG first");
++        }
++        force_repaint();
++        return 1;
+     case ACT_RAW:
+         if (!still_mode()) {
+             fprintf(stderr, "FX30_RAMFX_SET rejected=not-still\n");
+@@ -526,12 +551,24 @@
+     return 1;
+ }
+ 
++static int parent_level(int level)
++{
++    switch (level) {
++    case LV_OG:
++    case LV_OS:
++    case LV_QUALITY:
++        return LV_VIDEO;
++    default:
++        return LV_CAT;
++    }
++}
++
+ static uint32_t shortcut(void *ctrl, void *event)
+ {
+     if (ctrl != list_owner || !our_group())
+         return original_shortcut(ctrl, event);
+     if (cur_level != LV_CAT)
+-        enter_level(LV_CAT, "shortcut");
++        enter_level(parent_level(cur_level), "shortcut");
+     else
+         close_list(ctrl);
+     return 1;
+@@ -542,7 +579,7 @@
+     if (ctrl != list_owner || !our_group())
+         return original_shortcut2(ctrl, event);
+     if (cur_level != LV_CAT)
+-        enter_level(LV_CAT, "shortcut2");
++        enter_level(parent_level(cur_level), "shortcut2");
+     else
+         close_list(ctrl);
+     return 1;
