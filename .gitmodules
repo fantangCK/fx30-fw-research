@@ -24,3 +24,6 @@
 [submodule "reference/ZVE10-Astra-Public"]
 	path = reference/ZVE10-Astra-Public
 	url = https://github.com/nolan2628/ZVE10-Astra-Public.git
+[submodule "reference/ZVE10-Plugin"]
+	path = reference/ZVE10-Plugin
+	url = https://github.com/nolan2628/ZVE10-Plugin.git
