@@ -552,7 +552,7 @@
         touchReady = ready && (menuSwipe || state.touch_ready);
         frame.classList.toggle('touch-ready', touchReady);
         touchReadout.textContent = touchReady ? (menuSwipe ? '滑动导航，轻点确认' : state.touch_result || '可点击或拖动 LCD') :
-          (ready ? 'Guest 触控未就绪' : '等待触控就绪');
+          (ready ? state.touch_result || 'Guest 触控未就绪' : '等待触控就绪');
         if (state.result !== previousResult) {
           keyReadout.textContent = state.result;
           previousResult = state.result;

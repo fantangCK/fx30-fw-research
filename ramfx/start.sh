@@ -67,7 +67,7 @@ case "$mode" in
 esac
 (( observe || ! wildcard )) || die "--no-observe is only supported with --stock-control."
 (( ! power_save_off || (observe && bootseq) )) || die "--power-save-off requires the observer and bootseq."
-if (( bootseq && !settle_explicit && settle < 45 )); then
+if (( power_save_off && !settle_explicit && settle < 45 )); then
     settle=45
 fi
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

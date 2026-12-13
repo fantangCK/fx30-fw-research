@@ -112,10 +112,30 @@ def send_touch(vm, phase, x, y):
     )
     try:
         _, rc = vm.run(command, timeout=4)
+        if rc:
+            print('TOUCH_FAILED', phase, x, y, 'rc', rc, flush=True)
         return rc == 0
     except (OSError, RuntimeError, TimeoutError) as exc:
-        print('TOUCH_FAILED', exc, flush=True)
+        print('TOUCH_FAILED', phase, x, y, exc, flush=True)
         return False
+
+
+def capture_ui_stall(vm, run):
+    """Capture safe procfs wait channels once per unresponsive interval."""
+    command = (
+        'for p in $(pidof im.elf); do '
+        'for t in /proc/$p/task/*; do '
+        'IFS= read -r w < "$t/wchan" || continue; '
+        'case "$w" in vpool_alloc) echo "VPOOL_WAIT $t"; '
+        'cat "$t/comm" "$t/stack";; esac; done; done'
+    )
+    try:
+        out, rc = vm.run(command, timeout=8)
+        path = run / f'ui-stall-{time.monotonic_ns()}.txt'
+        path.write_bytes(out if isinstance(out, bytes) else out.encode())
+        print('UI_STALL_DIAGNOSTICS', rc, path, flush=True)
+    except (OSError, RuntimeError, TimeoutError) as exc:
+        print('UI_STALL_DIAGNOSTICS_FAILED', exc, flush=True)
 
 
 def main():
@@ -399,13 +419,10 @@ def main():
         else:
             print('NAVLOOP_START', flush=True)
         if web:
-            if not crashed:
-                try:
-                    _, rc = vm.run('test -f /tmp/fx30-touch.ready', timeout=4)
-                    web.touch_ready = rc == 0
-                except (OSError, RuntimeError, TimeoutError) as exc:
-                    print('TOUCH_PROBE_FAILED', exc, flush=True)
             web.phase = 'exception' if crashed else 'ready'
+        next_touch_probe = 0
+        touch_was_ready = False
+        touch_probe_failures = 0
         next_frame = 0
         while True:
             if web and vm.proc.poll() is not None:
@@ -429,6 +446,25 @@ def main():
                 web.capture(vm)
                 next_frame = time.monotonic() + 0.12
             if web and not crashed:
+                if not web.touch_ready and time.monotonic() >= next_touch_probe:
+                    try:
+                        _, rc = vm.run('test -f /tmp/fx30-touch.ready', timeout=4)
+                        # A marker survives a stalled UI. The widget loop must consume
+                        # a no-op request before the console accepts another gesture.
+                        web.touch_ready = rc == 0 and send_touch(vm, 'ping', 0, 0)
+                        if web.touch_ready:
+                            print('TOUCH_READY', flush=True)
+                            web.touch_result = ''
+                            touch_was_ready = True
+                            touch_probe_failures = 0
+                    except (OSError, RuntimeError, TimeoutError) as exc:
+                        print('TOUCH_PROBE_FAILED', exc, flush=True)
+                    if not web.touch_ready and touch_was_ready:
+                        touch_probe_failures += 1
+                        if touch_probe_failures == 3:
+                            web.touch_result = '相机界面持续未响应，正在保存等待栈'
+                            capture_ui_stall(vm, run)
+                    next_touch_probe = time.monotonic() + (10 if touch_probe_failures >= 3 else 2)
                 try:
                     touch = web.touch_pending.get_nowait()
                 except Empty:
@@ -436,7 +472,14 @@ def main():
                 else:
                     ok = send_touch(vm, *touch)
                     if not ok:
-                        web.touch_result = '触控发送失败'
+                        web.touch_ready = False
+                        next_touch_probe = time.monotonic() + 2
+                        web.touch_result = '相机界面未响应触控，正在重新检测'
+                        while True:
+                            try:
+                                web.touch_pending.get_nowait()
+                            except Empty:
+                                break
                     elif touch[0] == 'up':
                         web.touch_result = f'触控已发送 ({touch[1]}, {touch[2]})'
                     next_frame = 0
