@@ -1,0 +1,29 @@
+mkdir /tmp/fx30-drive-dd-test; printf abc > /tmp/fx30-drive-dd-test/plain; (
+
+exec 8<>/tmp/fx30-drive-dd-test/plain; printf Z | dd bs=1 count=1 seek=1 >&8); e
+
+cho FX30_DD_FIXTURE:; rc=$?; echo; echo FX30_DONE_03c865d46afac2cf:$rc
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63136784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=331 pid=229 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=5 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+1+0 records in
+1+0 records out
+FX30_DD_FIXTURE:
+
+FX30_DONE_03c865d46afac2cf:0
+/ # OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=5 result=-1022 reply_code=0 bytes=0
+OBS SND_MSG_OTHER tid=331 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa1ffe368
+OBS SND_MSG_OTHER tid=259 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa1ffe620
+OBS SND_MSG_OTHER tid=259 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa1ffe7d4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63136784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=0 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS KEY_RECV tid=331 pid=229 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=0 result=0 reply_code=0x15 bytes=28
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=18 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830

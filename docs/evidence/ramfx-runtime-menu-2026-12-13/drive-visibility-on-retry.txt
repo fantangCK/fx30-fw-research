@@ -1,0 +1,25 @@
+GUEST_COMMAND echo BEGIN_bedf2198b9ff; P=$(pidof im.elf); /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so; echo END_bedf2198b9ff
+READMEM /proc/229/mem address=7f662170b0 bytes=4
+0000007f662170b0: 07 00 00 00
+READMEM /proc/229/mem address=7f65d6adb2 bytes=1
+0000007f65d6adb2: 00
+GUEST_COMMAND echo BEGIN_03b742be4ccc; if test $(pidof im.elf) = 229 && /simulation/menu-readmem /proc/229/mem 0x4325db2 1 appFw.so | grep -q ': 00$'; then printf '\001' | dd of=/proc/229/mem bs=1 seek=547169414578 conv=notrunc; echo DD_RC:$?; else echo PREIMAGE_FAILED; fi; echo END_03b742be4ccc
+BusyBox v1.34.1 (2024-07-17 18:09:30 JST) multi-call binary.
+Usage: dd [if=FILE] [of=FILE] [bs=N] [count=N] [skip=N] [seek=N]
+Copy a file with converting and formatting
+	if=FILE		Read from FILE instead of stdin
+	of=FILE		Write to FILE instead of stdout
+	bs=N		Read and write N bytes at a time
+	count=N		Copy only N input blocks
+	skip=N		Skip N input blocks
+	seek=N		Skip N output blocks
+	status=noxfer	Suppress rate output
+	status=none	Suppress all output
+N may be suffixed by c (1), w (2), b (512), kB (1000), k (1024), MB, M, GB, G
+DD_RC:1
+GUEST_COMMAND echo BEGIN_4ff9bca1526a; P=$(pidof im.elf); /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so; echo END_4ff9bca1526a
+READMEM /proc/229/mem address=7f662170b0 bytes=4
+0000007f662170b0: 07 00 00 00
+READMEM /proc/229/mem address=7f65d6adb2 bytes=1
+0000007f65d6adb2: 00
+failed verification: after=('229', 547169414578, 0); inspect before any retry

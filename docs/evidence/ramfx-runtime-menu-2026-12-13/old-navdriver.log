@@ -1,0 +1,140 @@
+FX30_WEB_READY http://127.0.0.1:8765/
+READY, settling 20s
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/frame-000-initial.ppm
+BOOTSEQ replay: ['UP', 'ENTER', 'SHUTTER_HALF']
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/frame-001-boot-up.ppm
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/frame-002-boot-enter.ppm
+KEY SHUTTER_HALF 1 rc 0 attempt 0
+KEY SHUTTER_HALF 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/frame-003-boot-shutter_half.ppm
+BOOTSEQ done
+NAVLOOP_START
+TOUCH_READY
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+KEY LEFT 1 rc 0 attempt 0
+KEY LEFT 0 rc 0 attempt 0
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+KEY RIGHT 1 rc 0 attempt 0
+KEY RIGHT 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+KEY LEFT 1 rc 0 attempt 0
+KEY LEFT 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+KEY LEFT 1 rc 0 attempt 0
+KEY LEFT 0 rc 0 attempt 0
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+KEY LEFT 1 rc 0 attempt 0
+KEY LEFT 0 rc 0 attempt 0
+KEY LEFT 1 rc 0 attempt 0
+KEY LEFT 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY RIGHT 1 rc 0 attempt 0
+KEY RIGHT 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY RIGHT 1 rc 0 attempt 0
+KEY RIGHT 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+SHX_EXEC len 31
+SHX_DONE rc 0
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+KEY SHUTTER_HALF 1 rc 0 attempt 0
+KEY SHUTTER_HALF 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/frame-004-shutter_half.ppm
+IMLOG rc 0 lines 23 /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/imlog-000.txt
+SHX_EXEC len 27
+SHX_DONE rc 127
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0

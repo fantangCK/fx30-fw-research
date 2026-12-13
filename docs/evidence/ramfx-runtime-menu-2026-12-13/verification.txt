@@ -1,0 +1,769 @@
+FX30 RAMFX QEMU verification record
+PARENT_PATH=<未绑定> PARENT_SHA256=<未绑定> NEXT_REVISION=<未绑定> CANDIDATE_PATH=<未绑定>
+Source Git HEAD=3c7afce195e07b94acc3da9ef8158f080ca22769
+worker=/root; provider=exec_command PowerShell, Ubuntu WSL, local QEMU HTTP and guest serial SHX
+Original source /root/fx30/fx30-qemu/runtime/analysis/ui-originals/appFw.so sha256=72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883
+Scope: source and Pilot read-only. Existing tools/adc14/state.json untouched. No device, device deployment, PDT or BK4.
+First relative AGENTS read failed (exit 1 wrong cwd); absolute AGENTS read exit 0. First sandboxed WSL list exit -1; elevated list exit 0 (Ubuntu Running). Git -c core.excludesFile=NUL read failed through submodule; rerun git status --short --branch --ignore-submodules=all exit 0.
+WSL run brRT: QEMU PID 67, navdriver PID 64, -smp 1 -m 24576 -display none; initrd load at 0x500100000. Attached, read IMLOG, menu plus half-shutter did not clear black frame. Guest sha256sum rc 127 (not installed); extracted staged appFw via cpio to stdout, verified host SHA (exit 0).
+WSL run Fy9j: power save Off, known baseline read with probe.py. First restore Hi+ speed zero then Single, immediate getter 0/0 and re-open Single *. Hi retry success then speed restored to 0; key release unconsumed, touch probes rc 1, HTTP 429. Final 1/0; no same-run restore at end. Stall diagnostic did not emit confirmed VPOOL_WAIT records.
+WSL run M65l: stock original picker from Single through four other entries and back, no Continuous Shooting. Verified staged SHA. First visibility attempt refused (QEMU command matcher); second attempt BusyBox dd rc 1, original byte 00 before and after, no RAM change. UI black after interruption.
+Fourth launch attempt was conditioned on fixture readback. Fixture guest dd ran, but host argument expansion removed the result marker, wrapper exit 1 without shutdown. Follow-up attempt to read fixture and restart was rejected before process creation; no follow-up write or restart.
+HTTP calls and PNG readbacks in ui-trace.jsonl. Raw stderr and stdout may be merged by exec/tool.
+Attempt to bootstrap a combined record failed Win32 206 command-line length before file creation; rebuilt in bounded command chunks.
+
+
+### src; exit=1; process_session=-
+COMMAND: Set-Location -LiteralPath '<REPO>'; git status --short --branch --ignore-submodules=all; "status-exit=$LASTEXITCODE"; rg -n 'FX30_RAMFX_SET BURST|burst_|DrivingMode|ContSht' ramfx/modules/menu/native-menu.c; Get-ChildItem ramfx/tools -Name; rg -n 'SHX|NAVQ|screendump|touch|web console' qemu/kit/navdriver.py qemu/kit/web_console.py ramfx/start.sh
+TOOL OUTPUT:
+Set-Location:
+Line |
+   2 |  Set-Location -LiteralPath '<REPO>'; …
+     |  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Access to the path 'E:\ProgramProject\Builder' is denied.
+fatal: not a git repository (or any of the parent directories): .git
+status-exit=128
+rg: ramfx/modules/menu/native-menu.c: IO error for operation on ramfx/modules/menu/native-menu.c: 系统找不到指定的路径。 (os error 3)
+Get-ChildItem:
+Line |
+   2 |  … x/modules/menu/native-menu.c; Get-ChildItem ramfx/tools -Name; rg -n  …
+     |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Cannot find path 'C:\ramfx\tools' because it does not exist.
+rg: qemu/kit/navdriver.py: 系统找不到指定的路径。 (os error 3)
+rg: qemu/kit/web_console.py: 系统找不到指定的路径。 (os error 3)
+rg: ramfx/start.sh: 系统找不到指定的路径。 (os error 3)
+
+### src2; exit=0; process_session=-
+COMMAND: $p='<REPO>'; git -C $p status --short --branch --ignore-submodules=all; "status-exit=$LASTEXITCODE"; rg -n 'FX30_RAMFX_SET BURST|burst_|DrivingMode|ContSht' "$p\ramfx\modules\menu\native-menu.c"; Get-ChildItem "$p\ramfx\tools" -Name; rg -n 'SHX|NAVQ|screendump|touch|web console' "$p\qemu\kit\navdriver.py" "$p\qemu\kit\web_console.py" "$p\ramfx\start.sh"
+TOOL OUTPUT:
+warning: unable to access '<WINDOWS_HOME>/.config/git/ignore': Permission denied
+warning: unable to access '<WINDOWS_HOME>/.config/git/ignore': Permission denied
+## main...origin/main
+?? tools/adc14/state.json
+status-exit=0
+172:static uint32_t burst_available(void) { return ramfx_burst_available(app_base); }
+203:           which == AV_BURST ? (uintptr_t)burst_available : (uintptr_t)always_available;
+256:            active = ramfx_burst_selected(app_base, r->value);
+431:        if (ramfx_burst_select(app_base, r->value))
+__pycache__
+cl_composite.py
+cl-anchor-scan.py
+desc-anatomy.py
+desc-neighborhood.py
+desc-pattern.py
+desc-scan.py
+fx30_lmat.py
+gamma-bridge3.py
+gamma-probe.py
+inspect-menu.py
+menu-back-collect.sh
+menu-back-probe.sh
+probe-gamma-region.py
+restore-lmat-stock.py
+scan-cp-matrices.py
+scan-image-bridge.py
+shx.py
+verify-cp-matrices.py
+wildcard-menu.py
+<REPO>\qemu\kit\web_console.py:56:        self.touch_pending = Queue(maxsize=8)
+<REPO>\qemu\kit\web_console.py:57:        self.touch_ready = False
+<REPO>\qemu\kit\web_console.py:58:        self.touch_result = ''
+<REPO>\qemu\kit\web_console.py:99:            vm.screendump(ppm)
+<REPO>\qemu\kit\web_console.py:117:                'touch_ready': self.touch_ready, 'touch_result': self.touch_result}
+<REPO>\qemu\kit\web_console.py:178:                if self.path not in ('/api/key', '/api/touch'):
+<REPO>\qemu\kit\web_console.py:200:                        queue = console.touch_pending
+<REPO>\qemu\kit\web_console.py:204:                if console.phase != 'ready' or (self.path == '/api/touch' and not console.touch_ready):
+<REPO>\qemu\kit\navdriver.py:5:Driver consumes them in order, one key at a time, screendump after each.
+<REPO>\qemu\kit\navdriver.py:36:TOUCH_REQUEST = '/tmp/fx30-touch.request'
+<REPO>\qemu\kit\navdriver.py:104:def send_touch(vm, phase, x, y):
+<REPO>\qemu\kit\navdriver.py:185:        vm.screendump(ppm)
+<REPO>\qemu\kit\navdriver.py:352:        elif rawtext.startswith('SHX:'):
+<REPO>\qemu\kit\navdriver.py:356:                print('SHX_BAD_HEX', exc, flush=True)
+<REPO>\qemu\kit\navdriver.py:358:            print('SHX_EXEC len', len(cmd), flush=True)
+<REPO>\qemu\kit\navdriver.py:365:                print('SHX_DONE rc', rc, flush=True)
+<REPO>\qemu\kit\navdriver.py:367:                print('SHX_TIMEOUT', exc, flush=True)
+<REPO>\qemu\kit\navdriver.py:423:        next_touch_probe = 0
+<REPO>\qemu\kit\navdriver.py:424:        touch_was_ready = False
+<REPO>\qemu\kit\navdriver.py:425:        touch_probe_failures = 0
+<REPO>\qemu\kit\navdriver.py:449:                if time.monotonic() >= next_touch_probe:
+<REPO>\qemu\kit\navdriver.py:450:                    was_ready = web.touch_ready
+<REPO>\qemu\kit\navdriver.py:452:                        _, rc = vm.run('test -f /tmp/fx30-touch.ready', timeout=4)
+<REPO>\qemu\kit\navdriver.py:455:                        web.touch_ready = rc == 0 and send_touch(vm, 'ping', 0, 0)
+<REPO>\qemu\kit\navdriver.py:456:                        if web.touch_ready:
+<REPO>\qemu\kit\navdriver.py:459:                                web.touch_result = ''
+<REPO>\qemu\kit\navdriver.py:460:                            touch_was_ready = True
+<REPO>\qemu\kit\navdriver.py:461:                            touch_probe_failures = 0
+<REPO>\qemu\kit\navdriver.py:463:                        web.touch_ready = False
+<REPO>\qemu\kit\navdriver.py:465:                    if not web.touch_ready and touch_was_ready:
+E:\Progra
+[excerpt; raw file referenced above]
+
+### firstlog; exit=0; process_session=-
+COMMAND: $p='<REPO>'; $env:WSL_UTF8='1'; $run='/root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT'; wsl.exe -d Ubuntu -u root -- ls -la $run; wsl.exe -d Ubuntu -u root -- python3 "$('<WSL_REPO>/ramfx/tools/shx.py')" 'grep FX30_RAMFX_SET /tmp/im.log'; Start-Sleep 4; wsl.exe -d Ubuntu -u root -- cat /tmp/sh-out.txt; wsl.exe -d Ubuntu -u root -- tail -n 24 "$run/console.log"
+TOOL OUTPUT:
+total 118584
+drwx------   3 root root      4096 Dec 13 15:14 .
+drwxr-xr-x 365 root root     20480 Dec 13 15:13 ..
+-rw-r--r--   1 root root    921615 Dec 13 15:19 .web-frame.ppm
+-rw-r--r--   1 root root        22 Dec 13 15:13 bootseq.txt
+drwxr-xr-x   2 root root      4096 Dec 13 15:13 build
+-rw-r--r--   1 root root 116621645 Dec 13 16:00 console.log
+-rw-r--r--   1 root root    921615 Dec 13 15:14 frame-000-initial.ppm
+-rw-r--r--   1 root root    921615 Dec 13 15:14 frame-001-boot-up.ppm
+-rw-r--r--   1 root root    921615 Dec 13 15:14 frame-002-boot-enter.ppm
+-rw-r--r--   1 root root    921615 Dec 13 15:14 frame-003-boot-shutter_half.ppm
+-rw-r--r--   1 root root      3680 Dec 13 15:18 navdriver.log
+-rw-r--r--   1 root root    116724 Dec 13 16:00 stability.jsonl
+-rw-r--r--   1 root root      9515 Dec 13 15:13 virt.dtb
+queued: grep FX30_RAMFX_SET /tmp/im.log
+grep FX30_RAMFX_SET /tmp/im.log; rc=$?; echo; echo FX30_DONE_6af2669099fc089
+2:$rc
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=25 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f6313b784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=331 pid=229 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=10 enter caller=/usr/lib/appFw.so+0x16f1de4
+FX30_RAMFX_SET BURST before=0/0 requested=1/0 after=1/0
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=10 result=-1022 reply_code=0 bytes=0
+OBS SND_MSG_OTHER tid=331 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa1ffe368
+OBS SND_MSG_OTHER tid=259 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa1ffe620
+OBS SND_MSG_OTHER tid=259 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa1ffe7d4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f6313b784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=0 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS KEY_RECV tid=331 pid=229 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=0 result=0 reply_code=0x15 bytes=28
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=18 enter caller=/usr/lib/appFw.so+0x16f1de4
+
+FX30_DONE_6af2669099fc0892:0
+/ # OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f6313b784
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=17 result=0 reply_code=0x15 bytes=28
+OBS SND_MSG_OTHER tid=331 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa1ffe368
+OBS SND_MSG_OTHER tid=259 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa1ffe620
+OBS SND_MSG_OTHER tid=259 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa1ffe7d4
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=25 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f6313b784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=331 pid=229 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=5 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=5 result=-1022 reply_code=0 bytes=0
+OBS SND_MSG_OTHER tid=331 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa1ffe368
+OBS SND_MSG_OTHER tid=259 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa1ffe620
+OBS SND_MSG_OTHER tid=259 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa1ffe7d4
+OBS SND_SYNC_OTHER tid=460 dest=0x3e01
+[excerpt; raw file referenced above]
+### wake; exit=<collected separately>; process_session=66338
+COMMAND: $env:WSL_UTF8='1'; $run='/root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT'; wsl.exe -d Ubuntu -u root -- bash -lc 'printf SHUTTER_HALF > /tmp/navq/wake-brRT; sleep 4; printf IMLOG > /tmp/navq/imlog-brRT; sleep 5'; "queue exit=$LASTEXITCODE"; wsl.exe -d Ubuntu -u root -- tail -n 22 "$run/navdriver.log"; wsl.exe -d Ubuntu -u root -- cat "$run/imlog-000.txt"; wsl.exe -d Ubuntu -u root -- python3 <WSL_REPO>/ramfx/tools/shx.py 'sha256sum /usr/lib/appFw.so'; Start-Sleep 3; wsl.exe -d Ubuntu -u root -- cat /tmp/sh-out.txt | Select-String 'sha256sum|appFw.so|not found' | Where-Object { $_.Line -notmatch '^OBS' }; $d='<REPO>\ramfx\evidence\local\resume-brRT'; Invoke-WebRequest http://127.0.0.1:8765/api/snapshot.png -OutFile "$d\03-half.png"; Start-Sleep -Milliseconds 800; Invoke-WebRequest http://127.0.0.1:8765/api/snapshot.png -OutFile "$d\03-half.png"; exit $LASTEXITCODE
+TOOL OUTPUT:
+queue exit=0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+SHX_EXEC len 31
+SHX_DONE rc 0
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+KEY SHUTTER_HALF 1 rc 0 attempt 0
+KEY SHUTTER_HALF 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/frame-004-shutter_half.ppm
+IMLOG rc 0 lines 23 /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/imlog-000.txt
+FX30_RAMFX_PUREMEM ready (AP pure memory; XAVC S 4K 23.98p/25p only)
+FX30_RAMFX_MENU PUBLISHED reason=none gid=0x4b7 submenu=actions
+FX30_RAMFX_LIST ENTER group=0x4b7 row=0x1fc screen=0x276
+FX30_RAMFX_LIST CTRL_READY
+FX30_RAMFX_LIST EVENT type=0x275
+FX30_RAMFX_LIST REFRESH flags=0
+FX30_RAMFX_LIST VIEW_READY
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST REFRESH flags=0x1
+FX30_RAMFX_LIST CONFIRM slot=0 level=2 action=2 value=0
+FX30_RAMFX_SET BURST before=0/0 requested=1/0 after=1/0
+FX30_RAMFX_LIST RETURN phase=request
+FX30_RAMFX_LIST RETURN phase=leave
+FX30_RAMFX_LIST ENTER group=0x4b7 row=0x1fc screen=0x276
+FX30_RAMFX_LIST CTRL_READY
+FX30_RAMFX_LIST EVENT type=0x275
+FX30_RAMFX_LIST REFRESH flags=0x1
+FX30_RAMFX_LIST VIEW_READY
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST REFRESH flags=0x1
+FX30_RAMFX_LIST RETURN phase=leave
+
+### wakeEnd; exit=0; process_session=-
+COMMAND: <preceding command>
+TOOL OUTPUT:
+queued: sha256sum /usr/lib/appFw.so
+
+sha256sum /usr/lib/appFw.so; rc=$?; echo; echo FX30_DONE_3d077f0f8840b0a8:$r
+/bin/sh: sha256sum: not found
+
+
+### oldverify; exit=0; process_session=-
+COMMAND: $env:WSL_UTF8='1'; $a='/root/fx30/fx30-qemu/runtime/analysis'; $run="$a/menu-runs/ramfx-native-20261213-151338-brRT"; wsl.exe -d Ubuntu -u root -- bash -o pipefail -c 'cpio -i --quiet --to-stdout usr/lib/appFw.so ./usr/lib/appFw.so < /root/fx30/fx30-qemu/runtime/analysis/ramfx-native-20261213-151338-brRT.cpio | sha256sum'; "staged-hash-exit=$LASTEXITCODE"; wsl.exe -d Ubuntu -u root -- cat "$run/navdriver.log" | Select-Object -Last 24; wsl.exe -d Ubuntu -u root -- grep -m 12 -n -i -E 'power.?save|CmdFillrect' "$run/console.log" | Select-Object -Last 12; wsl.exe -d Ubuntu -u root -- df -h $a; wsl.exe -d Ubuntu -u root -- free -m
+TOOL OUTPUT:
+72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883  -
+staged-hash-exit=0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+SHX_EXEC len 31
+SHX_DONE rc 0
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+KEY SHUTTER_HALF 1 rc 0 attempt 0
+KEY SHUTTER_HALF 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/frame-004-shutter_half.ppm
+IMLOG rc 0 lines 23 /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-151338-brRT/imlog-000.txt
+SHX_EXEC len 27
+SHX_DONE rc 127
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+/bin/bash: line 1: CmdFillrect: command not found
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdd       1007G   73G  883G   8% /
+               total        used        free      shared  buff/cache   available
+Mem:           24034        4829       16787           2        2688       19204
+Swap:          16384           0       16384
+
+### start; exit=<collected separately>; process_session=8548
+COMMAND: $ErrorActionPreference='Stop'; $env:WSL_UTF8='1'; $d='<REPO>\ramfx\evidence\local\resume-brRT'; $a='/root/fx30/fx30-qemu/runtime/analysis'; $run="$a/menu-runs/ramfx-native-20261213-151338-brRT"; foreach ($f in 'imlog-000.txt','navdriver.log') { $lines=wsl.exe -d Ubuntu -u root -- cat "$run/$f"; if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}; $lines | Set-Content -LiteralPath "$d\old-$f" -Encoding utf8; Get-Content -LiteralPath "$d\old-$f" -First 1; (Get-Item -LiteralPath "$d\old-$f").Length }; wsl.exe --shutdown; if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}; 'shutdown exit=0; waiting 11s'; Start-Sleep -Seconds 11; wsl.exe --list --verbose; if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}; wsl.exe -d Ubuntu -u root -- bash <WSL_REPO>/ramfx/start.sh --native-menu --still-mode --power-save-off --web; "launcher exit=$LASTEXITCODE"; exit $LASTEXITCODE
+TOOL OUTPUT:
+FX30_RAMFX_PUREMEM ready (AP pure memory; XAVC S 4K 23.98p/25p only)
+991
+FX30_WEB_READY http://127.0.0.1:8765/
+4286
+shutdown exit=0; waiting 11s
+
+### startEnd; exit=0; process_session=-
+COMMAND: <preceding command>
+TOOL OUTPUT:
+  NAME              STATE           VERSION
+* docker-desktop    Stopped         2
+  Ubuntu            Stopped         2
+Preparing /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j
+4813c5484ebbe3c4dfcbff49adf4f56c72b535a469c198aea885fabae454b793  /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/build/ramfx.so
+Initrd: /root/fx30/fx30-qemu/runtime/analysis/ramfx-native-20261213-164041-Fy9j.cpio
+Run:    /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j
+Navigator: /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/navdriver.log
+Console:   /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/console.log
+Web console: http://127.0.0.1:8765/
+GUEST_EXCEPTION in navdriver.log means boot failed; do not send keys.
+After NAVLOOP_START, use: python3 '<WSL_REPO>/ramfx/../qemu/kit/keypad.py'
+Native RAMFX: verify the entry is highlighted before pressing ENTER; selecting a setting calls the stock setter.
+launcher exit=0
+
+### newBoot; exit=0; process_session=-
+COMMAND: $env:WSL_UTF8='1'; $a='/root/fx30/fx30-qemu/runtime/analysis'; $r="$a/menu-runs/ramfx-native-20261213-164041-Fy9j"; wsl.exe -d Ubuntu -u root -- pgrep -xc qemu-system-aar; "count-exit=$LASTEXITCODE"; wsl.exe -d Ubuntu -u root -- tail -n 30 "$r/navdriver.log"; wsl.exe -d Ubuntu -u root -- tail -n 12 "$r/console.log"; wsl.exe -d Ubuntu -u root -- bash -o pipefail -c 'cpio -i --quiet --to-stdout usr/lib/appFw.so ./usr/lib/appFw.so < /root/fx30/fx30-qemu/runtime/analysis/ramfx-native-20261213-164041-Fy9j.cpio | sha256sum'; "cpio-hash-exit=$LASTEXITCODE"; wsl.exe -d Ubuntu -u root -- sha256sum "$a/ui-originals/appFw.so"
+TOOL OUTPUT:
+1
+count-exit=0
+FX30_WEB_READY http://127.0.0.1:8765/
+READY, settling 45s
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-000-initial.ppm
+BOOTSEQ replay: ['UP', 'ENTER', 'SHUTTER_HALF', 'MENU', 'UP', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'ENTER', 'UP', 'UP', 'ENTER', 'UP', 'ENTER']
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-001-boot-up.ppm
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-002-boot-enter.ppm
+KEY SHUTTER_HALF 1 rc 0 attempt 0
+KEY SHUTTER_HALF 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-003-boot-shutter_half.ppm
+KEY MENU 1 rc 0 attempt 0
+KEY MENU 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-004-boot-menu.ppm
+KEY UP 1 rc 0 attempt 0
+KEY UP 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-005-boot-up.ppm
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-006-boot-down.ppm
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/frame-007-boot-down.ppm
+KEY DOWN 1 rc 0 attempt 0
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=0 result=-1022 reply_code=0 bytes=0
+OBS SND_MSG_OTHER tid=331 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa1ffe368
+OBS SND_MSG_OTHER tid=258 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa1ffe620
+OBS SND_MSG_OTHER tid=258 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa1ffe7d4
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=25 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63136784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=331 pid=229 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS RCV_MSG_WAIT tid=331 queue=0x5503e0 timeout=6 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_SYNC_OTHER tid=460 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e6cae4
+72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883  -
+cpio-hash-exit=0
+72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883  /root/fx30/fx30-qemu/runtime/analysis/ui-originals/appFw.so
+
+### newState; exit=1; process_session=-
+COMMAND: $p='<REPO>\ramfx\evidence\local\resume-brRT\ui.ps1'; & $p -Name '10-new-state'
+TOOL OUTPUT:
+Exception: <REPO>\ramfx\evidence\local\resume-brRT\ui.ps1:27
+Line |
+  27 |  … ($state.phase -ne 'ready') {throw "Unexpected phase $($state.phase)"}
+     |                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Unexpected phase booting
+
+### newState2; exit=1; process_session=-
+COMMAND: $u='http://127.0.0.1:8765/api'; (Invoke-RestMethod "$u/state") | Select-Object phase,result,touch_ready | ConvertTo-Json -Compress; $p='<REPO>\ramfx\evidence\local\resume-brRT\ui.ps1'; & $p -Name '10-new-state'
+TOOL OUTPUT:
+{"phase":"booting","result":"","touch_ready":false}
+Exception: <REPO>\ramfx\evidence\local\resume-brRT\ui.ps1:27
+Line |
+  27 |  … ($state.phase -ne 'ready') {throw "Unexpected phase $($state.phase)"}
+     |                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Unexpected phase booting
+
+
+### bootWait; exit=<collected separately>; process_session=53958
+COMMAND: $ErrorActionPreference='Stop'; $u='http://127.0.0.1:8765/api/state'; $p='<REPO>\ramfx\evidence\local\resume-brRT\ui.ps1'; $until=[datetime]::UtcNow.AddSeconds(100); do { $s=Invoke-RestMethod $u -TimeoutSec 4; if ($s.phase -eq 'ready') { & $p -Name '10-new-state'; exit 0 }; if ($s.phase -ne 'booting') {throw "Phase $($s.phase)"}; Start-Sleep 2 } while ([datetime]::UtcNow -lt $until); throw 'Boot wait exceeded 100s'
+TOOL OUTPUT:
+
+### bootWaitEnd; exit=0; process_session=-
+COMMAND: <preceding command>
+TOOL OUTPUT:
+<REPO>\ramfx\evidence\local\resume-brRT\10-new-state.png bytes=19305 sha256=B55A072737D8000E0EF8D32342E4661B744136D991F531F4D4257C7EC7FCE8CD first8=89504E470D0A1A0A
+
+### baseline; exit=0; process_session=-
+COMMAND: $env:WSL_UTF8='1'; $p='<WSL_REPO>/ramfx/evidence/local/resume-brRT/probe.py'; $run='/root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j'; wsl.exe -d Ubuntu -u root -- python3 $p $run state; exit $LASTEXITCODE
+TOOL OUTPUT:
+GUEST_COMMAND echo BEGIN_f4ef8d6e35a3; P=$(pidof im.elf); echo FIELD_product; /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so 2>&1; echo FIELD_drive; /simulation/menu-readmem /proc/$P/mem 0x831ebd8 12 appFw.so 2>&1; echo FIELD_speed; /simulation/menu-readmem /proc/$P/mem 0x8321714 16 appFw.so 2>&1; echo FIELD_raw387; /simulation/menu-readmem /proc/$P/mem 0x831da10 16 appFw.so 2>&1; echo FIELD_drive_support; /simulation/menu-readmem /proc/$P/mem 0x37a963c 4 appFw.so 2>&1; echo FIELD_drive_item1_show; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so 2>&1; echo FIELD_speed_support; /simulation/menu-readmem /proc/$P/mem 0x37e0cd4 4 appFw.so 2>&1; echo FIELD_raw387_support; /simulation/menu-readmem /proc/$P/mem 0x37e0894 4 appFw.so 2>&1; echo END_f4ef8d6e35a3
+FIELD_product
+READMEM /proc/229/mem address=7f662170b0 bytes=4
+0000007f662170b0: 07 00 00 00
+FIELD_drive
+READMEM /proc/229/mem address=7f69d63bd8 bytes=12
+0000007f69d63bd8: 00 00 00 00 00 00 00 00 00 00 00 00
+FIELD_speed
+READMEM /proc/229/mem address=7f69d66714 bytes=16
+0000007f69d66714: 00 00 00 00 00 00 00 00 00 00 00 00 01 01 01 01
+FIELD_raw387
+READMEM /proc/229/mem address=7f69d62a10 bytes=16
+0000007f69d62a10: 05 00 00 00 05 00 00 00 05 00 00 00 01 01 01 01
+FIELD_drive_support
+READMEM /proc/229/mem address=7f651ee63c bytes=4
+0000007f651ee63c: 00 00 00 00
+FIELD_drive_item1_show
+READMEM /proc/229/mem address=7f65d6adb2 bytes=1
+0000007f65d6adb2: 00
+FIELD_speed_support
+READMEM /proc/229/mem address=7f65225cd4 bytes=4
+0000007f65225cd4: 00 00 00 00
+FIELD_raw387_support
+READMEM /proc/229/mem address=7f65225894 bytes=4
+0000007f65225894: 00 00 00 00
+
+### roundtrip; exit=0; process_session=-
+COMMAND: $env:WSL_UTF8='1'; $d='<REPO>\ramfx\evidence\local\resume-brRT'; $p='<WSL_REPO>/ramfx/evidence/local/resume-brRT/probe.py'; $a='/root/fx30/fx30-qemu/runtime/analysis'; $run="$a/menu-runs/ramfx-native-20261213-164041-Fy9j"; foreach($kind in 'state','imlog'){ $o=wsl.exe -d Ubuntu -u root -- python3 $p $run $kind; $rc=$LASTEXITCODE; $o | Set-Content -LiteralPath "$d\new-$kind.txt" -Encoding utf8; "probe $kind exit=$rc"; $o | Where-Object {$_ -notmatch 'FX30_RAMFX_LIST (EVENT|REFRESH|ENTER|CTRL_READY|VIEW_READY|RETURN)'}; if($rc){exit $rc} }; $o=wsl.exe -d Ubuntu -u root -- aarch64-linux-gnu-objdump -d --start-address=0x295f20c --stop-address=0x295f298 "$a/ui-originals/appFw.so"; $rc=$LASTEXITCODE; $o | Set-Content -LiteralPath "$d\raw-support-lookup.disasm.txt" -Encoding utf8; "objdump exit=$rc"; $o; exit $rc
+TOOL OUTPUT:
+probe state exit=0
+GUEST_COMMAND echo BEGIN_9ef9b935facd; P=$(pidof im.elf); echo FIELD_product; /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so 2>&1; echo FIELD_drive; /simulation/menu-readmem /proc/$P/mem 0x831ebd8 12 appFw.so 2>&1; echo FIELD_speed; /simulation/menu-readmem /proc/$P/mem 0x8321714 16 appFw.so 2>&1; echo FIELD_raw387; /simulation/menu-readmem /proc/$P/mem 0x831da10 16 appFw.so 2>&1; echo FIELD_drive_support; /simulation/menu-readmem /proc/$P/mem 0x37a963c 4 appFw.so 2>&1; echo FIELD_drive_item1_show; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so 2>&1; echo FIELD_speed_support; /simulation/menu-readmem /proc/$P/mem 0x37e0cd4 4 appFw.so 2>&1; echo FIELD_raw387_support; /simulation/menu-readmem /proc/$P/mem 0x37e0894 4 appFw.so 2>&1; echo END_9ef9b935facd
+FIELD_product
+READMEM /proc/229/mem address=7f662170b0 bytes=4
+0000007f662170b0: 07 00 00 00
+FIELD_drive
+READMEM /proc/229/mem address=7f69d63bd8 bytes=12
+0000007f69d63bd8: 01 00 00 00 01 00 00 00 00 00 00 00
+FIELD_speed
+READMEM /proc/229/mem address=7f69d66714 bytes=16
+0000007f69d66714: 00 00 00 00 00 00 00 00 00 00 00 00 01 01 01 01
+FIELD_raw387
+READMEM /proc/229/mem address=7f69d62a10 bytes=16
+0000007f69d62a10: 05 00 00 00 05 00 00 00 05 00 00 00 01 01 01 01
+FIELD_drive_support
+READMEM /proc/229/mem address=7f651ee63c bytes=4
+0000007f651ee63c: 00 00 00 00
+FIELD_drive_item1_show
+READMEM /proc/229/mem address=7f65d6adb2 bytes=1
+0000007f65d6adb2: 00
+FIELD_speed_support
+READMEM /proc/229/mem address=7f65225cd4 bytes=4
+0000007f65225cd4: 00 00 00 00
+FIELD_raw387_support
+READMEM /proc/229/mem address=7f65225894 bytes=4
+0000007f65225894: 00 00 00 00
+probe imlog exit=0
+GUEST_COMMAND echo BEGIN_a3b4ec23950b; grep -a FX30_RAMFX /tmp/im.log; echo END_a3b4ec23950b
+FX30_RAMFX_PUREMEM ready (AP pure memory; XAVC S 4K 23.98p/25p only)
+FX30_RAMFX_MENU PUBLISHED reason=none gid=0x4b7 submenu=actions
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=0 level=2 action=2 value=0
+FX30_RAMFX_SET BURST before=0/0 requested=1/0 after=1/0
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=0 level=2 action=2 value=0
+FX30_RAMFX_SET BURST before=1/0 requested=1/0 after=1/0
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=2 level=2 action=2 value=2
+FX30_RAMFX_SET BURST before=1/0 requested=1/2 after=1/2
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=3 level=2 action=2 value=3
+FX30_RAMFX_SET BURST before=1/2 requested=1/3 after=1/3
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=0 level=2 action=2 value=0
+FX30_RAMFX_SET BURST before=1/3 requested=1/0 after=1/0
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=4 level=2 action=2 value=4
+FX30_RAMFX_SET BURST before=1/0 requested=0/4 after=0/0
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=1 level=2 action=2 value=1
+FX30_RAMFX_SET BURST before=0/0 requested=1/1 after=1/1
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+FX30_RAMFX_LIST CONFIRM slot=0 level=2 action=2 value=0
+FX30_RAMFX_SET BURST before=1/1 requested=1/0 after=1/0
+FX30_RAMFX_LIST CONFIRM slot=1 level=0 action=0 value=2
+FX30_RAMFX_LIST LEVEL=2 why=open count=5
+objdump exit=0
+
+/root/fx30/fx30-qemu/runtime/analysis/ui-originals/appFw.so:     file format elf64-littleaarch64
+
+
+Disassembly of section .text:
+
+000000000295f20c <Application_System_Init@@Base+0x126faac>:
+ 295f20c:	a9bd7bfd 	stp	x29, x30, [sp, #-48]!
+ 295f210:	2a0003e1 	mov	w1, w0
+ 295f214:	53001c49 	uxtb	w9, w2
+ 295f218:	aa0103e8 	mov	x8, x1
+ 295f21c:	910003fd 	mov	x29, sp
+ 295f220:	9100c3a3 	add	x3, x29, #0x30
+ 295f224:	f9000bf3 	str	x19, [sp, #16]
+ 295f228:	b81fcc60 	str	w0, [x3, #-4]!
+ 295f22c:	90032660 	adrp	x0, 8e2b000 <Application_System_Init@@Base+0x773b8a0>
+ 295f230:	913b2000 	add	x0, x0, #0xec8
+ 295f234:	aa0303e2 	mov	x2, x3
+ 295f238:	f9400404 	ldr	x4, [x0, #8]
+ 295f23c:	9ac40825 	udiv	x5, x1, x4
+ 295f240:	9b0484a1 	ms
+[excerpt; raw file referenced above]
+
+### diag429; exit=0; process_session=-
+COMMAND: $env:WSL_UTF8='1'; $run='/root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j'; $d='<REPO>\ramfx\evidence\local\resume-brRT'; $o=wsl.exe -d Ubuntu -u root -- tail -n 100 "$run/navdriver.log"; $rc=$LASTEXITCODE; $o|Set-Content "$d\nav-after-429.txt" -Encoding utf8; $o|Select-Object -Last 42; wsl.exe -d Ubuntu -u root -- tail -n 16 "$run/console.log"; $state=Invoke-RestMethod http://127.0.0.1:8765/api/state; $state | Select-Object phase,result,touch_ready,touch_result|ConvertTo-Json -Compress; exit $rc
+TOOL OUTPUT:
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 0 attempt 0
+KEY DOWN 1 rc 0 attempt 0
+KEY DOWN 0 rc 1 attempt 0
+KEY DOWN 0 rc 1 attempt 1
+KEY DOWN 0 rc 1 attempt 2
+TOUCH_FAILED ping 0 0 rc 1
+KEY DOWN 1 rc 1 attempt 0
+KEY DOWN 1 rc 1 attempt 1
+KEY DOWN 1 rc 1 attempt 2
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+UI_STALL_DIAGNOSTICS 0 /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j/ui-stall-410012579087.txt
+SHX_EXEC len 771
+SHX_DONE rc 0
+SHX_EXEC len 78
+SHX_DONE rc 0
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+KEY DOWN 1 rc 1 attempt 0
+KEY DOWN 1 rc 1 attempt 1
+KEY DOWN 1 rc 1 attempt 2
+TOUCH_FAILED ping 0 0 rc 1
+KEY DOWN 1 rc 1 attempt 0
+KEY DOWN 1 rc 1 attempt 1
+KEY DOWN 1 rc 1 attempt 2
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+TOUCH_FAILED ping 0 0 rc 1
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63136784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS SND_MSG_OTHER tid=235 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63136784
+OBS SND_MSG_PAYLOAD tid=235 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+test -f /tmp/fx30-touch.ready; rc=$?; echo; echo FX30_DONE_3c92b658673ae967:
+$rc
+
+FX30_DONE_3c92b658673ae967:0
+/ # test ! -e /tmp/fx30-touch.request && printf '%s\n' 'ping 0 0' > /tmp/fx30-to
+uch.request.new && mv /tmp/fx30-touch.request.new /tmp/fx30-touch.request && (fo
+r i in 1 2 3 4 5 6 7 8 9 10; do test ! -e /tmp/fx30-touch.request && exit 0; sle
+ep 0.1; done; test ! -e /tmp/fx30-touch.request || { rm -f /tmp/fx30-touch.reque
+st; exit 1; } ); rc=$?; echo; echo FX30_DONE_a47d2f1b88bab492:$rc
+
+FX30_DONE_a47d2f1b88bab492:1
+/ # {"phase":"ready","result":"DOWN · 注入失败","touch_ready":false,"touch_result":"相机界面持续未响应，正在保存等待栈"}
+
+### thirdLaunch; exit=<collected separately>; process_session=64669
+COMMAND: $ErrorActionPreference='Stop'; $env:WSL_UTF8='1'; $d='<REPO>\ramfx\evidence\local\resume-brRT'; $run='/root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-164041-Fy9j'; $s=wsl.exe -d Ubuntu -u root -- cat "$run/ui-stall-410012579087.txt"; if($LASTEXITCODE){exit $LASTEXITCODE}; $s | Set-Content -LiteralPath "$d\ui-stall-Fy9j.txt" -Encoding utf8; Get-Content -LiteralPath "$d\ui-stall-Fy9j.txt" -First 1; $s | Select-String 'AppFw|vpool|PENDING' | Select-Object -First 20; wsl.exe --shutdown; if($LASTEXITCODE){exit $LASTEXITCODE}; 'shutdown exit=0; waiting 11s'; Start-Sleep 11; wsl.exe --list --verbose; wsl.exe -d Ubuntu -u root -- bash <WSL_REPO>/ramfx/start.sh --native-menu --still-mode --web --settle 20; "launcher exit=$LASTEXITCODE"; exit $LASTEXITCODE
+TOOL OUTPUT:
+for p in $(pidof im.elf); do for t in /proc/$p/task/*; do IFS= read -r w < "
+
+$t/wchan" || continue; case "$w" in vpool_alloc) echo "VPOOL_WAIT $t"; cat "$t/c
+shutdown exit=0; waiting 11s
+
+### thirdEnd; exit=0; process_session=-
+COMMAND: <preceding command>
+TOOL OUTPUT:
+  NAME              STATE           VERSION
+* docker-desktop    Stopped         2
+  Ubuntu            Stopped         2
+Preparing /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-165144-M65l
+4813c5484ebbe3c4dfcbff49adf4f56c72b535a469c198aea885fabae454b793  /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-165144-M65l/build/ramfx.so
+Initrd: /root/fx30/fx30-qemu/runtime/analysis/ramfx-native-20261213-165144-M65l.cpio
+Run:    /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-165144-M65l
+Navigator: /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-165144-M65l/navdriver.log
+Console:   /root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-165144-M65l/console.log
+Web console: http://127.0.0.1:8765/
+GUEST_EXCEPTION in navdriver.log means boot failed; do not send keys.
+After NAVLOOP_START, use: python3 '<WSL_REPO>/ramfx/../qemu/kit/keypad.py'
+Native RAMFX: verify the entry is highlighted before pressing ENTER; selecting a setting calls the stock setter.
+launcher exit=0
+
+### thirdWait; exit=0; process_session=-
+COMMAND: $ErrorActionPreference='Stop'; $u='http://127.0.0.1:8765/api/state'; $p='<REPO>\ramfx\evidence\local\resume-brRT\ui.ps1'; $limit=[datetime]::UtcNow.AddSeconds(90); do { $s=Invoke-RestMethod $u -TimeoutSec 4; if ($s.phase -eq 'ready') { & $p -Name '30-stock-menu' -Keys MENU; exit 0 }; if ($s.phase -ne 'booting') {throw "Phase $($s.phase)"}; Start-Sleep 1 } while ([datetime]::UtcNow -lt $limit); throw 'Boot wait exceeded 90s'
+TOOL OUTPUT:
+<REPO>\ramfx\evidence\local\resume-brRT\30-stock-menu.png bytes=24520 sha256=90BC4620D39CF01089DD51DF987DFD06CC0A8F3332D97A360925DD05466CB41D first8=89504E470D0A1A0A
+
+### visON; exit=1; process_session=-
+COMMAND: $env:WSL_UTF8='1'; $d='<REPO>\ramfx\evidence\local\resume-brRT'; $s='<WSL_REPO>/ramfx/evidence/local/resume-brRT/drive-visibility.py'; $r='/root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-165144-M65l'; wsl.exe -d Ubuntu -u root -- pgrep -xc qemu-system-aar; if($LASTEXITCODE){exit $LASTEXITCODE}; $h=wsl.exe -d Ubuntu -u root -- bash -o pipefail -c 'cpio -i --quiet --to-stdout usr/lib/appFw.so ./usr/lib/appFw.so < /root/fx30/fx30-qemu/runtime/analysis/ramfx-native-20261213-165144-M65l.cpio | sha256sum'; $h; if($LASTEXITCODE -ne 0 -or $h -notmatch '^72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883 '){exit 9}; $o=wsl.exe -d Ubuntu -u root -- python3 $s $r on 2>&1; $saved=$LASTEXITCODE; $o | Set-Content -LiteralPath "$d\drive-visibility-on.txt" -Encoding utf8; $o; "visibility on exit=$saved"; exit $saved
+TOOL OUTPUT:
+1
+72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883  -
+refusing: not exactly one matching native-menu QEMU
+visibility on exit=1
+
+### visidentityfix; exit=0; process_session=-
+COMMAND: $p='<REPO>\ramfx\evidence\local\resume-brRT\drive-visibility.py'; $s=[IO.File]::ReadAllText($p); $s=$s.Replace("(b'file='+str(run).encode()+b'/virt.dtb,addr=0x400002000' in args)","any(b'file='+str(run).encode()+b'/virt.dtb,addr=0x400002000' in arg for arg in args[1:])"); [IO.File]::WriteAllText($p,$s); Get-Content -LiteralPath $p -First 1; (Get-Item -LiteralPath $p).Length; (Get-FileHash -LiteralPath $p).Hash
+TOOL OUTPUT:
+#!/usr/bin/env python3
+3281
+10BF43BD931E120AB063E6D7ECCB7747D23F6BCC7695DA944F910A19D0481A16
+
+
+### resumeCheck; exit=0; process_session=-
+COMMAND: $d='<REPO>\ramfx\evidence\local\resume-brRT'; Get-ChildItem -LiteralPath $d -Name; foreach($f in @('drive-visibility-on.txt','drive-visibility-on-retry.txt')){if(Test-Path -LiteralPath "$d\$f"){Get-Content -LiteralPath "$d\$f"}}; try{Invoke-RestMethod http://127.0.0.1:8765/api/state -TimeoutSec 3 | Select-Object phase,result,touch_ready} catch { $_.Exception.Message; exit 1 }
+TOOL OUTPUT:
+01-resumed.png
+02-menu.png
+03-half.png
+04-menu-after-half.png
+10-new-state.png
+11-setup-op.png
+12-ramfx-entry.png
+13-burst-stock.png
+14-hiplus-apply.png
+15-hiplus-reenter.png
+16-hi-reenter.png
+17-mid-reenter.png
+18-lo-reenter.png
+19-speed-restored-hiplus.png
+20-single-restored.png
+21-hi-retry.png
+22-speed-reset.png
+25-post-429.png
+30-stock-menu.png
+31-shooting-tab.png
+32-native-drive-group.png
+33-native-drive-picker.png
+34-drive-down-1.png
+34-drive-down-2.png
+34-drive-down-3.png
+34-drive-down-4.png
+34-drive-down-5.png
+35-drive-stock-closed.png
+drive-visibility-on-retry.txt
+drive-visibility-on.txt
+drive-visibility.py
+nav-after-429.txt
+new-imlog.txt
+new-state.txt
+old-imlog-000.txt
+old-navdriver.log
+probe.py
+raw-support-lookup.disasm.txt
+ui-stall-Fy9j.txt
+ui-trace.jsonl
+ui.ps1
+refusing: not exactly one matching native-menu QEMU
+GUEST_COMMAND echo BEGIN_bedf2198b9ff; P=$(pidof im.elf); /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so; echo END_bedf2198b9ff
+READMEM /proc/229/mem address=7f662170b0 bytes=4
+0000007f662170b0: 07 00 00 00
+READMEM /proc/229/mem address=7f65d6adb2 bytes=1
+0000007f65d6adb2: 00
+GUEST_COMMAND echo BEGIN_03b742be4ccc; if test $(pidof im.elf) = 229 && /simulation/menu-readmem /proc/229/mem 0x4325db2 1 appFw.so | grep -q ': 00$'; then printf '\001' | dd of=/proc/229/mem bs=1 seek=547169414578 conv=notrunc; echo DD_RC:$?; else echo PREIMAGE_FAILED; fi; echo END_03b742be4ccc
+BusyBox v1.34.1 (2024-07-17 18:09:30 JST) multi-call binary.
+Usage: dd [if=FILE] [of=FILE] [bs=N] [count=N] [skip=N] [seek=N]
+Copy a file with converting and formatting
+	if=FILE		Read from FILE instead of stdin
+	of=FILE		Write to FILE instead of stdout
+	bs=N		Read and write N bytes at a time
+	count=N		Copy only N input blocks
+	skip=N		Skip N input blocks
+	seek=N		Skip N output blocks
+	status=noxfer	Suppress rate output
+	status=none	Suppress all output
+N may be suffixed by c (1), w (2), b (512), kB (1000), k (1024), MB, M, GB, G
+DD_RC:1
+GUEST_COMMAND echo BEGIN_4ff9bca1526a; P=$(pidof im.elf); /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so; echo END_4ff9bca1526a
+READMEM /proc/229/mem address=7f662170b0 bytes=4
+0000007f662170b0: 07 00 00 00
+READMEM /proc/229/mem address=7f65d6adb2 bytes=1
+0000007f65d6adb2: 00
+failed verification: after=('229', 547169414578, 0); inspect before any retry
+
+phase result        touch_ready
+----- ------        -----------
+ready MENU · 已注入        True
+
+
+### 36-interruption-state; exit=0; process_session=-
+COMMAND: & '<REPO>\ramfx\evidence\local\resume-brRT\ui.ps1' -Name '36-interruption-state'
+TOOL OUTPUT:
+<REPO>\ramfx\evidence\local\resume-brRT\36-interruption-state.png bytes=972 sha256=441DA7236F6FFDD8FB4CDFA2D9CE7B8D8DF8CF2F7A8E82C530714D92266CE613 first8=89504E470D0A1A0A
+
+### fourthLaunch; exit=1; process_session=-
+COMMAND: $env:WSL_UTF8='1'; $d='<REPO>\ramfx\evidence\local\resume-brRT'; $q='<WSL_REPO>/ramfx/tools/shx.py'; $r='/root/fx30/fx30-qemu/runtime/analysis/menu-runs/ramfx-native-20261213-165144-M65l'; $g='mkdir /tmp/fx30-drive-dd-test; printf abc > /tmp/fx30-drive-dd-test/plain; (exec 8<>/tmp/fx30-drive-dd-test/plain; printf Z | dd bs=1 count=1 seek=1 >&8); echo FX30_DD_FIXTURE:$(cat /tmp/fx30-drive-dd-test/plain)'; wsl.exe -d Ubuntu -u root -- python3 $q $g; if($LASTEXITCODE){exit $LASTEXITCODE}; Start-Sleep -Seconds 3; $o=wsl.exe -d Ubuntu -u root -- cat /tmp/sh-out.txt; $rc=$LASTEXITCODE; $o | Set-Content -LiteralPath "$d\guest-dd-fixture.txt" -Encoding utf8; $o | Where-Object {$_ -notmatch '^OBS'}; if($rc -or -not ($o -match '^FX30_DD_FIXTURE:aZc')){exit 1}; wsl.exe --shutdown; if($LASTEXITCODE){exit $LASTEXITCODE}; 'shutdown exit=0; waiting 11s'; Start-Sleep 11; wsl.exe --list --verbose; wsl.exe -d Ubuntu -u root -- bash <WSL_REPO>/ramfx/start.sh --native-menu --still-mode --web --power-save-off --settle 20; "launcher exit=$LASTEXITCODE"; exit $LASTEXITCODE
+TOOL OUTPUT:
+cat: /tmp/fx30-drive-dd-test/plain: No such file or directory
+queued: mkdir /tmp/fx30-drive-dd-test; printf abc > /tmp/fx30-drive-dd-test/plain; (exec 8<>/tmp/fx30-drive-dd-test/plain; printf Z | dd bs=1 count=1 seek=1 >&8); echo FX30_DD_FIXTURE:
+mkdir /tmp/fx30-drive-dd-test; printf abc > /tmp/fx30-drive-dd-test/plain; (
+
+exec 8<>/tmp/fx30-drive-dd-test/plain; printf Z | dd bs=1 count=1 seek=1 >&8); e
+
+cho FX30_DD_FIXTURE:; rc=$?; echo; echo FX30_DONE_03c865d46afac2cf:$rc
+1+0 records in
+1+0 records out
+FX30_DD_FIXTURE:
+
+FX30_DONE_03c865d46afac2cf:0
+/ # OBS RCV_MSG_TMO tid=331 queue=0x5503e0 timeout=5 result=-1022 reply_code=0 bytes=0
+
+### visTransportFix; exit=0; process_session=-
+COMMAND: $p='<REPO>\ramfx\evidence\local\resume-brRT\drive-visibility.py'; $s=[IO.File]::ReadAllText($p); $find='then printf ''\\00{new}'' | dd of=/proc/{pid}/mem bs=1 seek={addr} conv=notrunc;'; $replace='then (exec 8<>/proc/{pid}/mem && printf ''\\00{new}'' | dd bs=1 count=1 seek={addr} >&8);'; if(-not $s.Contains($find)){throw 'pre-image not found'}; [IO.File]::WriteAllText($p,$s.Replace($find,$replace)); Get-Content -LiteralPath $p -First 1; Select-String -LiteralPath $p -Pattern 'DD_RC'; (Get-Item -LiteralPath $p).Length; (Get-FileHash -LiteralPath $p).Hash
+TOOL OUTPUT:
+#!/usr/bin/env python3
+
+<REPO>\ramfx\evidence\local\resume-brRT\drive-visibility.py:54:out=shell(f"if test $(
+pidof im.elf) = {pid} && {rd} | grep -q ': {old:02x}$'; then (exec 8<>/proc/{pid}/mem && printf '\\00{new}' | dd bs=1 c
+ount=1 seek={addr} >&8); echo DD_RC:$?; else echo PREIMAGE_FAILED; fi")
+<REPO>\ramfx\evidence\local\resume-brRT\drive-visibility.py:58:print(f'pid={pid} addr
+={addr:#x} before={old} after={new} dd_reported_success={"DD_RC:0" in out}')
+<REPO>\ramfx\evidence\local\resume-brRT\drive-visibility.py:59:if 'DD_RC:0' not in ou
+t: raise SystemExit('write achieved but guest did not report success: restore with off if on')
+3290
+671C9388BF42BC04CD9F54C6F7CC5353878954522264B350F130E6CE1CF0B862
+
+
+### recHeader; exit=0; process_session=-
+COMMAND: Set-Content verification.txt and burst-stock-probe.txt; Get-Content -First 1 and Length
+TOOL OUTPUT:
+FX30 RAMFX QEMU verification record
+GUEST_COMMAND echo BEGIN_f4ef8d6e35a3; P=$(pidof im.elf); echo FIELD_product; /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so 2>&1; echo FIELD_drive; /simulation/menu-readmem /proc/$P/mem 0x831ebd8 12 appFw.so 2>&1; echo FIELD_speed; /simulation/menu-readmem /proc/$P/mem 0x8321714 16 appFw.so 2>&1; echo FIELD_raw387; /simulation/menu-readmem /proc/$P/mem 0x831da10 16 appFw.so 2>&1; echo FIELD_drive_support; /simulation/menu-readmem /proc/$P/mem 0x37a963c 4 appFw.so 2>&1; echo FIELD_drive_item1_show; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so 2>&1; echo FIELD_speed_support; /simulation/menu-readmem /proc/$P/mem 0x37e0cd4 4 appFw.so 2>&1; echo FIELD_raw387_support; /simulation/menu-readmem /proc/$P/mem 0x37e0894 4 appFw.so 2>&1; echo END_f4ef8d6e35a3
+2290
+
+
+### Final local validations
+git -C <REPO> rev-parse HEAD exit=0 stdout/stderr=3c7afce195e07b94acc3da9ef8158f080ca22769
+git -C <REPO> status --short --branch --ignore-submodules=all exit=0
+warning: unable to access '<WINDOWS_HOME>/.config/git/ignore': Permission denied
+warning: unable to access '<WINDOWS_HOME>/.config/git/ignore': Permission denied
+## main...origin/main
+?? ramfx/evidence/local/resume-brRT/
+?? tools/adc14/state.json
+git -C <REPO> diff --exit-code -- ramfx qemu exit=0
+PYTHON: <REPO>\.venv\Scripts\python.exe -B -c import ast,pathlib,sys; [ast.parse(pathlib.Path(x).read_text(encoding="utf-8"),filename=x) for x in sys.argv[1:]]; print("probe.py and drive-visibility.py syntax OK") probe.py drive-visibility.py exit=0
+probe.py and drive-visibility.py syntax OK
+PowerShell functions wrote this record with Set-Content/Add-Content; each reopened record had the expected first line. Report relative paths and bytes as reopened below. Record hash itself is reported externally to avoid self-reference.
+### Artifact first line / PNG first eight bytes; byte count; SHA-256
+{"name":"01-resumed.png","relative":"ramfx/evidence/local/resume-brRT/01-resumed.png","bytes":972,"sha256":"441DA7236F6FFDD8FB4CDFA2D9CE7B8D8DF8CF2F7A8E82C530714D92266CE613","readback":"89504E470D0A1A0A"}
+{"name":"02-menu.png","relative":"ramfx/evidence/local/resume-brRT/02-menu.png","bytes":972,"sha256":"441DA7236F6FFDD8FB4CDFA2D9CE7B8D8DF8CF2F7A8E82C530714D92266CE613","readback":"89504E470D0A1A0A"}
+{"name":"03-half.png","relative":"ramfx/evidence/local/resume-brRT/03-half.png","bytes":972,"sha256":"441DA7236F6FFDD8FB4CDFA2D9CE7B8D8DF8CF2F7A8E82C530714D92266CE613","readback":"89504E470D0A1A0A"}
+{"name":"04-menu-after-half.png","relative":"ramfx/evidence/local/resume-brRT/04-menu-after-half.png","bytes":972,"sha256":"441DA7236F6FFDD8FB4CDFA2D9CE7B8D8DF8CF2F7A8E82C530714D92266CE613","readback":"89504E470D0A1A0A"}
+{"name":"10-new-state.png","relative":"ramfx/evidence/local/resume-brRT/10-new-state.png","bytes":19305,"sha256":"B55A072737D8000E0EF8D32342E4661B744136D991F531F4D4257C7EC7FCE8CD","readback":"89504E470D0A1A0A"}
+{"name":"11-setup-op.png","relative":"ramfx/evidence/local/resume-brRT/11-setup-op.png","bytes":28978,"sha256":"F642F233369D6F7B966226ABF340C38C33598385CC1D3EB84057450B8404C6E1","readback":"89504E470D0A1A0A"}
+{"name":"12-ramfx-entry.png","relative":"ramfx/evidence/local/resume-brRT/12-ramfx-entry.png","bytes":18899,"sha256":"1EA8A93C6C2153C3C3C26AAF504E620B06BEAB8E2CACA30506A466ABD61F31BA","readback":"89504E470D0A1A0A"}
+{"name":"13-burst-stock.png","relative":"ramfx/evidence/local/resume-brRT/13-burst-stock.png","bytes":12011,"sha256":"803F9D184686DF717D13FEBAF0C3C6AD87C781A42B23FD2A84DCC26F1D809C69","readback":"89504E470D0A1A0A"}
+{"name":"14-hiplus-apply.png","relative":"ramfx/evidence/local/resume-brRT/14-hiplus-apply.png","bytes":18899,"sha256":"1EA8A93C6C2153C3C3C26AAF504E620B06BEAB8E2CACA30506A466ABD61F31BA","readback":"89504E470D0A1A0A"}
+{"name":"15-hiplus-reenter.png","relative":"ramfx/evidence/local/resume-brRT/15-hiplus-reenter.png","bytes":12018,"sha256":"524E8DB39C6A1444C65334A3AB02AD380EB98DA07DC0E9CB683A239A7501A233","readback":"89504E470D0A1A0A"}
+{"name":"16-hi-reenter.png","relative":"ramfx/evidence/local/resume-brRT/16-hi-reenter.png","bytes":12018,"sha256":"524E8DB39C6A1444C65334A3AB02AD380EB98DA07DC0E9CB683A239A7501A233","readback":"89504E470D0A1A0A"}
+{"name":"17-mid-reenter.png","relative":"ramfx/evidence/local/resume-brRT/17-mid-reenter.png","bytes":12013,"sha256":"3817AE310682196952618C38D04629DC1427C27C8C0A7D2FC6A11B4A63DD3F22","readback":"89504E470D0A1A0A"}
+{"name":"18-lo-reenter.png","relative":"ramfx/evidence/local/resume-brRT/18-lo-reenter.png","bytes":12025,"sha256":"38B922191F62A77F059801C3196B3E2B48ADFC48B7F73EA0422E90DCD2FB2E83","readback":"89504E470D0A1A0A"}
+{"name":"19-speed-restored-hiplus.png","relative":"ramfx/evidence/local/resume-brRT/19-speed-restored-hiplus.png","bytes":12018,"sha256":"524E8DB39C6A1444C65334A3AB02AD380EB98DA07DC0E9CB683A239A7501A233","readback":"89504E470D0A1A0A"}
+{"name":"20-single-restored.png","relative":"ramfx/evidence/local/resume-brRT/20-single-restored.png","bytes":12011,"sha256":"803F9D184686DF717D13FEBAF0C3C6AD87C781A42B23FD2A84DCC26F1D809C69","readback":"89504E470D0A1A0A"}
+{"name":"21-hi-retry.png","relative":"ramfx/evidence/local/resume-brRT/21-hi-retry.png","bytes":12044,"sha256":"F44815E73810E03C1EB87DBCA66FFAE09D71FA755EBF9F5BEBDC6E744C8CF9E9","readback":"89504E470D0A1A0A"}
+{"name":"22-speed-reset.png","relative":"ramfx/evidence/local/resume-brRT/22-speed-reset.png","bytes":12018,"sha256":"524E8DB39C6A1444C65334A3AB02AD380EB98DA07DC0E9CB683A239A7501A233","readback":"89504E470D0A1A0A"}
+{"name":"25-post-429.png","relative":"ramfx/evidence/local/resume-brRT/25-post-429.png","bytes":12094,"sha256":"989DA47185B6C314A39F8C00E663CFFCDD30ABCF6A72613FEE2CD636AD6EE0E0","readback":"89504E470D0A1A0A"}
+{"name":"30-stock-menu.png","relative":"ramfx/evidence/local/resume-brRT/30-stock-menu.png","bytes":24520,"sha256":"90BC4620D39CF01089DD51DF987DFD06CC0A8F3332D97A360925DD05466CB41D","readback":"89504E470D0A1A0A"}
+{"name":"31-shooting-tab.png","relative":"ramfx/evidence/local/resume-brRT/31-shooting-tab.png","bytes":27983,"sha256":"6E1BC22733D4D5A973AE15765FC7EE5088B1275E6A6F41030D8FEA2547220557","readback":"89504E470D0A1A0A"}
+{"name":"32-native-drive-group.png","relative":"ramfx/evidence/local/resume-brRT/32-native-drive-group.png","bytes":19745,"sha256":"A7F1EB9FE0A92109F486423ABACEA937D0E80921BF4F077131C4ADEC070579FE","readback":"89504E470D0A1A0A"}
+{"name":"33-native-drive-picker.png","relative":"ramfx/evidence/local/resume-brRT/33-native-drive-picker.png","bytes":10750,"sha256":"85060FB7DF3A40B3974F2E49D085DC1E0BCE83383B124A05C4DA7D97B924D6C5","readback":"89504E470D0A1A0A"}
+{"name":"34-drive-down-1.png","relative":"ramfx/evidence/local/resume-brRT/34-drive-down-1.png","bytes":14234,"sha256":"A2C7670CF0282EA07023F339B8BA8D7B0CDFD44EFDF8919B434D94818532FE23","readback":"89504E470D0A1A0A"}
+{"name":"34-drive-down-2.png","relative":"ramfx/evidence/local/resume-brRT/34-drive-down-2.png","bytes":16535,"sha256":"FBAA20E841CDDF9258CB80D9B496CD113F49169E6CE62C59A0B59645427EE3A2","readback":"89504E470D0A1A0A"}
+{"name":"34-drive-down-3.png","relative":"ramfx/evidence/local/resume-brRT/34-drive-down-3.png","bytes":14483,"sha256":"81086EE26E022B8BD6967234192A9C77384D19D5C8D696BAC63DC5315EEDD125","readback":"89504E470D0A1A0A"}
+{"name":"34-drive-down-4.png","relative":"ramfx/evidence/local/resume-brRT/34-drive-down-4.png","bytes":13057,"sha256":"4054B36F6E54629E67ABF804A6412EE875081E4D999FC7DA22197ECB5EA43974","readback":"89504E470D0A1A0A"}
+{"name":"34-drive-down-5.png","relative":"ramfx/evidence/local/resume-brRT/34-drive-down-5.png","bytes":10750,"sha256":"85060FB7DF3A40B3974F2E49D085DC1E0BCE83383B124A05C4DA7D97B924D6C5","readback":"89504E470D0A1A0A"}
+{"name":"35-drive-stock-closed.png","relative":"ramfx/evidence/local/resume-brRT/35-drive-stock-closed.png","bytes":19745,"sha256":"A7F1EB9FE0A92109F486423ABACEA937D0E80921BF4F077131C4ADEC070579FE","readback":"89504E470D0A1A0A"}
+{"name":"36-interruption-state.png","relative":"ramfx/evidence/local/resume-brRT/36-interruption-state.png","bytes":972,"sha256":"441DA7236F6FFDD8FB4CDFA2D9CE7B8D8DF8CF2F7A8E82C530714D92266CE613","readback":"89504E470D0A1A0A"}
+{"name":"burst-stock-probe.txt","relative":"ramfx/evidence/local/resume-brRT/burst-stock-probe.txt","bytes":1645,"sha256":"C487FCA18ABB8937D76480F0214AADEC0B067A582948326A82AD871A46D74220","readback":"GUEST_COMMAND echo BEGIN_f4ef8d6e35a3; P=$(pidof im.elf); echo FIELD_product; /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so 2>&1; echo FIELD_drive; /simulation/menu-readmem /proc/$P/mem 0x831ebd8 12 appFw.so 2>&1; echo FIELD_speed; /simulation/menu-readmem /proc/$P/mem 0x8321714 16 appFw.so 2>&1; echo FIELD_raw387; /simulation/menu-readmem /proc/$P/mem 0x831da10 16 appFw.so 2>&1; echo FIELD_drive_support; /simulation/menu-readmem /proc/$P/mem 0x37a963c 4 appFw.so 2>&1; echo FIELD_drive_item1_show; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so 2>&1; echo FIELD_speed_support; /simulation/menu-readmem /proc/$P/mem 0x37e0cd4 4 appFw.so 2>&1; echo FIELD_raw387_support; /simulation/menu-readmem /proc/$P/mem 0x37e0894 4 appFw.so 2>&1; echo END_f4ef8d6e35a3"}
+{"name":"drive-visibility-on-retry.txt","relative":"ramfx/evidence/local/resume-brRT/drive-visibility-on-retry.txt","bytes":1640,"sha256":"683C2FC58547E8B1C431E81862704AB7A03B3A7DECDCC0C23E9627E63BECF9C1","readback":"GUEST_COMMAND echo BEGIN_bedf2198b9ff; P=$(pidof im.elf); /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so; echo END_bedf2198b9ff"}
+{"name":"drive-visibility-on.txt","relative":"ramfx/evidence/local/resume-brRT/drive-visibility-on.txt","bytes":53,"sha256":"2EFA67CB35CFA1A8003E91CCCAEB5D712D850C1C829F2BB67B92F8D09A9D7683","readback":"refusing: not exactly one matching native-menu QEMU"}
+{"name":"drive-visibility.py","relative":"ramfx/evidence/local/resume-brRT/drive-visibility.py","bytes":3290,"sha256":"671C9388BF42BC04CD9F54C6F7CC5353878954522264B350F130E6CE1CF0B862","readback":"#!/usr/bin/env python3"}
+{"name":"guest-dd-fixture.txt","relative":"ramfx/evidence/local/resume-brRT/guest-dd-fixture.txt","bytes":2043,"sha256":"EC571C6B402DEE657253572ECC019A2C15A8FE6FDB64338EA943C9FC188E81CD","readback":"mkdir /tmp/fx30-drive-dd-test; printf abc > /tmp/fx30-drive-dd-test/plain; ("}
+{"name":"nav-after-429.txt","relative":"ramfx/evidence/local/resume-brRT/nav-after-429.txt","bytes":2800,"sha256":"027D05F72AC0994973AF8F944C42BE4301A12BDD6981C8A362EE5121AABBFE90","readback":"KEY ENTER 1 rc 0 attempt 0"}
+{"name":"new-imlog.txt","relative":"ramfx/evidence/local/resume-brRT/new-imlog.txt","bytes":4584,"sha256":"080ECBD3336BA37FA395A34BF54E51EB138E72EC50009409FF1156CB75FBD786","readback":"GUEST_COMMAND echo BEGIN_a3b4ec23950b; grep -a FX30_RAMFX /tmp/im.log; echo END_a3b4ec23950b"}
+{"name":"new-state.txt","relative":"ramfx/evidence/local/resume-brRT/new-state.txt","bytes":1668,"sha256":"9C3F4D5DF419E21979F7D68054964185BD37C32AB129146503A5BCD1DCA0E140","readback":"GUEST_COMMAND echo BEGIN_9ef9b935facd; P=$(pidof im.elf); echo FIELD_product; /simulation/menu-readmem /proc/$P/mem 0x47d20b0 4 appFw.so 2>&1; echo FIELD_drive; /simulation/menu-readmem /proc/$P/mem 0x831ebd8 12 appFw.so 2>&1; echo FIELD_speed; /simulation/menu-readmem /proc/$P/mem 0x8321714 16 appFw.so 2>&1; echo FIELD_raw387; /simulation/menu-readmem /proc/$P/mem 0x831da10 16 appFw.so 2>&1; echo FIELD_drive_support; /simulation/menu-readmem /proc/$P/mem 0x37a963c 4 appFw.so 2>&1; echo FIELD_drive_item1_show; /simulation/menu-readmem /proc/$P/mem 0x4325db2 1 appFw.so 2>&1; echo FIELD_speed_support; /simulation/menu-readmem /proc/$P/mem 0x37e0cd4 4 appFw.so 2>&1; echo FIELD_raw387_support; /simulation/menu-readmem /proc/$P/mem 0x37e0894 4 appFw.so 2>&1; echo END_9ef9b935facd"}
+{"name":"old-imlog-000.txt","relative":"ramfx/evidence/local/resume-brRT/old-imlog-000.txt","bytes":991,"sha256":"73FC19D1DFD0A1527116463BD40609FED9FA9BE238D909801DE6F70F97E2CCC1","readback":"FX30_RAMFX_PUREMEM ready (AP pure memory; XAVC S 4K 23.98p/25p only)"}
+{"name":"old-navdriver.log","relative":"ramfx/evidence/local/resume-brRT/old-navdriver.log","bytes":4286,"sha256":"2BAAD24E9B35E1F82B5B58737CD3AD13D40669056F3C32B36DC36A93B7561D1D","readback":"FX30_WEB_READY http://127.0.0.1:8765/"}
+{"name":"probe.py","relative":"ramfx/evidence/local/resume-brRT/probe.py","bytes":2443,"sha256":"3DB4E79843DFF4003F6BB82CD2305F441F6ED78A05866E0E726B6F9B57F1CE11","readback":"#!/usr/bin/env python3"}
+{"name":"raw-support-lookup.disasm.txt","relative":"ramfx/evidence/local/resume-brRT/raw-support-lookup.disasm.txt","bytes":1864,"sha256":"549A5FAF7AB1D328E8F99DF44B109347BD7D930B904AFF4E8D225FF6995E7524","readback":""}
+{"name":"report.md","relative":"ramfx/evidence/local/resume-brRT/report.md","bytes":5549,"sha256":"7E150C46CD09155E428D36CAEC10719A315CF9F8590D57ECCCC1695E087BF69F","readback":"# FX30 RAMFX：原厂菜单与第三方直调 QEMU 实验"}
+{"name":"ui-stall-Fy9j.txt","relative":"ramfx/evidence/local/resume-brRT/ui-stall-Fy9j.txt","bytes":1320,"sha256":"B231A3B648C9CF237EBEB06DADFBCAE1AD565ADBF797E08E8FE3F05C5D0A124C","readback":"for p in $(pidof im.elf); do for t in /proc/$p/task/*; do IFS= read -r w < \""}
+{"name":"ui-trace.jsonl","relative":"ramfx/evidence/local/resume-brRT/ui-trace.jsonl","bytes":20222,"sha256":"D58EF760E9F35BAF5AC87CE1CD3EBE07FC77369611C49D648D1274DD4D98F51A","readback":"{\"sha256\":\"B55A072737D8000E0EF8D32342E4661B744136D991F531F4D4257C7EC7FCE8CD\",\"status\":200,\"bytes\":19305,\"stderr\":\"\",\"name\":\"10-new-state\",\"cmd\":\"GET http://127.0.0.1:8765/api/snapshot.png\",\"magic\":\"89504E470D0A1A0A\",\"path\":\"E:\\\\ProgramProject\\\\Builder\\\\fx30-fw-search\\\\ramfx\\\\evidence\\\\local\\\\resume-brRT\\\\10-new-state.png\",\"stdout\":\"\\\"33\\\"\"}"}
+{"name":"ui.ps1","relative":"ramfx/evidence/local/resume-brRT/ui.ps1","bytes":2277,"sha256":"5FB9126716F1EBC43F81E6B2CB1D6503EEB5D019AC99BBAB23F644DAE1CF3690","readback":"param("}
