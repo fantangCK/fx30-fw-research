@@ -10,7 +10,11 @@ def translate(message):
 MESSAGES = {
     'RAW 对照测试（PDT 注入与时序换算）': 'RAW comparison (PDT write and timing calculation)',
     '  4. RAW 对照测试（PDT 注入与时序换算）': '  4. RAW comparison (PDT write and timing calculation)',
-    '每次选择一种 RAW 格式。拍摄后用第 7 项换算测试者自己的读数。': 'Select one RAW format at a time. After shooting, use option 7 with your own measurements.',
+    '第 1–6 项使用 PDT。写入项只保存 RAW 格式字段 0x913A2。': 'Options 1–6 use PDT. Write actions save only the RAW format field at 0x913A2.',
+    '第 7 项换算实测暗纹。第 8–9 项在电脑上执行 CP 模式选择。': 'Option 7 calculates timing from measured stripes. Options 8–9 run CP mode selection locally.',
+    '  8. 0xA000 · CP RAM 离线实验': '  8. 0xA000 · Offline CP RAM experiment',
+    '  9. 0xA100 · CP RAM 离线实验': '  9. 0xA100 · Offline CP RAM experiment',
+    '输入本地 FX30 6.01 cpapp-b.bin 路径（留空返回）: ': 'Path to a local FX30 6.01 cpapp-b.bin (leave blank to go back): ',
     '  7. 暗纹时序换算': '  7. Calculate PWM stripe timing',
     '  1. 平均暗纹间距': '  1. Average dark stripe spacing',
     '  2. 暗纹数量和首末中心行号': '  2. Stripe count and first/last center rows',

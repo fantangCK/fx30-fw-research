@@ -696,20 +696,29 @@ def raw_timing_prompt():
 
 def raw_test_menu():
     pdt_choices = dict(zip("123456", map(str, range(15, 21))))
+    cp_choices = {"8": "0xA000", "9": "0xA100"}
     while True:
         clear_screen()
         print(translate('RAW 对照测试（PDT 注入与时序换算）'))
-        print(translate('每次选择一种 RAW 格式。拍摄后用第 7 项换算测试者自己的读数。'))
+        print(translate('第 1–6 项使用 PDT。写入项只保存 RAW 格式字段 0x913A2。'))
+        print(translate('第 7 项换算实测暗纹。第 8–9 项在电脑上执行 CP 模式选择。'))
         for number, item_id in pdt_choices.items():
             item = FLASH_BY_ID[item_id]
             print_feature_row(int(number), item["command"], item["description"])
         print(translate('  7. 暗纹时序换算'))
+        print(translate('  8. 0xA000 · CP RAM 离线实验'))
+        print(translate('  9. 0xA100 · CP RAM 离线实验'))
         print(translate('  0. 返回'))
         choice = input(translate('输入数字: ')).strip()
         if choice == "0":
             return
         if choice == "7":
             raw_timing_prompt()
+        elif choice in cp_choices:
+            path = prompt_path(translate('输入本地 FX30 6.01 cpapp-b.bin 路径（留空返回）: '))
+            if path:
+                core.run_tool("fx30_cp_raw_mode.py", [cp_choices[choice], str(path)])
+                input(translate('\n按回车返回。'))
         else:
             execute_flash(pdt_choices.get(choice))
 
