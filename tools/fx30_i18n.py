@@ -8,6 +8,16 @@ def translate(message):
 
 
 MESSAGES = {
+    "  2. 真机只读采集 Creative Look": "  2. Capture Creative Look from the camera (read-only)",
+    "  3. 离线分析 Creative Look 采集结果": "  3. Analyze a Creative Look capture offline",
+    '  3. RAMFX 菜单补丁（预编译）': '  3. RAMFX menu patch (prebuilt)',
+    '缺少 FX30 6.01 的 RAMFX 预编译包。': 'The prebuilt FX30 6.01 RAMFX package is missing.',
+    'RAMFX 模块 SHA-256 校验失败。': 'RAMFX module SHA-256 verification failed.',
+    '输出目录已有不同的 RAMFX 模块：': 'A different RAMFX module already exists at ',
+    '预编译模块：': 'Prebuilt module: ',
+    '  1. 校验并导出预编译菜单模块': '  1. Verify and export the prebuilt menu module',
+    '导出到电脑。真机加载和成像验收仍待完成。': 'Export to this computer. Camera loading and image verification are pending.',
+    '输入导出目录（留空取消）：': 'Export directory (blank to cancel): ',
     'RAW 对照测试（PDT 注入与时序换算）': 'RAW comparison (PDT write and timing calculation)',
     '  4. RAW 对照测试（PDT 注入与时序换算）': '  4. RAW comparison (PDT write and timing calculation)',
     '第 1–6 项使用 PDT。写入项只保存 RAW 格式字段 0x913A2。': 'Options 1–6 use PDT. Write actions save only the RAW format field at 0x913A2.',

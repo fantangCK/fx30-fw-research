@@ -33,7 +33,7 @@ static text_cstr_fn original_cstr;
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
 enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_QUALITY, LV_OG, LV_OS };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE, ACT_QUALITY, ACT_OS_INFO };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_VMODE, ACT_QUALITY, ACT_REFERENCE };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_OG };
 #define SLOT_COUNT 6
 #define LEVEL_COUNT 7
@@ -44,7 +44,9 @@ static const struct rowdef {
     [LV_CAT] = {
         {"RAW Settings",   ACT_OPEN,  LV_RAW,   AV_ALWAYS},
         {"Burst Settings", ACT_OPEN,  LV_BURST, AV_ALWAYS},
+#ifdef RAMFX_LOOK_LABEL_PREVIEW
         {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
+#endif
         {"Open Gate (OG)", ACT_OPEN, LV_OG, AV_ALWAYS},
         {"Oversampling (OS)", ACT_OPEN, LV_OS, AV_ALWAYS},
     },
@@ -62,18 +64,28 @@ static const struct rowdef {
     },
     [LV_LOOKS] = {
         {"Looks: Stock",    ACT_LOOK, 0, AV_ALWAYS},
+#ifdef RAMFX_LOOK_LABEL_PREVIEW
+        {"FL2-FL3 Preview", ACT_LOOK, 1, AV_ALWAYS},
+        {"Fujifilm Preview", ACT_LOOK, 2, AV_ALWAYS},
+        {"Leica Preview", ACT_LOOK, 3, AV_ALWAYS},
+#else
         {"Looks: FL2-FL3",  ACT_LOOK, 1, AV_ALWAYS},
         {"Looks: Fujifilm", ACT_LOOK, 2, AV_ALWAYS},
         {"Looks: Leica",    ACT_LOOK, 3, AV_ALWAYS},
+#endif
     },
     [LV_OG] = {
         {"Mode: Stock", ACT_VMODE, 0, AV_ALWAYS},
-        {"OG: XAVC S 4K", ACT_VMODE, 1, AV_ALWAYS},
+        {"OG S 4K 23.98p (NTSC)", ACT_VMODE, 1, AV_ALWAYS},
+        {"OG S 4K 25p (PAL)", ACT_VMODE, 2, AV_ALWAYS},
+        {"OG S 4K 50p (6.00 ref)", ACT_REFERENCE, 0, AV_ALWAYS},
+        {"OG HS 4K 50p (6.00 ref)", ACT_REFERENCE, 0, AV_ALWAYS},
         {"OG Recording Quality", ACT_OPEN, LV_QUALITY, AV_OG},
     },
     [LV_OS] = {
-        {"1080p OS: HD 50/59.94p", ACT_OS_INFO, 0, AV_ALWAYS},
-        {"2K OS: 2048x1080", ACT_OS_INFO, 1, AV_ALWAYS},
+        {"HD OS 59.94p (NTSC)", ACT_REFERENCE, 1, AV_ALWAYS},
+        {"HD OS 50p (PAL)", ACT_REFERENCE, 1, AV_ALWAYS},
+        {"2K OS: 2048x1080 (unverified)", ACT_REFERENCE, 2, AV_ALWAYS},
     },
     [LV_QUALITY] = {
         {"60M 4:2:0", ACT_QUALITY, 0, AV_OG},
@@ -81,7 +93,14 @@ static const struct rowdef {
         {"4:2:2", ACT_QUALITY, 2, AV_OG},
     },
 };
-static const uint8_t level_count[LEVEL_COUNT] = {5, 3, 5, 4, 3, 3, 2};
+static const uint8_t level_count[LEVEL_COUNT] = {
+#ifdef RAMFX_LOOK_LABEL_PREVIEW
+    5,
+#else
+    4,
+#endif
+    3, 5, 4, 3, 6, 3
+};
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
 static const uint32_t stock_rids[9] = {
@@ -128,7 +147,7 @@ static int have_refresh_flags;
 __attribute__((weak, visibility("default"))) int ramfx_apply_look_pack(int pack)
 {
     fprintf(stderr, "FX30_RAMFX_LOOK pack=%d engine=stub\n", pack);
-    return 0;
+    return -1;
 }
 
 extern int ramfx_og_active(void);
@@ -251,12 +270,9 @@ static void snapshot_labels(void)
         else if (r->action == ACT_LOOK)
             active = cur_pack == (int)r->value;
         else if (r->action == ACT_VMODE) {
-            active = (og_active() ? 1 : 0) == (int)r->value;
-            if (r->value == 1) {
-                int region = ramfx_og_region();
-                label = region == 1 ? "OG: XAVC S 4K 25p" :
-                        region == 0 ? "OG: XAVC S 4K 23.98p" : "OG: unknown region";
-            }
+            const int region = ramfx_og_region();
+            active = r->value == 0 ? !og_active() :
+                     og_active() && region == (int)r->value - 1;
         } else if (r->action == ACT_QUALITY) {
             active = ramfx_og_quality(r->value, 0);
             if (r->value == 2)
@@ -416,12 +432,24 @@ static uint32_t confirm(void *ctrl, void *event)
         enter_level(r->value, "open");
         return 1;
     case ACT_LOOK:
+#ifdef RAMFX_LOOK_LABEL_PREVIEW
         cur_pack = r->value;
-        ramfx_apply_look_pack(r->value);
+        fprintf(stderr, "FX30_RAMFX_LOOK pack=%d engine=label-preview\n", cur_pack);
+#else
+        if (ramfx_apply_look_pack(r->value) == 0)
+            cur_pack = r->value;
+#endif
         close_list(ctrl);
         return 1;
     case ACT_VMODE: {
-        int rc = ramfx_og_apply(r->value == 1);
+        const int region = r->value ? ramfx_og_region() : -1;
+        if (r->value && region >= 0 && region != (int)r->value - 1) {
+            snprintf(action_text[slot], sizeof(action_text[slot]), "%s",
+                     r->value == 1 ? "Requires NTSC" : "Requires PAL");
+            force_repaint();
+            return 1;
+        }
+        int rc = ramfx_og_apply(r->value != 0);
         if (rc == 0) {
             enter_level(LV_OG, "profile");
         } else {
@@ -433,11 +461,16 @@ static uint32_t confirm(void *ctrl, void *event)
         }
         return 1;
     }
-    case ACT_OS_INFO:
-        snprintf(action_text[slot], sizeof(action_text[slot]), "%s",
-                 r->value == 0 ? "1080p OS engine unavailable" : "2K OS output unverified");
+    case ACT_REFERENCE: {
+        static const char *const notes[] = {
+            "6.00 reference, separate kit",
+            "Use fx30.py to apply HD OS",
+            "2K OS output unverified",
+        };
+        snprintf(action_text[slot], sizeof(action_text[slot]), "%s", notes[r->value]);
         force_repaint();
         return 1;
+    }
     case ACT_QUALITY:
         if (ramfx_og_quality(r->value, 1))
             enter_level(LV_QUALITY, "quality");
@@ -503,6 +536,34 @@ static _Alignas(8) unsigned char descriptor[0x60];
 #endif
 static int attempted;
 
+#ifdef RAMFX_LOOK_LABEL_PREVIEW
+/* FX30 6.01 string_english_f.uxc plain Creative Look labels.
+   Glyph resources used for the original slot icons are outside this table. */
+static const char *look_label_preview(uint32_t rid, int pack)
+{
+    static const struct {
+        uint32_t rid;
+        const char *labels[3];
+    } names[] = {
+        {0x021c770c, {NULL, "Provia", "Leica Classic"}},           /* ST */
+        {0x021c69ba, {NULL, "Astia", "Leica Contemporary"}},       /* PT */
+        {0x021c6ab8, {NULL, "Velvia", "Leica Eternal"}},            /* VV */
+        {0x021c7864, {NULL, "Classic Neg.", "Leica M9 CCD"}},       /* VV2 */
+        {0x021c6cb6, {NULL, "Classic Chrome", "Leica Chrome"}},    /* FL */
+        {0x021c69c6, {"FL2", "Pro Neg. Hi", "Leica Brass"}},        /* IN */
+        {0x021c6b10, {"FL3", "Eterna", "Leica Teal"}},              /* SH */
+        {0x021c7091, {NULL, "Acros", "Leica Mono HC"}},             /* BW */
+    };
+    if (pack < 1 || pack > 3)
+        return NULL;
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+        if (rid == names[i].rid)
+            return names[i].labels[pack - 1];
+    return NULL;
+}
+#endif
+
 static void set_text(void *sprite, uint32_t rid)
 {
 #ifdef RAMFX_SUBMENU
@@ -542,6 +603,13 @@ static void set_text(void *sprite, uint32_t rid)
         if (our_group())
             rid = EMPTY_RID;
         break;
+    }
+#endif
+#ifdef RAMFX_LOOK_LABEL_PREVIEW
+    const char *look_label = look_label_preview(rid, cur_pack);
+    if (look_label) {
+        original_cstr(sprite, look_label);
+        return;
     }
 #endif
     if (rid == LABEL_RID || rid == EMPTY_RID)

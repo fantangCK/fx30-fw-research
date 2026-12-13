@@ -6,7 +6,7 @@ defines=()
 case "${1:-}" in
     --layout-probe) source=modules/layoutprobe/probe-menu.c; shift ;;
     --entry-preview) source=modules/menu/native-menu.c; shift ;;
-    --native-menu) source=modules/menu/native-menu.c; defines=(-DRAMFX_SUBMENU); shift ;;
+    --native-menu) source=modules/menu/native-menu.c; defines=(-DRAMFX_SUBMENU -DRAMFX_LOOK_LABEL_PREVIEW); shift ;;
     --cp-probe) source=modules/cpprobe/cp-probe.c; shift ;;
 esac
 if [ "$#" -ne 2 ]; then
@@ -28,7 +28,7 @@ if [[ "$source" == modules/cpprobe/cp-probe.c ]]; then
 fi
 
 extra_sources=()
-if [[ "${defines[*]}" == "-DRAMFX_SUBMENU" ]]; then
+if [[ "${defines[0]:-}" == "-DRAMFX_SUBMENU" ]]; then
     extra_sources+=("$HERE/modules/puremem/puremem.c")
     libs+=(-l:libpthread.so.0)
 fi

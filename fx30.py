@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""FX30 camera tools and RAMFX build menu."""
+"""FX30 camera tools and RAMFX package export."""
 
 import argparse
+import hashlib
 import os
-import subprocess
 import sys
 import webbrowser
 from pathlib import Path
@@ -761,7 +761,7 @@ def flash_menu():
         print("-" * 64)
         print(translate('  1. PDT 与固件补丁'))
         print(translate('  2. Pilot SD 卡与离线检查'))
-        print(translate('  3. RAMFX 菜单补丁（本地构建）'))
+        print(translate('  3. RAMFX 菜单补丁（预编译）'))
         print(translate('  4. RAW 对照测试（PDT 注入与时序换算）'))
         print(translate('  0. 返回'))
 
@@ -781,50 +781,63 @@ def flash_menu():
             input(translate('按回车继续。'))
 
 
-BUILD_SCRIPT = ROOT / "ramfx" / "build-camera.sh"
+RAMFX_MODULE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01" / "ramfx-menu.so"
 
 
-def build_camera(camera_lib_root, output_dir):
-    camera_lib_root = camera_lib_root.expanduser().resolve()
+def export_ramfx(output_dir):
+    checksum = RAMFX_MODULE.with_suffix(".so.sha256")
+    if not RAMFX_MODULE.is_file() or not checksum.is_file():
+        raise FileNotFoundError(translate("缺少 FX30 6.01 的 RAMFX 预编译包。"))
+    data = RAMFX_MODULE.read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if checksum.read_text(encoding="ascii").strip() != f"{actual}  {RAMFX_MODULE.name}":
+        raise ValueError(translate("RAMFX 模块 SHA-256 校验失败。"))
+
     output_dir = output_dir.expanduser().resolve()
-    if not (camera_lib_root / "lib" / "libc.so.6").is_file():
-        raise ValueError(f"{translate('相机根目录缺少 lib/libc.so.6：')}{camera_lib_root}")
-    paths = [BUILD_SCRIPT, camera_lib_root, output_dir]
-    if os.name == "nt":
-        paths = [
-            subprocess.check_output(
-                ["wsl.exe", "--exec", "wslpath", "-a", "-u", str(path)],
-                encoding="utf-8",
-            ).strip()
-            for path in paths
-        ]
-        command = ["wsl.exe", "--exec", "bash", *paths]
-    else:
-        command = ["bash", *paths]
-    subprocess.run(command, check=True)
-    print(f"{translate('构建产物：')}{output_dir / 'ramfx-menu.so'}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output = output_dir / RAMFX_MODULE.name
+    try:
+        with output.open("xb") as stream:
+            stream.write(data)
+    except FileExistsError:
+        if output.read_bytes() != data:
+            raise FileExistsError(translate("输出目录已有不同的 RAMFX 模块：") + str(output)) from None
+    print(translate("预编译模块：") + str(output))
+    print(f"SHA-256: {actual}")
 
 
 def ramfx_menu():
     while True:
         print(translate("\nFX30 RAMFX（6.01）"))
-        print(translate('  1. 构建真机菜单模块（RAW / 连拍）'))
-        print(translate('  0. 返回'))
-        choice = input(translate('输入数字：')).strip()
+        print(translate("  1. 校验并导出预编译菜单模块"))
+        print("  2. OG: apply")
+        print("  3. OG: putback")
+        print("  4. HD OS: apply")
+        print("  5. HD OS: putback")
+        print(translate("  0. 返回"))
+        choice = input(translate("输入数字：")).strip()
         if choice == "0":
-            return 0
+            return
+        if choice in ("2", "3"):
+            execute("1" if choice == "2" else "2", FEATURE_BY_ID)
+            continue
+        if choice in ("4", "5"):
+            version = input(translate("输入相机菜单显示的固件版本（留空取消）：")).strip()
+            if version:
+                core.run_tool("fx30_hd_os.py", [
+                    "apply" if choice == "4" else "putback", "--firmware-shown", version,
+                ])
+                input(translate("按回车返回。"))
+            continue
         if choice != "1":
-            print(translate('无效选择。'))
+            print(translate("无效选择。"))
             continue
-        print(translate('构建 ramfx-menu.so 供后续真机加载验收。当前入口只执行本地编译。'))
-        root = input(translate('输入已解包的相机根目录（留空取消）：')).strip()
-        if not root:
-            continue
-        output = input(translate('输入构建输出目录（留空取消）：')).strip()
+        print(translate("导出到电脑。真机加载和成像验收仍待完成。"))
+        output = input(translate("输入导出目录（留空取消）：")).strip()
         if output:
             try:
-                build_camera(Path(root), Path(output))
-            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                export_ramfx(Path(output))
+            except (OSError, ValueError) as exc:
                 print(f"[FAIL] {exc}")
 
 
@@ -843,13 +856,12 @@ def main():
         parser.add_argument("--lang", choices=("zh", "en"), default=os.environ.get("FX30_LANG", "zh"),
                             help="界面语言 / interface language")
         commands = parser.add_subparsers(dest="command")
-        build = commands.add_parser("build-camera", help="构建 RAMFX / build RAMFX")
-        build.add_argument("camera_lib_root", type=Path)
-        build.add_argument("output_dir", type=Path)
+        export = commands.add_parser("export-ramfx", help="导出预编译 RAMFX / export prebuilt RAMFX")
+        export.add_argument("output_dir", type=Path)
         args = parser.parse_args()
         os.environ["FX30_LANG"] = args.lang
-        if args.command == "build-camera":
-            build_camera(args.camera_lib_root, args.output_dir)
+        if args.command == "export-ramfx":
+            export_ramfx(args.output_dir)
             return 0
         core.prepare(Path(__file__).resolve())
         return menu()

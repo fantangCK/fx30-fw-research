@@ -28,7 +28,11 @@ ramfx/
 每个模块目录带 `module.json` 描述，`camera` 标记真机资格：
 仅 `menu` 为 true；`rawgate`（实验）、`cpprobe`/`layoutprobe`（QEMU 探针）永不进入真机构建。
 
-## 真机构建
+## 预编译包
+
+运行 `python fx30.py export-ramfx <输出目录>`，或从持久化工具进入 RAMFX。脚本校验 SHA-256 后导出 FX30 6.01 菜单模块。用户端只需要 Python。
+
+## 维护者构建
 
 ```bash
 bash ramfx/build-camera.sh CAMERA_LIB_ROOT OUTPUT_DIR
@@ -50,10 +54,10 @@ bash ramfx/start.sh                  # 默认恢复中文 RAMFX 菜单并打开 
 bash ramfx/start.sh --prepare-only   # 只打包，不启动
 bash ramfx/start.sh --runtime        # 旧的终端 RAW 门控实验
 bash ramfx/start.sh --entry-preview  # 只验证入口可见
-bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
+bash ramfx/start.sh --native-menu --web # 用最新模块冷启动，只走首次向导
 ```
 
-显式使用 --stock-control 时，冷启动会通过首次向导选择 English。使用 --no-bootseq 可手动设置语言；
+默认冷启动引导只选择 English、确认并返回拍摄界面。省电菜单流程仅在显式传入 `--power-save-off` 时执行。恢复已有菜单快照时跳过引导。使用 `--no-bootseq` 可手动设置语言；
 相机落在出厂首次向导属正常（Backup 不持久，见 RAMFX-HANDOFF.md §2）。
 会话交接与新 AI 开场提示词：[RAMFX-HANDOFF.md](RAMFX-HANDOFF.md)。
 
@@ -73,7 +77,9 @@ bash ramfx/start.sh --native-menu    # 测试 RAMFX 原生菜单
 
 - `--entry-preview` 只发布 `44/56 操作カスタマイズ` 中的 RAMFX 行，不注册子菜单；不要在该行按 Enter。
 - `--native-menu` 注册 `RAMFX` 子菜单（两级 pseudo-三级：分类页→行页）。上下键选择，ENTER 调用原厂 setter；读回成功后返回父页。MENU 或 LEFT 逐级返回（叶级→分类页，分类页→关列表），不写设置。`*` 表示当前值。产物名 `ramfx.so`。
-- Video Modes 的 OG 项使用 XAVC S 4K；NTSC 为 23.98p，PAL 为 25p。选中后进入 OG Recording Quality，可选 60M 或 100M 4:2:0，4:2:2 为 NTSC 100M、PAL 140M。星号来自当前设置的读回值。Proxy 开启、S&Q 或未知区域会拒绝启用。Stock 解除 OG 录制设置限制。此模块控制 AP 菜单和设置，OG 的传感器与编码器模式仍需相应引擎。
+- Open Gate 分列 XAVC S 4K 23.98p（NTSC）和 25p（PAL）。选中与当前制式匹配的项后可进入录制质量，选择 60M 或 100M 4:2:0，4:2:2 为 NTSC 100M、PAL 140M。星号依据当前设置读回。Proxy、S&Q 或未知制式会拒绝启用。Stock 解除 OG 录制设置限制。
+- OG 菜单另列参考项目在 FX30 6.00 PAL 实拍的 XAVC S / XAVC HS 4K 50p，作为信息项。RAMFX 的 AP 菜单功能仍需相应传感器与编码器引擎才能实际录制。见 [6.00 PAL 样片记录](../reference/fx30-open-gate-test/contrib/fx30-6.00-pal/README.md)。
+- Oversampling 分列参考项目在 6.01 实拍的 1080p 59.94p（NTSC）和 50p（PAL）。两项在 RAMFX 中显示参考信息。2K 2048×1080 输出仍待验证。见 [1080p 超采样记录](../reference/fx30-open-gate-test/contrib/fx30-6.01-1080p-oversample/README.md)。
 - RAW 提供 `Lossless`、`Compressed`、`Uncompressed`；只改主槽 `0x387`，不切换 File Format，双槽上下文不写。
 - Burst 提供 `Hi+`、`Hi`、`Mid`、`Lo` 和 `Drive: Single`；只在静态照片模式提交，Drive 仅在 Single/Continuous 间切换。
 - 原厂 setter 可以按正常路径持久化。测试后应把 RAW/Burst 改回进入前的值；进程重启只能移除 RAMFX 菜单和 hook，不能作为设置回滚手段。
