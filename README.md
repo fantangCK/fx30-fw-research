@@ -46,8 +46,8 @@ python fx30.py --lang en
 
 - 主菜单第 7 项切换简体中文和英语，当前会话内立即生效。
 - 「功能解锁」和「开发选项」提供 Open Gate 与 Creative Look 采集。
-- 主菜单第 6 项打开持久化工具，包含 PDT 修改、快照恢复、离线固件补丁、Pilot 菜单和 RAMFX 构建。
-- 命令行构建 RAMFX 可用 `python fx30.py build-camera <相机根目录> <输出目录>`。
+- 主菜单第 6 项打开持久化工具，包含 PDT 修改、快照恢复、离线固件补丁、Pilot 菜单和预编译 RAMFX 导出。
+- 用 `python fx30.py export-ramfx <输出目录>` 校验并导出 FX30 6.01 的预编译模块。用户端只需要 Python。
 
 ### 持久化工具注意事项
 
@@ -186,6 +186,8 @@ QEMU 环境可以在 WSL2 中启动 FX30 6.01 官方固件，进入原厂菜单�
 固件文件需要自行从合法的索尼官方更新包提取，仓库不提供。
 
 ## 文档
+
+[版本交接与快速验收](docs/version-validation.md)
 
 完整文档入口与状态术语见 [文档索引](docs/README.md)。
 
