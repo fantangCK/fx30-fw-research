@@ -47,3 +47,5 @@ python tools/arw_check.py --quick dumps/arw
 RAW 对照测试菜单第 **8、9** 项分别在本地模拟 CP RAM 中运行 `0xA000` 和 `0xA100` 的原始模式选择代码。输入自己的 FX30 6.01 `cpapp-b.bin`，脚本校验已知 stock 或 Pilot 镜像哈希，并显示索引、配置列和描述符变化。实验止于配置暂存，传感器提交和实际曝光仍需真机取证。
 
 此实验需要 `reference/fx30-qemu` 子模块及运行菜单的 Python 环境中安装 `unicorn==2.1.4`。菜单的 PDT 写入项独立保存 `0x913A2` 的 RAW 格式。测试完可用第 6 项恢复默认 Compressed。
+
+第 **10** 项选择一组 RAW + CP 对照参数，例如 Lossless + `0xA000`，随后用本地 CP 镜像执行所选模式的离线预检。真机联动仍待验证。实际对照时应保持同一 RAW 格式，逐帧核对原模式和候选模式的 CP 提交与接收字长。

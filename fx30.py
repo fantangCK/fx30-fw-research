@@ -694,6 +694,30 @@ def raw_timing_prompt():
     input(translate('\n按回车返回。'))
 
 
+def raw_combination_test():
+    profiles = (
+        ("Lossless", "0x01", "0xA000"),
+        ("Lossless", "0x01", "0xA100"),
+        ("Uncompressed", "0x00", "0xA000"),
+        ("Uncompressed", "0x00", "0xA100"),
+    )
+    print(translate('联动测试准备。当前可执行 CP 离线预检。'))
+    for number, (raw_format, _, mode) in enumerate(profiles, 1):
+        print(f"  {number}. {raw_format} + {mode}")
+    print(translate('  0. 返回'))
+    choice = input(translate('输入数字: ')).strip()
+    if choice not in ("1", "2", "3", "4"):
+        return
+    raw_format, pdt_value, mode = profiles[int(choice) - 1]
+    print(f"RAW: {raw_format} (PDT 0x913A2 = {pdt_value}) | CP: {mode}")
+    print(translate('真机联动待验证。先关联单拍模式请求、实际提交和 SLVS-EC 接收字长。'))
+    print(translate('真机对照应保持同一 RAW 格式，比较原模式和候选模式。'))
+    path = prompt_path(translate('输入本地 FX30 6.01 cpapp-b.bin 路径（留空返回）: '))
+    if path:
+        core.run_tool("fx30_cp_raw_mode.py", [mode, path])
+        input(translate('\n按回车返回。'))
+
+
 def raw_test_menu():
     pdt_choices = dict(zip("123456", map(str, range(15, 21))))
     cp_choices = {"8": "0xA000", "9": "0xA100"}
@@ -708,12 +732,15 @@ def raw_test_menu():
         print(translate('  7. 暗纹时序换算'))
         print(translate('  8. 0xA000 · CP RAM 离线实验'))
         print(translate('  9. 0xA100 · CP RAM 离线实验'))
+        print(translate(' 10. RAW + CP 联动测试准备'))
         print(translate('  0. 返回'))
         choice = input(translate('输入数字: ')).strip()
         if choice == "0":
             return
         if choice == "7":
             raw_timing_prompt()
+        elif choice == "10":
+            raw_combination_test()
         elif choice in cp_choices:
             path = prompt_path(translate('输入本地 FX30 6.01 cpapp-b.bin 路径（留空返回）: '))
             if path:
