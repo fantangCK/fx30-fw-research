@@ -10,11 +10,21 @@ compact spec, composition identity/linearity properties with synthetic stock.
 The camera-dependent inputs (stock U0D matrices) come from fx30_lmat.py for
 FX30 (static in cpapp-b.bin) or runtime DMA on a6700 - the math is identical.
 """
+import argparse
+import hashlib
+from pathlib import Path
 import re
 import struct
 import sys
 
-SPEC = "reference/wildcard/src/a6700_looks_compact_spec.h"
+REFERENCE = Path(__file__).resolve().parents[2] / "reference" / "wildcard" / "src"
+SPEC = REFERENCE / "a6700_looks_compact_spec.h"
+LMAT_PAGE = 0x01329000
+LMAT_GRID_OFFSET = 0xAA8
+LMAT_STRIDE = 768
+LMAT_BYTES = 576
+STOCK_SLOTS = (0, 2, 4, 6, 8)
+STOCK_SHA256 = "e210080cc0a73beeb888f1913a738386669c211cc6d6a8a942d174fe33fad76c"
 
 
 # ---------- exact ports ----------
@@ -170,7 +180,75 @@ def validate_u0d():
     return problems
 
 
+def build_lmat_fixture(capture, pack, output):
+    """Write pack coefficients into auxiliary slots in an isolated capture copy."""
+    pages = [
+        (capture / f"cp_cl_lmat_{va:08x}.bin").read_bytes()
+        for va in range(LMAT_PAGE, LMAT_PAGE + 0x7000, 0x1000)
+    ]
+    if any(len(page) != 4096 for page in pages):
+        raise ValueError("expected seven complete captured Lmat pages")
+    original = b"".join(pages)
+    start = LMAT_GRID_OFFSET
+    stock = [original[start + slot * LMAT_STRIDE: start + slot * LMAT_STRIDE + LMAT_BYTES]
+             for slot in STOCK_SLOTS]
+    if hashlib.sha256(b"".join(stock)).hexdigest() != STOCK_SHA256:
+        raise ValueError("captured stock slots differ from the reference baseline")
+
+    if pack == "fl2fl3":
+        text = (REFERENCE / "a6700_fl23_spec.h").read_text(encoding="utf-8")
+        block = text.split("FL23_U0D_SLOTS_NEW[FL23_U0D_SLOTS_LEN] = {", 1)[1].split("};", 1)[0]
+        block = re.sub(r"/\*.*?\*/|//[^\n]*", "", block, flags=re.S)
+        packed = bytes(int(value, 16) for value in re.findall(r"0x[0-9a-fA-F]+", block))
+        if len(packed) != 4 * LMAT_STRIDE:
+            raise ValueError("invalid FL2–FL3 coefficient size")
+        coefficients = [packed[i:i + LMAT_BYTES] for i in range(0, len(packed), LMAT_STRIDE)]
+    else:
+        text = SPEC.read_text(encoding="utf-8")
+        block = text.split(f"{pack.upper()}_U0D_Q14[7] = {{", 1)[1].split("};", 1)[0]
+        specs = [list(map(int, re.findall(r"-?\d+", line))) for line in block.splitlines() if "{" in line]
+        if len(specs) != 7 or any(len(entry) != 12 for entry in specs):
+            raise ValueError(f"invalid {pack} matrix specification")
+        stock_matrices = [struct.unpack("<288h", raw) for raw in stock]
+        coefficients = []
+        for s0, s1, w0, *matrix in specs:
+            rows = [matrix[i:i + 3] for i in range(0, 9, 3)]
+            composed = build_u0d_slot_q14((s0, s1, w0, rows), stock_matrices)
+            coefficients.append(struct.pack("<288h", *composed))
+
+    # Auxiliary indexes mirror the reference packs in this fixture. The FX30
+    # active look mapper is independent and is never modified by this command.
+    locations = [start + slot * LMAT_STRIDE for slot in range(22, 22 + len(coefficients))]
+    patched = bytearray(original)
+    for offset, raw in zip(locations, coefficients):
+        patched[offset:offset + LMAT_BYTES] = raw
+    with output.open("xb") as stream:
+        stream.write(patched)
+    readback = output.read_bytes()
+    if readback != patched:
+        raise OSError("coefficient readback differs from the expected fixture")
+    restored = bytearray(readback)
+    for offset in locations:
+        restored[offset:offset + LMAT_BYTES] = original[offset:offset + LMAT_BYTES]
+    if restored != original:
+        raise OSError("restoration did not reproduce the stock fixture")
+    print(f"{pack}: {len(coefficients)} Lmat slots written and read back; stock restore verified")
+    print(f"{output}: sha256={hashlib.sha256(readback).hexdigest()}")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture", nargs=3, metavar=("CAPTURE_DIR", "PACK", "OUTPUT"))
+    args = parser.parse_args()
+    if args.fixture:
+        capture, pack, output = args.fixture
+        if pack not in ("fuji", "leica", "fl2fl3"):
+            parser.error("PACK must be fuji, leica, or fl2fl3")
+        try:
+            build_lmat_fixture(Path(capture), pack, Path(output))
+        except (OSError, ValueError, IndexError) as exc:
+            parser.exit(1, f"FAIL: {exc}\n")
+        return 0
     g = validate_gamma()
     u = validate_u0d()
     for p in g + u:
