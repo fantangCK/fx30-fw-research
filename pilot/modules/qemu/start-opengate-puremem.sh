@@ -4,14 +4,20 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash $0 [--prepare-only] [--settle SECONDS]"
+    echo "Usage: bash $0 [--prepare-only] [--settle SECONDS] [--web] [--port PORT]"
 }
 
 prepare_only=0
 settle=20
+web_port=
 while (($#)); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
+        --web) web_port="${web_port:-8765}"; shift ;;
+        --port)
+            [[ $# -ge 2 && "$2" =~ ^[0-9]{1,5}$ ]] &&
+                (( 10#$2 >= 1 && 10#$2 <= 65535 )) || { usage >&2; exit 2; }
+            web_port=$((10#$2)); shift 2 ;;
         --prepare-only) prepare_only=1; shift ;;
         --settle)
             [[ $# -ge 2 && "$2" =~ ^([0-9]|[1-5][0-9]|60)$ ]] || { usage >&2; exit 2; }
@@ -24,16 +30,16 @@ die() { echo "[FAIL] $*" >&2; exit 1; }
 analysis=/root/fx30/fx30-qemu/runtime/analysis
 source_root="$analysis/menu-root"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-module="$repo/pilot/modules/opengate/build/pilot_opengate_qemu.so"
+module="${FX30_PILOT_OG_MODULE:-$repo/pilot/modules/opengate/build/pilot_opengate_qemu.so}"
 
 [[ $EUID == 0 ]] || die "Run as root inside WSL Ubuntu."
 [[ "$(stat -f -c %T "$analysis")" == ext2/ext3 ]] || die "The QEMU workspace must be on WSL ext4."
 [[ -f "$source_root/system/vmlinux.bin" && -f "$source_root/simulation/ui-card.fat" ]] ||
     die "The staged FX30 QEMU root or its test card is missing."
 [[ -f "$analysis/ui-originals/appFw.so" ]] || die "Missing pristine appFw.so."
-[[ -f "$source_root/usr/lib/pilot_fx30.so" ]] || die "Missing QEMU pilot_fx30.so framework in menu-root."
 [[ -f "$module" ]] || die "Missing QEMU opengate module: $module"
-[[ -x /root/qemu/kit/navdriver.py || -f /root/qemu/kit/navdriver.py ]] || die "Missing /root/qemu/kit/navdriver.py."
+kit="$repo/qemu/kit"
+[[ -f "$kit/navdriver.py" ]] || die "Missing $kit/navdriver.py."
 
 if (( ! prepare_only )); then
     exec 9>/tmp/fx30-pilot-og.lock
@@ -65,6 +71,9 @@ trap 'exit 143' TERM
 
 mkdir -p "$run/build"
 echo "Preparing $run"
+bash "$repo/pilot/modules/qemu/build-sd-modules.sh" "$source_root" "$run/build"
+PILOT_A6700_SYSROOT="$source_root" bash "$repo/pilot/modules/raw/build.sh" "$run/build/raw.so"
+PILOT_A6700_SYSROOT="$source_root" bash "$repo/pilot/modules/burst/build.sh" "$run/build/burst.so"
 python3 "$repo/pilot/modules/qemu/patch-appfw-pilot.py" \
     "$analysis/ui-originals/appFw.so" "$run/build/appFw.pilot.so" \
     --audit "$run/build/pilot-patch-audit.json" >/dev/null
@@ -72,7 +81,9 @@ sha_check "$pilot_ap" "$run/build/appFw.pilot.so"
 
 cp -a --reflink=auto -- "$source_root" "$scratch/root"
 root="$scratch/root"
+bash "$repo/pilot/modules/qemu/build-pilot-observer.sh" "$analysis/../.." "$root/simulation/menu-observe.so"
 install -m 0555 "$run/build/appFw.pilot.so" "$root/usr/lib/appFw.so"
+install -m 0555 "$run/build/pilot_fx30.so" "$root/usr/lib/pilot_fx30.so"
 
 python3 - "$root/simulation/session.sh" <<'PY'
 import sys
@@ -80,19 +91,23 @@ from pathlib import Path
 
 path = Path(sys.argv[1])
 text = path.read_text()
-marker = "export FX30_NATIVE_STILL=1\n"
+marker = 'export LD_PRELOAD="/simulation/menu-observe.so /simulation/file-media-config.so"'
 if text.count(marker) != 1:
-    raise SystemExit("Expected one FX30_NATIVE_STILL line in session.sh")
+    raise SystemExit("Expected one standard menu observer preload")
+text = text.replace("export FX30_NATIVE_STILL=1\n", "")
 if "PILOT_OG_QEMU_TEST" not in text:
-    text = text.replace(marker, marker + "export PILOT_OG_QEMU_TEST=1\n", 1)
+    text = text.replace(marker, "export PILOT_OG_QEMU_TEST=1\n" + marker, 1)
 path.write_text(text)
 PY
 
 card="$root/simulation/ui-card.fat"
 mount -o loop "$card" "$mnt"
-[[ -f "$mnt/PILOT/MENUUI.SO" ]] || die "Test card does not contain PILOT/MENUUI.SO."
+mkdir -p "$mnt/PILOT"
+install -m 0555 "$run/build/pilot_menu_ui_fx30.so" "$mnt/PILOT/MENUUI.SO"
 install -m 0555 "$module" "$mnt/PILOT/OPENGATE.SO"
-printf '%s\n' '{"modules":["menuui.so","opengate.so"]}' > "$mnt/PILOT/MODULES.JSN"
+install -m 0555 "$run/build/raw.so" "$mnt/PILOT/RAW.SO"
+install -m 0555 "$run/build/burst.so" "$mnt/PILOT/BURST.SO"
+printf '%s\n' '{"modules":["menuui.so","opengate.so","raw.so","burst.so"]}' > "$mnt/PILOT/MODULES.JSN"
 sync
 module_sha="$(sha256sum "$module" | awk '{print $1}')"
 card_sha="$(sha256sum "$mnt/PILOT/OPENGATE.SO" | awk '{print $1}')"
@@ -110,13 +125,21 @@ echo "Module: $module"
 sha256sum "$module"
 (( prepare_only )) && exit 0
 
-FX30_NAV_INITRD="$initrd" FX30_NAV_BOOTSEQ=/nonexistent-no-bootseq-default \
-    setsid nohup python3 -u /root/qemu/kit/navdriver.py "$run" --seconds "$settle" \
+nav_env=(FX30_MENU_SWIPE=0)
+if [[ -n "$web_port" ]]; then
+    nav_env=(FX30_WEB_PORT="$web_port" FX30_MENU_SWIPE=1 FX30_WEB_PILOT=1)
+fi
+env -u FX30_WEB_PORT -u FX30_RAMFX_MENU_SWIPE "${nav_env[@]}" \
+    FX30_NAV_INITRD="$initrd" FX30_NAV_BOOTSEQ=/nonexistent-no-bootseq-default \
+    setsid nohup python3 -u "$kit/navdriver.py" "$run" --seconds "$settle" \
     > "$run/navdriver.log" 2>&1 < /dev/null &
 
 echo "Navigator: $run/navdriver.log"
 echo "Console:   $run/console.log"
-echo "No bootseq is installed. Complete the first-run wizard manually with:"
-echo "  python3 /root/qemu/kit/keypad.py"
+if [[ -n "$web_port" ]]; then
+    echo "Web console: http://127.0.0.1:$web_port/"
+fi
+echo "No bootseq is installed. Complete first-run setup with the browser controls or:"
+echo "  python3 '$kit/keypad.py'"
 echo "After the shooting screen is up, pure-memory controls can be triggered with SHX files:"
 echo "  /tmp/pilot-og-apply, /tmp/pilot-og-apply-full, /tmp/pilot-og-violate-{fps,rec25,rec24,proxy,fmt}, /tmp/pilot-og-stock"

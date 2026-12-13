@@ -62,3 +62,16 @@ pilot/
 ```bash
 git submodule update --init --recursive pilot/upstream
 ```
+
+## Pilot Video Modes 模块 · OG / HD OS
+
+`pilot/modules/opengate/build.sh` 生成 `pilot_opengate.so`，需要 Pilot 的菜单和 CP 内存 API。机内操作使用 Pilot 自己的状态机，切换 OG 与 HD OS 时先恢复当前模式。
+
+| 菜单 | 规格与操作 |
+|---|---|
+| Open Gate | XAVC S 4K 23.98p（NTSC）或 25p（PAL）。选择不匹配的制式会拒绝写入。 |
+| OG Recording Quality | 已启用 OG 且格式、帧率、Proxy 和 S&Q 状态正确时，选择 60M 4:2:0、100M 4:2:0 或 4:2:2。4:2:2 为 NTSC 100M、PAL 140M。写入后读回，不匹配时尝试恢复原值。 |
+| Oversampling | HD 59.94p（NTSC）或 50p（PAL），CP 改动复用既有 HD OS 引擎。录制使用原厂 XAVC S HD 对应帧率和码率设置。 |
+| Restore Stock | 恢复当前模式的 CP/AP 改动。测试结束后核对原厂录制设置。 |
+
+HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL 不在本次模块验收范围。真机与 QEMU 测试构建分开，制品编译通过后仍需分别确认菜单、读回和恢复。真机样片另验。部署前核对 [Pilot SD 工具](sd.md)。

@@ -106,7 +106,6 @@ enum layer_bit { L_TABLES = 1, L_RECS = 2, L_OUTSZ = 4, L_AVCAM = 8,
 static const PilotApi *g_api;
 static const PilotCpMemApi *cp;
 static int g_mode = VM_STOCK;
-static int g_desired = VM_STOCK;
 static int g_screen = 1;
 static volatile int g_busy;
 static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -971,7 +970,6 @@ static void qemu_control_locked(void)
     if (access("/tmp/pilot-og-apply", F_OK) == 0) {
         (void)unlink("/tmp/pilot-og-apply");
         g_qemu_puremem = 1;
-        g_desired = VM_OG4K;
         int rc = transition_locked(VM_OG4K);
         vlogf("qemu control apply", rc);
         vlog_state("qemu apply state");
@@ -979,7 +977,6 @@ static void qemu_control_locked(void)
     if (access("/tmp/pilot-og-apply-full", F_OK) == 0) {
         (void)unlink("/tmp/pilot-og-apply-full");
         g_qemu_puremem = 0;
-        g_desired = VM_OG4K;
         int rc = transition_locked(VM_OG4K);
         vlogf("qemu control apply-full", rc);
         vlog_state("qemu apply-full state");
@@ -1053,11 +1050,19 @@ static void *og_monitor_thread(void *arg)
 }
 
 /* ---------- menu ---------- */
-static const char *const kModes[] = {"Stock", "4K Open Gate (24/25p)", "HD oversample 50/60p"};
+struct mode_choice {
+    int mode;
+    unsigned region;
+};
+static const struct mode_choice og_ntsc = {VM_OG4K, 0};
+static const struct mode_choice og_pal = {VM_OG4K, 1};
+static const struct mode_choice os_ntsc = {VM_HDOS, 0};
+static const struct mode_choice os_pal = {VM_HDOS, 1};
 
 static void on_apply(PilotUiOption *opt, void *user)
 {
-    (void)user;
+    const struct mode_choice *choice = user;
+    const int desired = choice ? choice->mode : VM_STOCK;
     (void)pilot_ui_show_busy("Switching video mode");
     pthread_mutex_lock(&g_state_lock);
     if (g_busy) {
@@ -1067,26 +1072,32 @@ static void on_apply(PilotUiOption *opt, void *user)
         return;
     }
     g_busy = 1;
-    int desired = g_desired;
-    int rc = transition_locked(desired);
+    int rc;
+    if (choice && !og_resolve_cells())
+        rc = -77;
+    else if (choice && fx_region() != choice->region)
+        rc = -79;
+    else
+        rc = transition_locked(desired);
     g_busy = 0;
     pthread_mutex_unlock(&g_state_lock);
     (void)pilot_ui_hide_busy();
     if (rc == 0) {
         if (desired == VM_OG4K) {
-            opt->action_text = "OG active";
+            opt->action_text = "Applied";
             toast("Open Gate 3:2 - XAVC S 4K 23.98p/25p only");
         } else if (desired == VM_HDOS) {
-            opt->action_text = "HD OS active";
+            opt->action_text = "Applied";
             toast("HD oversample - 50p/59.94p paths only");
         } else {
-            opt->action_text = "Stock active";
+            opt->action_text = "Restored";
             toast("Video mode: stock");
         }
         vlogf("mode switched to", desired);
     } else {
-        opt->action_text = "Failed; rolled back";
-        if (rc == -71) toast("Open Gate refused: exit S&Q first");
+        opt->action_text = "Failed";
+        if (rc == -79 && choice) toast(choice->region == 0 ? "Requires NTSC" : "Requires PAL");
+        else if (rc == -71) toast("Open Gate refused: exit S&Q first");
         else if (rc == -72) toast("Open Gate refused: turn Proxy Recording off");
         else if (rc == -73 || rc == -74) toast("Open Gate refused: cannot set XAVC S 4K rate");
         else if (rc == -75 || rc == -76) toast("Open Gate refused: cannot set record quality");
@@ -1096,6 +1107,35 @@ static void on_apply(PilotUiOption *opt, void *user)
         else toast("Video mode switch failed - rolled back");
         vlogf("mode switch failed", rc);
     }
+}
+
+/* These are values in the stock XAVC S 4K recording-quality bank. */
+static void on_og_quality(PilotUiOption *opt, void *user)
+{
+    const unsigned choice = (unsigned)(intptr_t)user;
+    pthread_mutex_lock(&g_state_lock);
+    if (g_mode != VM_OG4K || !og_resolve_cells() ||
+        *g_cell_fmt != FX_FMT_XAVC_S_4K || *g_cell_proxy != 1 ||
+        *g_cell_expo == 2 || *g_cell_region > 1 ||
+        !rate_ok_for_region(*g_cell_fps, *g_cell_region)) {
+        opt->action_text = "Enable matching OG mode first";
+    } else {
+        const int pal = *g_cell_region == 1;
+        const uint32_t value = choice == 0 ? FX_REC_60M :
+                               choice == 1 ? FX_REC_100M420 :
+                               pal ? FX_REC_140M422 : FX_REC_100M422;
+        const fx_get_fn get = fx_get(pal ? FX_REC_S4K25_GET : FX_REC_S4K24_GET);
+        const fx_set_fn set = fx_set(pal ? FX_REC_S4K25_SET : FX_REC_S4K24_SET);
+        const uint32_t before = get();
+        if (before != value) set(value);
+        if (get() == value) {
+            opt->action_text = "Applied";
+        } else {
+            if (get() != before) set(before);
+            opt->action_text = get() == before ? "Failed; restored" : "Restore failed";
+        }
+    }
+    pthread_mutex_unlock(&g_state_lock);
 }
 
 static void on_check(PilotUiOption *opt, void *user)
@@ -1114,11 +1154,16 @@ static void on_check(PilotUiOption *opt, void *user)
     } else opt->action_text = st;
 }
 
-static void on_mode(PilotUiOption *opt, void *user)
+static void on_mode_status(PilotUiOption *opt, void *user)
 {
     (void)user;
     pthread_mutex_lock(&g_state_lock);
-    g_desired = opt->value;
+    if (g_mode == VM_OG4K)
+        opt->action_text = "4K OG";
+    else if (g_mode == VM_HDOS)
+        opt->action_text = "HD OS";
+    else
+        opt->action_text = "Stock";
     pthread_mutex_unlock(&g_state_lock);
 }
 
@@ -1149,17 +1194,53 @@ static void on_qemu_puremem(PilotUiOption *opt, void *user)
 }
 #endif
 
-static PilotUiOption g_opts[] = {
-    {.label = "Video mode", .kind = PILOT_UI_OPT_ENUM, .value = 0,
-     .choices = kModes, .choice_count = 3, .on_change = on_mode},
+static PilotUiOption g_og_quality_opts[] = {
+    {.label = "60M 4:2:0", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "Apply", .on_change = on_og_quality},
+    {.label = "100M 4:2:0", .kind = PILOT_UI_OPT_ACTION, .user = (void *)(intptr_t)1,
+     .action_text = "Apply", .on_change = on_og_quality},
+    {.label = "4:2:2", .kind = PILOT_UI_OPT_ACTION, .user = (void *)(intptr_t)2,
+     .action_text = "NTSC 100M / PAL 140M", .on_change = on_og_quality},
+};
+
+static PilotUiOption g_og_opts[] = {
+    {.label = "XAVC S 4K 23.98p (NTSC)", .kind = PILOT_UI_OPT_ACTION,
+     .user = (void *)&og_ntsc, .action_text = "Apply", .on_change = on_apply},
+    {.label = "XAVC S 4K 25p (PAL)", .kind = PILOT_UI_OPT_ACTION,
+     .user = (void *)&og_pal, .action_text = "Apply", .on_change = on_apply},
+    {.label = "OG Recording Quality", .kind = PILOT_UI_OPT_SUBMENU,
+     .sub_options = g_og_quality_opts,
+     .sub_count = sizeof(g_og_quality_opts) / sizeof(g_og_quality_opts[0])},
     {.label = "3:2 rear screen", .kind = PILOT_UI_OPT_BOOL, .value = 1, .on_change = on_screen},
     {.label = "Enforcer monitor", .kind = PILOT_UI_OPT_BOOL, .value = 1, .on_change = on_enforcer},
 #ifdef PILOT_OG_QEMU_TEST
     {.label = "QEMU skip sensor patches", .kind = PILOT_UI_OPT_BOOL, .value = 0,
      .on_change = on_qemu_puremem},
 #endif
-    {.label = "Apply selected mode", .kind = PILOT_UI_OPT_ACTION, .action_text = "Apply", .on_change = on_apply},
-    {.label = "Check output state", .kind = PILOT_UI_OPT_ACTION, .action_text = "Read", .on_change = on_check},
+};
+
+static PilotUiOption g_os_opts[] = {
+    {.label = "HD OS 59.94p (NTSC)", .kind = PILOT_UI_OPT_ACTION,
+     .user = (void *)&os_ntsc, .action_text = "Apply", .on_change = on_apply},
+    {.label = "HD OS 50p (PAL)", .kind = PILOT_UI_OPT_ACTION,
+     .user = (void *)&os_pal, .action_text = "Apply", .on_change = on_apply},
+    {.label = "HD Recording Quality", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "Use stock Record Setting"},
+    {.label = "2K OS (2048x1080)", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "Unavailable"},
+};
+
+static PilotUiOption g_opts[] = {
+    {.label = "Open Gate (OG)", .kind = PILOT_UI_OPT_SUBMENU,
+     .sub_options = g_og_opts, .sub_count = sizeof(g_og_opts) / sizeof(g_og_opts[0])},
+    {.label = "Oversampling (OS)", .kind = PILOT_UI_OPT_SUBMENU,
+     .sub_options = g_os_opts, .sub_count = sizeof(g_os_opts) / sizeof(g_os_opts[0])},
+    {.label = "Restore Stock", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "Restore", .on_change = on_apply},
+    {.label = "Mode state", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "Read", .on_change = on_mode_status},
+    {.label = "Check CP output", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "Read", .on_change = on_check},
 };
 
 __attribute__((visibility("default")))
