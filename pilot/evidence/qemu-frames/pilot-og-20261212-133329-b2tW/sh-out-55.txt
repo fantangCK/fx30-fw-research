@@ -1,0 +1,78 @@
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+echo STATE; grep -aE "State|Threads|SigQ" /proc/230/status; echo SETTERS; /s
+imulation/menu-readmem /proc/230/mem 0x43afb08 8 appFw.so; /simulation/menu-read
+mem /proc/230/mem 0x43d7418 8 appFw.so; /simulation/menu-readmem /proc/230/mem 0
+x43f3520 8 appFw.so; /simulation/menu-readmem /proc/230/mem 0x43e9d38 8 appFw.so
+; /simulation/menu-readmem /proc/230/mem 0x43e60f8 8 appFw.so; rc=$?; echo; echo
+ FX30_DONE_492b0c36a2d3f22f:$rc
+STATE
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS SND_MSG_OTHER tid=332 dest=0x8280074d code=0x619c bytes=16 source=0x9088076b caller=0x7f6395f208
+OBS SND_MSG_OTHER tid=332 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa287a368
+OBS SND_MSG_OTHER tid=256 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa287a620
+OBS SND_MSG_OTHER tid=256 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa287a7d4
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=25 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=17 enter caller=/usr/lib/appFw.so+0x16f1de4
+State:	S (sleeping)
+Threads:	195
+SigQ:	0/13961
+SETTERS
+READMEM /proc/230/mem address=7f66620b08 bytes=8
+0000007f66620b08: c0 58 a2 40 7e 00 00 00
+READMEM /proc/230/mem address=7f66648418 bytes=8
+0000007f66648418: d4 5c a2 40 7e 00 00 00
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=17 result=0 reply_code=0x15 bytes=28
+OBS SND_MSG_OTHER tid=332 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa287a368
+OBS SND_MSG_OTHER tid=256 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa287a620
+OBS SND_MSG_OTHER tid=256 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa287a7d4
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=25 enter caller=/usr/lib/appFw.so+0x16f1de4
+READMEM /proc/230/mem address=7f66664520 bytes=8
+0000007f66664520: 40 5c a2 40 7e 00 00 00
+READMEM /proc/230/mem address=7f6665ad38 bytes=8
+0000007f6665ad38: 90 5c a2 40 7e 00 00 00
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=4 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=4 result=-1022 reply_code=0 bytes=0
+OBS SND_MSG_OTHER tid=332 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa287a368
+OBS SND_MSG_OTHER tid=256 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa287a620
+OBS SND_MSG_OTHER tid=256 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa287a7d4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=0 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=0 result=0 reply_code=0x15 bytes=28
+READMEM /proc/230/mem address=7f666570f8 bytes=8
+0000007f666570f8: 90 58 a2 40 7e 00 00 00
+
+FX30_DONE_492b0c36a2d3f22f:0
+/ # OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=7 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=7 result=0 reply_code=0x15 bytes=28
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=1 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=1 result=-1022 reply_code=0 bytes=0
+OBS SND_MSG_OTHER tid=332 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa287a368
+OBS SND_MSG_OTHER tid=256 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa287a620
+OBS SND_MSG_OTHER tid=256 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa287a7d4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000

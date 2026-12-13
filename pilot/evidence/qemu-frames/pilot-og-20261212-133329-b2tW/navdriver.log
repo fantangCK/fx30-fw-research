@@ -1,0 +1,37 @@
+READY, settling 20s
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/pilot-og-20261212-133329-b2tW/frame-000-initial.ppm
+NAVLOOP_START
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/pilot-og-20261212-133329-b2tW/frame-001-enter.ppm
+KEY DELETE 1 rc 0 attempt 0
+KEY DELETE 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/pilot-og-20261212-133329-b2tW/frame-002-delete.ppm
+KEY EXPOSURE_MODE 1 rc 0 attempt 0
+KEY EXPOSURE_MODE 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/pilot-og-20261212-133329-b2tW/frame-003-exposure_mode.ppm
+KEY ENTER 1 rc 0 attempt 0
+KEY ENTER 0 rc 0 attempt 0
+DUMPED /root/fx30/fx30-qemu/runtime/analysis/menu-runs/pilot-og-20261212-133329-b2tW/frame-004-enter.ppm
+SHX_EXEC len 37
+SHX_DONE rc 0
+IMLOG rc 1 lines 0 /root/fx30/fx30-qemu/runtime/analysis/menu-runs/pilot-og-20261212-133329-b2tW/imlog-000.txt
+SHX_EXEC len 28
+SHX_DONE rc 0
+SHX_EXEC len 377
+SHX_DONE rc 0
+SHX_EXEC len 375
+SHX_DONE rc 0
+SHX_EXEC len 43
+SHX_DONE rc 0
+SHX_EXEC len 118
+SHX_DONE rc 0
+SHX_EXEC len 45
+SHX_DONE rc 0
+SHX_EXEC len 122
+SHX_DONE rc 0
+SHX_EXEC len 37
+SHX_DONE rc 0
+SHX_EXEC len 304
+SHX_DONE rc 0
+NAVLOOP_END quit

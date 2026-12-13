@@ -1,0 +1,45 @@
+sult=0 reply_code=0x15 bytes=28
+echo REC25_TEST; grep -a opengate /tmp/im.log; echo REC25CELL; /simulation/m
+enu-readmem /proc/230/mem 0x831dd4c 4 appFw.so; rc=$?; echo; echo FX30_DONE_465e
+47b91e477c47:$rc
+REC25_TEST
+OBS SND_MSG_OTHER tid=332 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa287a368
+OBS SND_MSG_OTHER tid=256 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa287a620
+OBS SND_MSG_OTHER tid=256 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa287a7d4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=0 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=0 result=0 reply_code=0x15 bytes=28
+opengate: ready (RAM-only; XAVC S 4K 23.98p/25p only)
+opengate: qemu test: sensor/encoder layers skipped
+opengate: qemu control apply rc=0
+opengate: qemu apply state mode=1 fmt=7 fps=3 rec25=22 rec24=22 proxy=1 region=1 expo=1
+opengate: qemu fps violation injected mode=1 fmt=7 fps=2 rec25=22 rec24=22 proxy=1 region=1 expo=1
+opengate: monitor corrected frame rate
+opengate: qemu rec25 violation injected mode=1 fmt=7 fps=3 rec25=16 rec24=22 proxy=1 region=1 expo=1
+opengate: monitor corrected 25p quality
+REC25CELL
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=7 enter caller=/usr/lib/appFw.so+0x16f1de4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=7 result=0 reply_code=0x15 bytes=28
+OBS SND_MSG_OTHER tid=332 dest=0x8288076c code=0 bytes=40 source=0x8288076c caller=0x7fa287a368
+OBS SND_MSG_OTHER tid=256 dest=0x8280074d code=0 bytes=12 source=0x8288076c caller=0x7fa287a620
+OBS SND_MSG_OTHER tid=256 dest=0x8280084e code=0 bytes=8 source=0x8288076c caller=0x7fa287a7d4
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=25 enter caller=/usr/lib/appFw.so+0x16f1de4
+READMEM /proc/230/mem address=7f6a58ed4c bytes=4
+0000007f6a58ed4c: 12 00 00 00
+
+FX30_DONE_465e47b91e477c47:0
+/ # OBS SND_SYNC_OTHER tid=475 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS SND_MSG_OTHER tid=233 dest=0x5503e0 code=0x15 bytes=28 source=0x830128 caller=0x7f63962784
+OBS SND_MSG_PAYLOAD tid=233 dest=0x5503e0 code=0x15 payload=000015000000000000000000000000000000000000000000
+OBS KEY_RECV tid=332 pid=230 code=0x150000 status=0 bytes=28
+OBS RCV_MSG_TMO tid=332 queue=0x5503e0 timeout=25 result=0 reply_code=0x15 bytes=28
+OBS SND_SYNC_OTHER tid=468 dest=0x3e014d code=0 bytes=112 source=0xa5a5a5a5 caller=0x7fb7e8dae4
+OBS RCV_MSG_WAIT tid=332 queue=0x5503e0 timeout=5 enter caller=/usr/lib/appFw.so+0x16f1de4
