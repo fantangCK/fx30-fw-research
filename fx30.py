@@ -17,6 +17,8 @@ import fx30_tool as core
 from fx30_i18n import translate
 
 
+# --- Shared prompts and Windows USB setup ---
+
 def clear_screen():
     if sys.stdout.isatty():
         os.system("cls" if os.name == "nt" else "clear")
@@ -62,6 +64,20 @@ def uninstall_libusbk():
     ])
     input(translate('\n按回车返回。'))
 
+
+
+def prompt_path(prompt):
+    return input(prompt).strip().strip('"')
+
+
+def prompt_card_root():
+    answer = prompt_path(translate('输入 SD 卡根路径（例如 F:\\，留空取消）: '))
+    if len(answer) == 2 and answer[1] == ":":
+        answer += "\\"
+    return answer
+
+
+# --- RAM-only operations and developer tools ---
 
 FEATURE_ITEMS = [
     {
@@ -212,47 +228,7 @@ def dev_menu():
         execute(choice, DEV_BY_ID)
 
 
-def menu():
-    while True:
-        clear_screen()
-        print("=" * 64)
-        print(translate('FX30（RAM-only / 可逆）'))
-        print("=" * 64)
-        print(translate('  1. 下载 Zadig'))
-        print(translate('  2. 检查环境'))
-        print(translate('  3. 功能解锁'))
-        print(translate('  4. 开发选项（仅做开发使用）'))
-        print(translate('  5. 卸载 libusbK'))
-        print(translate('  6. 切换到 Flash（持久化工具）'))
-        print('  7. Language / 语言')
-        print(translate('  0. 关闭'))
-        print("-" * 64)
-
-        choice = input(translate('输入数字: ')).strip()
-        if choice == "1":
-            if confirm_execution(translate('下载 Zadig'), translate('打开 Zadig 官方下载页。请在浏览器里自行下载。')):
-                download_zadig()
-        elif choice == "2":
-            if confirm_execution(translate('检查环境'), translate('检查本机 Python、PMCA、USB 环境和相机连接状态。')):
-                core.run_env_check()
-                input(translate('\n按回车返回。'))
-        elif choice == "3":
-            feature_menu()
-        elif choice == "4":
-            dev_menu()
-        elif choice == "5":
-            if confirm_execution(translate('卸载 libusbK'), translate('需要管理员 PowerShell。脚本会删除检测到的 libusbK 驱动包。')):
-                uninstall_libusbk()
-        elif choice == "6":
-            flash_menu()
-        elif choice == "7":
-            language_menu()
-        elif choice == "0":
-            return 0
-        else:
-            print(translate('无效选择。'))
-            input(translate('按回车继续。'))
-
+# --- Flash: PDT and firmware operations ---
 
 FLASH_ITEMS = [
     {
@@ -463,135 +439,6 @@ FLASH_ITEMS = [
 FLASH_BY_ID = {str(item["num"]): item for item in FLASH_ITEMS}
 
 
-PILOT_ITEMS = [
-    {
-        "num": 1,
-        "command": "PILOT: plan",
-        "description": '查看 SD 卡部署流程和验证边界。',
-        "notice": '只显示流程，不连接相机，不写 SD 卡或固件。',
-        "args": ["plan"],
-    },
-    {
-        "num": 2,
-        "command": "PILOT: doctor",
-        "description": '检查本地 Pilot 工具和 FX30 参考映射。',
-        "notice": '只检查本地文件，不连接相机。',
-        "args": ["doctor"],
-    },
-    {
-        "num": 3,
-        "command": "PILOT: sd-list",
-        "description": '读取 SD 卡 /pilot/modules.json 模块列表。',
-        "notice": '只读取 SD 卡，不修改 SD 卡或相机。SD 卡建议使用 exFAT。',
-        "args": ["sd-list"],
-        "card": True,
-    },
-    {
-        "num": 4,
-        "command": "PILOT: sd-deploy",
-        "description": '校验并部署指定的兼容 Pilot 模块。',
-        "notice": '写入所选 SD 卡的 /pilot 目录并更新 modules.json；备份已有同名模块及清单。不安装 Pilot 框架。',
-        "args": ["sd-deploy"],
-        "card": True,
-    },
-    {
-        "num": 5,
-        "command": "PILOT: sd-logs",
-        "description": '导出 SD 卡上的 Pilot 日志。',
-        "notice": '只读取 SD 卡日志并保存到本地 pilot/local。',
-        "args": ["sd-logs"],
-        "card": True,
-    },
-    {
-        "num": 6,
-        "command": "PILOT: fw-check",
-        "description": '核对本地 appFw.so 的大小与 SHA-256。',
-        "notice": '只读本地文件。参考映射版本标为 unknown，哈希命中不代表真机兼容。',
-        "args": ["fw-check"],
-    },
-    {
-        "num": 7,
-        "command": "PILOT: still-read",
-        "description": '从 FX30 PDT 快照读取 RAW 压缩与连拍模式。',
-        "notice": '只读取本地 FX30 快照。识别到设置值不代表已经验证出片或连拍速度。',
-        "args": ["still-read"],
-    },
-]
-
-PILOT_BY_ID = {str(item["num"]): item for item in PILOT_ITEMS}
-
-
-def prompt_path(prompt):
-    return input(prompt).strip().strip('"')
-
-
-def prompt_card_root():
-    answer = prompt_path(translate('输入 SD 卡根路径（例如 F:\\，留空取消）: '))
-    if len(answer) == 2 and answer[1] == ":":
-        answer += "\\"
-    return answer
-
-
-def execute_pilot(choice):
-    item = PILOT_BY_ID.get(choice)
-    if item is None:
-        print(translate('无效选择。'))
-        input(translate('按回车继续。'))
-        return
-
-    args = list(item["args"])
-    notice = translate(item["notice"])
-    if item.get("card"):
-        card = prompt_card_root()
-        if not card:
-            return
-        args.extend(["--card", card])
-        notice += f"{translate('\n目标 SD 卡：')}{card}"
-    if args[0] == "sd-deploy":
-        module = prompt_path(translate('输入兼容的 Pilot .so 路径（留空取消）: '))
-        if not module:
-            return
-        digest = input(translate('输入来自可信来源的模块 SHA-256: ')).strip()
-        args.extend([module, "--sha256", digest])
-        if core.run_pilot([*args, "--dry-run"]) != 0:
-            input(translate('\n按回车返回。'))
-            return
-        notice += f"{translate('\n模块：')}{module}\nSHA-256: {digest}"
-        args.append("--yes")
-    elif args[0] == "fw-check":
-        image = prompt_path(translate('输入本地 appFw.so 路径（留空取消）: '))
-        if not image:
-            return
-        args.append(image)
-    elif args[0] == "still-read":
-        snapshot = prompt_path(translate('输入本地 FX30 PDT 快照路径（留空取消）: '))
-        if not snapshot:
-            return
-        args.append(snapshot)
-
-    action = f'{item["command"]} --- {translate(item["description"])}'
-    if confirm_execution(action, notice):
-        core.run_pilot(args)
-        input(translate('\n按回车返回。'))
-
-
-def pilot_menu():
-    while True:
-        clear_screen()
-        print("=" * 64)
-        print(translate('Pilot SD 卡 / 离线固件检查'))
-        print("=" * 64)
-        print(translate('SD 部署需要相机已安装兼容的 Pilot 框架。不连接 USB，不写固件。'))
-        print("-" * 64)
-        for item in PILOT_ITEMS:
-            print_feature_row(item["num"], item["command"], item["description"])
-        print(translate('  0. 返回'))
-
-        choice = input(translate('输入数字: ')).strip()
-        if choice == "0":
-            return
-        execute_pilot(choice)
-
 
 def execute_flash(choice):
     if choice == "2":
@@ -658,6 +505,8 @@ def flash_feature_menu():
         execute_flash(choice)
 
 
+# --- RAW format and timing tests ---
+
 def raw_timing_prompt():
     print(translate('  1. 平均暗纹间距'))
     print(translate('  2. 暗纹数量和首末中心行号'))
@@ -694,61 +543,439 @@ def raw_timing_prompt():
     input(translate('\n按回车返回。'))
 
 
+def raw_camera_test():
+    """ADC14 A/B test: PDT raw-format byte (persistent) plus CP enum-table force (RAM-only,
+    one-time USB helper). The CP writes are 0xa000 (ADC14 candidate) / 0xa100 (ADC12 control)
+    into the stills-mode enum table, with a read-only probe and a converging restore."""
+    adc14_phases = {"3": "probe", "4": "force-a000", "5": "force-a100", "6": "restore"}
+    while True:
+        clear_screen()
+        print(translate('真机 ADC14 对照（PDT 注入/恢复 + CP 枚举表 0xa000/0xa100 写入）'))
+        print(translate('顺序要点：PDT 是持久写入，先做并可冷启动；CP 强制仅 RAM，冷启动即失效，'))
+        print(translate('必须在拍摄前最后一个 USB 会话写入，且拍摄前不得冷启动。'))
+        print(translate('  1. PDT：写入 Lossless（0x913A2=01，持久）'))
+        print(translate('  2. PDT：恢复 Compressed（0x913A2=05，持久）'))
+        print(translate('  3. CP：probe 枚举表状态（只读）'))
+        print(translate('  4. CP：强制 0xa000（ADC14 候选，RAM-only）'))
+        print(translate('  5. CP：强制 0xa100（ADC12 对照，RAM-only）'))
+        print(translate('  6. CP：恢复 stock（任意强制态收敛）'))
+        print(translate('  7. 完整交互式 A/B 流程（probe→强制→拍摄→对照→恢复，推荐）'))
+        print(translate('  8. 实拍暗纹时序换算（拍摄后测量工具）'))
+        print(translate('  0. 返回'))
+        choice = input(translate('输入数字: ')).strip()
+        if choice == "0":
+            return
+        if choice in ("1", "2"):
+            item = FLASH_BY_ID["17" if choice == "1" else "20"]
+            if confirm_execution(item["command"], item["notice"]):
+                core.run_tool(item["script"], item["args"])
+                input(translate('按回车继续。'))
+        elif choice in adc14_phases:
+            notice = ('CP 枚举表写入通过一次性 USB helper 完成，带旧值守卫与写后读回；'
+                      '仅改 RAM，冷启动可还原。仍属实验性写入。')
+            if confirm_execution("fx30_adc14_test.py " + adc14_phases[choice], notice):
+                core.run_tool("fx30_adc14_test.py", [adc14_phases[choice]])
+                input(translate('按回车继续。'))
+        elif choice == "7":
+            notice = ('完整 A/B 流程会多次连接/断开 USB 并引导拍摄两组照片；'
+                      '中途按提示操作，切勿在强制后冷启动。')
+            if confirm_execution("fx30_adc14_test.py run", notice):
+                core.run_tool("fx30_adc14_test.py", ["run"])
+                input(translate('按回车继续。'))
+        elif choice == "8":
+            print(translate('冷启动后固定光源和曝光拍单张 RAW，并测量暗纹。'))
+            if input(translate('输入 Y 继续换算，其他输入返回: ')).strip().lower() == "y":
+                raw_timing_prompt()
+
+
 def raw_combination_test():
     profiles = (
+        (None, None, "0xA000"),
+        (None, None, "0xA100"),
         ("Lossless", "0x01", "0xA000"),
         ("Lossless", "0x01", "0xA100"),
         ("Uncompressed", "0x00", "0xA000"),
         ("Uncompressed", "0x00", "0xA100"),
     )
-    print(translate('联动测试准备。当前可执行 CP 离线预检。'))
+    print(translate('CP 离线预检。可选单独模式或带 RAW 格式的对照组合。'))
     for number, (raw_format, _, mode) in enumerate(profiles, 1):
-        print(f"  {number}. {raw_format} + {mode}")
+        label = f"{raw_format} + {mode}" if raw_format else mode
+        print(f"  {number}. {label}")
     print(translate('  0. 返回'))
     choice = input(translate('输入数字: ')).strip()
-    if choice not in ("1", "2", "3", "4"):
+    profile = {str(number): item for number, item in enumerate(profiles, 1)}.get(choice)
+    if profile is None:
         return
-    raw_format, pdt_value, mode = profiles[int(choice) - 1]
-    print(f"RAW: {raw_format} (PDT 0x913A2 = {pdt_value}) | CP: {mode}")
-    print(translate('真机联动待验证。先关联单拍模式请求、实际提交和 SLVS-EC 接收字长。'))
-    print(translate('真机对照应保持同一 RAW 格式，比较原模式和候选模式。'))
+    raw_format, pdt_value, mode = profile
+    if raw_format:
+        print(f"RAW: {raw_format} (PDT 0x913A2 = {pdt_value}) | CP: {mode}")
     path = prompt_path(translate('输入本地 FX30 6.01 cpapp-b.bin 路径（留空返回）: '))
     if path:
         core.run_tool("fx30_cp_raw_mode.py", [mode, path])
         input(translate('\n按回车返回。'))
 
 
+def raw_pdt_format_menu(preview, write):
+    print(translate('  1. 预览 PDT 差异'))
+    print(translate('  2. 写入 RAW 格式'))
+    print(translate('  0. 返回'))
+    choice = input(translate('输入数字: ')).strip()
+    if choice == "1":
+        execute_flash(preview)
+    elif choice == "2":
+        execute_flash(write)
+
+
 def raw_test_menu():
-    pdt_choices = dict(zip("123456", map(str, range(15, 21))))
-    cp_choices = {"8": "0xA000", "9": "0xA100"}
+    formats = {"2": ("16", "17"), "3": ("18", "19")}
+    pdt_actions = {"1": "15", "4": "20"}
     while True:
         clear_screen()
         print(translate('RAW 对照测试（PDT 注入与时序换算）'))
-        print(translate('第 1–6 项使用 PDT。写入项只保存 RAW 格式字段 0x913A2。'))
-        print(translate('第 7 项换算实测暗纹。第 8–9 项在电脑上执行 CP 模式选择。'))
-        for number, item_id in pdt_choices.items():
-            item = FLASH_BY_ID[item_id]
-            print_feature_row(int(number), item["command"], item["description"])
-        print(translate('  7. 暗纹时序换算'))
-        print(translate('  8. 0xA000 · CP RAM 离线实验'))
-        print(translate('  9. 0xA100 · CP RAM 离线实验'))
-        print(translate(' 10. RAW + CP 联动测试准备'))
+        print(translate('第 1–4 项使用 PDT。写入项只保存 RAW 格式字段 0x913A2。'))
+        print(translate('  1. 读取当前 RAW 格式'))
+        print(translate('  2. Lossless（预览 / 写入）'))
+        print(translate('  3. Uncompressed（实验项，预览 / 写入）'))
+        print(translate('  4. 恢复默认 Compressed'))
+        print(translate('  5. 实拍暗纹时序换算'))
+        print(translate('  6. 真机 RAW 写入与 ADC 时序测试'))
+        print(translate('  7. CP 模式与 RAW 组合离线预检'))
         print(translate('  0. 返回'))
         choice = input(translate('输入数字: ')).strip()
         if choice == "0":
             return
-        if choice == "7":
+        if choice == "5":
             raw_timing_prompt()
-        elif choice == "10":
+        elif choice == "6":
+            raw_camera_test()
+        elif choice == "7":
             raw_combination_test()
-        elif choice in cp_choices:
-            path = prompt_path(translate('输入本地 FX30 6.01 cpapp-b.bin 路径（留空返回）: '))
-            if path:
-                core.run_tool("fx30_cp_raw_mode.py", [cp_choices[choice], str(path)])
-                input(translate('\n按回车返回。'))
+        elif choice in formats:
+            raw_pdt_format_menu(*formats[choice])
         else:
-            execute_flash(pdt_choices.get(choice))
+            execute_flash(pdt_actions.get(choice))
 
+
+# --- Pilot SD card tools ---
+
+PILOT_ITEMS = [
+    {
+        "num": 1,
+        "command": "PILOT: plan",
+        "description": '查看 SD 卡部署流程和验证边界。',
+        "notice": '只显示流程，不连接相机，不写 SD 卡或固件。',
+        "args": ["plan"],
+    },
+    {
+        "num": 2,
+        "command": "PILOT: doctor",
+        "description": '检查本地 Pilot 工具和 FX30 参考映射。',
+        "notice": '只检查本地文件，不连接相机。',
+        "args": ["doctor"],
+    },
+    {
+        "num": 3,
+        "command": "PILOT: sd-list",
+        "description": '读取 SD 卡 /pilot/modules.json 模块列表。',
+        "notice": '只读取 SD 卡，不修改 SD 卡或相机。SD 卡建议使用 exFAT。',
+        "args": ["sd-list"],
+        "card": True,
+    },
+    {
+        "num": 4,
+        "command": "PILOT: sd-deploy",
+        "description": '校验并部署指定的兼容 Pilot 模块。',
+        "notice": '写入所选 SD 卡的 /pilot 目录并更新 modules.json；备份已有同名模块及清单。不安装 Pilot 框架。',
+        "args": ["sd-deploy"],
+        "card": True,
+    },
+    {
+        "num": 5,
+        "command": "PILOT: sd-logs",
+        "description": '导出 SD 卡上的 Pilot 日志。',
+        "notice": '只读取 SD 卡日志并保存到本地 pilot/local。',
+        "args": ["sd-logs"],
+        "card": True,
+    },
+    {
+        "num": 6,
+        "command": "PILOT: fw-check",
+        "description": '核对本地 appFw.so 的大小与 SHA-256。',
+        "notice": '只读本地文件。参考映射版本标为 unknown，哈希命中不代表真机兼容。',
+        "args": ["fw-check"],
+    },
+    {
+        "num": 7,
+        "command": "PILOT: still-read",
+        "description": '从 FX30 PDT 快照读取 RAW 压缩与连拍模式。',
+        "notice": '只读取本地 FX30 快照。识别到设置值不代表已经验证出片或连拍速度。',
+        "args": ["still-read"],
+    },
+]
+
+PILOT_BY_ID = {str(item["num"]): item for item in PILOT_ITEMS}
+
+
+
+def execute_pilot(choice):
+    item = PILOT_BY_ID.get(choice)
+    if item is None:
+        print(translate('无效选择。'))
+        input(translate('按回车继续。'))
+        return
+
+    args = list(item["args"])
+    notice = translate(item["notice"])
+    if item.get("card"):
+        card = prompt_card_root()
+        if not card:
+            return
+        args.extend(["--card", card])
+        notice += f"{translate('\n目标 SD 卡：')}{card}"
+    if args[0] == "sd-deploy":
+        module = prompt_path(translate('输入兼容的 Pilot .so 路径（留空取消）: '))
+        if not module:
+            return
+        digest = input(translate('输入来自可信来源的模块 SHA-256: ')).strip()
+        args.extend([module, "--sha256", digest])
+        if core.run_pilot([*args, "--dry-run"]) != 0:
+            input(translate('\n按回车返回。'))
+            return
+        notice += f"{translate('\n模块：')}{module}\nSHA-256: {digest}"
+        args.append("--yes")
+    elif args[0] == "fw-check":
+        image = prompt_path(translate('输入本地 appFw.so 路径（留空取消）: '))
+        if not image:
+            return
+        args.append(image)
+    elif args[0] == "still-read":
+        snapshot = prompt_path(translate('输入本地 FX30 PDT 快照路径（留空取消）: '))
+        if not snapshot:
+            return
+        args.append(snapshot)
+
+    action = f'{item["command"]} --- {translate(item["description"])}'
+    if confirm_execution(action, notice):
+        core.run_pilot(args)
+        input(translate('\n按回车返回。'))
+
+
+def pilot_menu():
+    while True:
+        clear_screen()
+        print("=" * 64)
+        print(translate('Pilot SD 卡 / 离线固件检查'))
+        print("=" * 64)
+        print(translate('SD 部署需要相机已安装兼容的 Pilot 框架。不连接 USB，不写固件。'))
+        print("-" * 64)
+        for item in PILOT_ITEMS:
+            print_feature_row(item["num"], item["command"], item["description"])
+        print(translate('  0. 返回'))
+
+        choice = input(translate('输入数字: ')).strip()
+        if choice == "0":
+            return
+        execute_pilot(choice)
+
+
+# --- RAMFX package and menu ---
+
+RAMFX_MODULE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01" / "ramfx-menu.so"
+
+
+def verified_ramfx_package():
+    checksum = RAMFX_MODULE.with_suffix(".so.sha256")
+    if not RAMFX_MODULE.is_file() or not checksum.is_file():
+        raise FileNotFoundError(translate("缺少 FX30 6.01 的 RAMFX 预编译包。"))
+    data = RAMFX_MODULE.read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if checksum.read_text(encoding="ascii").strip() != f"{actual}  {RAMFX_MODULE.name}":
+        raise ValueError(translate("RAMFX 模块 SHA-256 校验失败。"))
+    return data, actual
+
+
+def export_ramfx(output_dir):
+    data, actual = verified_ramfx_package()
+    output_dir = output_dir.expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output = output_dir / RAMFX_MODULE.name
+    try:
+        with output.open("xb") as stream:
+            stream.write(data)
+    except FileExistsError:
+        if output.read_bytes() != data:
+            raise FileExistsError(translate("输出目录已有不同的 RAMFX 模块：") + str(output)) from None
+    print(translate("预编译模块：") + str(output))
+    print(f"SHA-256: {actual}")
+
+
+def run_ramfx_service(action, firmware_shown, clear_result=None):
+    verified_ramfx_package()
+    if firmware_shown != "6.01":
+        raise RuntimeError(translate("RAMFX 真机导入只支持相机菜单显示固件为 6.01 的 ILME-FX30。"))
+    core.prepare(Path(__file__).resolve())
+    args = [action, "--go", "--firmware-shown", firmware_shown]
+    if clear_result:
+        args.extend(["--clear-result", clear_result])
+    rc = core.run_tool("fx30_ramfx_menu.py", args)
+    if rc:
+        raise RuntimeError(translate("RAMFX 服务会话失败，退出码：") + str(rc))
+    return 0
+
+
+def load_ramfx(dry_run=False, go=False, firmware_shown=None, clear_result=None):
+    _, actual = verified_ramfx_package()
+    print(translate("预编译模块：") + str(RAMFX_MODULE))
+    print(f"SHA-256: {actual}")
+    if dry_run:
+        print(translate("离线包校验通过。此检查不连接相机，也不验证真机菜单加载。"))
+        return 0
+    if not go:
+        raise RuntimeError(translate("真机加载需要显式 --go。未连接相机。"))
+    return run_ramfx_service("load", firmware_shown, clear_result)
+
+
+def remove_ramfx(go=False, firmware_shown=None, clear_result=None):
+    if not go:
+        raise RuntimeError(translate("清理残留需要显式 --go。未连接相机。"))
+    return run_ramfx_service("remove", firmware_shown, clear_result)
+
+
+def normalized_ramfx_firmware(text):
+    value = "".join(text.lower().split())
+    for prefix in ("ver.", "ver"):
+        if value.startswith(prefix):
+            value = value[len(prefix):]
+    return value
+
+
+def prompt_ramfx_firmware():
+    text = input(translate("输入相机菜单显示的固件版本（留空取消）：")).strip()
+    if not text:
+        return None
+    if normalized_ramfx_firmware(text) != "6.01":
+        print(translate("已取消：RAMFX 真机导入目前只支持 FX30 6.01。"))
+        return None
+    return "6.01"
+
+
+def print_ramfx_service_boundary():
+    print(translate("RAMFX 真机导入使用普通 USB 服务会话，不是启动项，也不是固件/PDT/BK4 修改。"))
+    print(translate("载荷必须短暂写入服务分区 /tmp/jiritsu/libJit.so；同一会话会删除。严格零 flash 写入做不到。"))
+    print(translate("菜单结构、hook 和 puremem 监视线程只存在于 im.elf 运行内存。"))
+    print(translate("RAW/Burst/OG/OS 行被选中时会调用原厂 setter 或内存钩子；设置本身可能按索尼正常路径保存。"))
+    print(translate("首轮只验证菜单入口和导航。每次只试一个设置项，记录原值并恢复。"))
+    print(translate("如果 RAMFX 已经在相机菜单中，不要重复导入；冷启动后再重新执行。重复注入通常会被旧值保护拒绝。"))
+
+
+def print_ramfx_post_load_steps():
+    print(translate("导入完成后的验收顺序："))
+    print(translate("  1. 在相机进入 Setup → Operation Customize，确认 RAMFX 入口出现。"))
+    print(translate("  2. 先进入/退出/重进菜单，确认导航稳定，再考虑单个功能项。"))
+    print(translate("  3. 拔电池 10 秒冷启动，确认 RAMFX 入口消失；暖启动/WBI 需单独对照。"))
+
+
+def export_ramfx_interactive():
+    output = input(translate("输入导出目录（留空取消）：")).strip()
+    if output:
+        try:
+            export_ramfx(Path(output))
+        except (OSError, ValueError) as exc:
+            print(f"[FAIL] {exc}")
+
+
+def ramfx_service_menu():
+    while True:
+        print()
+        print(translate("RAMFX 真机导入（USB 服务 / RAM-only）"))
+        print(translate("  1. 查看导入机制和安全边界"))
+        print(translate("  2. 离线校验服务载荷"))
+        print(translate("  3. 真机导入 RAMFX 菜单"))
+        print(translate("  4. 清理服务分区残留载荷"))
+        print(translate("  5. 校验并导出预编译菜单模块"))
+        print(translate("  0. 返回"))
+        choice = input(translate("输入数字：")).strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            print_ramfx_service_boundary()
+            input(translate("按回车返回。"))
+        elif choice == "2":
+            try:
+                load_ramfx(dry_run=True)
+            except (OSError, ValueError, RuntimeError) as exc:
+                print(f"[FAIL] {exc}")
+            input(translate("按回车返回。"))
+        elif choice == "3":
+            version = prompt_ramfx_firmware()
+            if not version:
+                continue
+            if confirm_execution(
+                "RAMFX menu service load",
+                translate('高风险 RAM 写入。菜单 hook 只存在于 im.elf 内存；载荷经服务分区临时投递并同会话删除。首轮只验证入口和导航，设置项会调用原厂 setter。')
+            ):
+                try:
+                    load_ramfx(go=True, firmware_shown=version)
+                    print_ramfx_post_load_steps()
+                except (OSError, ValueError, RuntimeError) as exc:
+                    print(f"[FAIL] {exc}")
+                input(translate("按回车返回。"))
+        elif choice == "4":
+            version = prompt_ramfx_firmware()
+            if not version:
+                continue
+            if confirm_execution(
+                "RAMFX service leftover cleanup",
+                translate('只删除中断会话留下的同一 RAMFX 服务载荷文件。此操作不卸载已经安装的内存 hook；恢复菜单需冷启动或结束 im.elf。')
+            ):
+                try:
+                    remove_ramfx(go=True, firmware_shown=version)
+                    print(translate("残留清理流程完成。"))
+                except (OSError, ValueError, RuntimeError) as exc:
+                    print(f"[FAIL] {exc}")
+                input(translate("按回车返回。"))
+        elif choice == "5":
+            export_ramfx_interactive()
+            input(translate("按回车返回。"))
+        else:
+            print(translate("无效选择。"))
+
+
+def ramfx_menu():
+    while True:
+        print(translate("\nFX30 RAMFX（6.01）"))
+        print(translate("  1. 校验并导出预编译菜单模块"))
+        print("  2. OG: apply")
+        print("  3. OG: putback")
+        print("  4. HD OS: apply")
+        print("  5. HD OS: putback")
+        print(translate("  6. 真机导入 / 管理 RAMFX 菜单"))
+        print(translate("  0. 返回"))
+        choice = input(translate("输入数字：")).strip()
+        if choice == "0":
+            return
+        if choice == "6":
+            ramfx_service_menu()
+            continue
+        if choice in ("2", "3"):
+            execute("1" if choice == "2" else "2", FEATURE_BY_ID)
+            continue
+        if choice in ("4", "5"):
+            version = input(translate("输入相机菜单显示的固件版本（留空取消）：")).strip()
+            if version:
+                core.run_tool("fx30_hd_os.py", [
+                    "apply" if choice == "4" else "putback", "--firmware-shown", version,
+                ])
+                input(translate("按回车返回。"))
+            continue
+        if choice != "1":
+            print(translate("无效选择。"))
+            continue
+        print(translate("导出到电脑。真机导入请使用第 6 项的服务向导。"))
+        export_ramfx_interactive()
+
+
+# --- Top-level navigation and CLI ---
 
 def flash_menu():
     while True:
@@ -761,7 +988,7 @@ def flash_menu():
         print("-" * 64)
         print(translate('  1. PDT 与固件补丁'))
         print(translate('  2. Pilot SD 卡与离线检查'))
-        print(translate('  3. RAMFX 菜单补丁（预编译）'))
+        print(translate('  3. RAMFX 菜单工具（RAM-only / 预编译）'))
         print(translate('  4. RAW 对照测试（PDT 注入与时序换算）'))
         print(translate('  0. 返回'))
 
@@ -781,65 +1008,6 @@ def flash_menu():
             input(translate('按回车继续。'))
 
 
-RAMFX_MODULE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01" / "ramfx-menu.so"
-
-
-def export_ramfx(output_dir):
-    checksum = RAMFX_MODULE.with_suffix(".so.sha256")
-    if not RAMFX_MODULE.is_file() or not checksum.is_file():
-        raise FileNotFoundError(translate("缺少 FX30 6.01 的 RAMFX 预编译包。"))
-    data = RAMFX_MODULE.read_bytes()
-    actual = hashlib.sha256(data).hexdigest()
-    if checksum.read_text(encoding="ascii").strip() != f"{actual}  {RAMFX_MODULE.name}":
-        raise ValueError(translate("RAMFX 模块 SHA-256 校验失败。"))
-
-    output_dir = output_dir.expanduser().resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / RAMFX_MODULE.name
-    try:
-        with output.open("xb") as stream:
-            stream.write(data)
-    except FileExistsError:
-        if output.read_bytes() != data:
-            raise FileExistsError(translate("输出目录已有不同的 RAMFX 模块：") + str(output)) from None
-    print(translate("预编译模块：") + str(output))
-    print(f"SHA-256: {actual}")
-
-
-def ramfx_menu():
-    while True:
-        print(translate("\nFX30 RAMFX（6.01）"))
-        print(translate("  1. 校验并导出预编译菜单模块"))
-        print("  2. OG: apply")
-        print("  3. OG: putback")
-        print("  4. HD OS: apply")
-        print("  5. HD OS: putback")
-        print(translate("  0. 返回"))
-        choice = input(translate("输入数字：")).strip()
-        if choice == "0":
-            return
-        if choice in ("2", "3"):
-            execute("1" if choice == "2" else "2", FEATURE_BY_ID)
-            continue
-        if choice in ("4", "5"):
-            version = input(translate("输入相机菜单显示的固件版本（留空取消）：")).strip()
-            if version:
-                core.run_tool("fx30_hd_os.py", [
-                    "apply" if choice == "4" else "putback", "--firmware-shown", version,
-                ])
-                input(translate("按回车返回。"))
-            continue
-        if choice != "1":
-            print(translate("无效选择。"))
-            continue
-        print(translate("导出到电脑。真机加载和成像验收仍待完成。"))
-        output = input(translate("输入导出目录（留空取消）：")).strip()
-        if output:
-            try:
-                export_ramfx(Path(output))
-            except (OSError, ValueError) as exc:
-                print(f"[FAIL] {exc}")
-
 
 def language_menu():
     print("  1. 简体中文")
@@ -850,6 +1018,53 @@ def language_menu():
         os.environ["FX30_LANG"] = "zh" if choice == "1" else "en"
 
 
+
+def menu():
+    while True:
+        clear_screen()
+        print("=" * 64)
+        print(translate('FX30（RAM-only / 可逆）'))
+        print("=" * 64)
+        print(translate('  1. 下载 Zadig'))
+        print(translate('  2. 检查环境'))
+        print(translate('  3. 功能解锁'))
+        print(translate('  4. 开发选项（仅做开发使用）'))
+        print(translate('  5. 卸载 libusbK'))
+        print(translate('  6. 切换到 Flash（持久化工具）'))
+        print('  7. Language / 语言')
+        print(translate('  8. RAMFX 真机菜单导入'))
+        print(translate('  0. 关闭'))
+        print("-" * 64)
+
+        choice = input(translate('输入数字: ')).strip()
+        if choice == "1":
+            if confirm_execution(translate('下载 Zadig'), translate('打开 Zadig 官方下载页。请在浏览器里自行下载。')):
+                download_zadig()
+        elif choice == "2":
+            if confirm_execution(translate('检查环境'), translate('检查本机 Python、PMCA、USB 环境和相机连接状态。')):
+                core.run_env_check()
+                input(translate('\n按回车返回。'))
+        elif choice == "3":
+            feature_menu()
+        elif choice == "4":
+            dev_menu()
+        elif choice == "5":
+            if confirm_execution(translate('卸载 libusbK'), translate('需要管理员 PowerShell。脚本会删除检测到的 libusbK 驱动包。')):
+                uninstall_libusbk()
+        elif choice == "6":
+            flash_menu()
+        elif choice == "7":
+            language_menu()
+        elif choice == "8":
+            ramfx_service_menu()
+        elif choice == "0":
+            return 0
+        else:
+            print(translate('无效选择。'))
+            input(translate('按回车继续。'))
+
+
+
 def main():
     try:
         parser = argparse.ArgumentParser(description="FX30")
@@ -858,11 +1073,25 @@ def main():
         commands = parser.add_subparsers(dest="command")
         export = commands.add_parser("export-ramfx", help="导出预编译 RAMFX / export prebuilt RAMFX")
         export.add_argument("output_dir", type=Path)
+        load = commands.add_parser("load-ramfx", help="真机 RAMFX 菜单加载入口 / RAMFX camera menu loader")
+        load.add_argument("--dry-run", action="store_true", help="离线校验预编译包 / verify the package offline")
+        load.add_argument("--go", action="store_true", help="确认连接真机执行 / confirm a live camera run")
+        load.add_argument("--firmware-shown", help="相机菜单显示的固件版本 / firmware version shown by the camera")
+        load.add_argument("--clear-result", metavar="SHA256", help="删除已保存过的旧结果文件 / delete a previously saved result")
+        remove = commands.add_parser("remove-ramfx", help="清理 RAMFX 服务残留 / clean up a RAMFX service leftover")
+        remove.add_argument("--go", action="store_true", help="确认连接真机执行 / confirm a live camera run")
+        remove.add_argument("--firmware-shown", help="相机菜单显示的固件版本 / firmware version shown by the camera")
         args = parser.parse_args()
         os.environ["FX30_LANG"] = args.lang
         if args.command == "export-ramfx":
             export_ramfx(args.output_dir)
             return 0
+        if args.command == "load-ramfx":
+            return load_ramfx(dry_run=args.dry_run, go=args.go,
+                              firmware_shown=args.firmware_shown, clear_result=args.clear_result)
+        if args.command == "remove-ramfx":
+            return remove_ramfx(go=args.go, firmware_shown=args.firmware_shown,
+                                clear_result=getattr(args, "clear_result", None))
         core.prepare(Path(__file__).resolve())
         return menu()
     except KeyboardInterrupt:

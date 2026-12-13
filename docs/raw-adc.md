@@ -171,3 +171,23 @@ IMX571 第 126 页的推荐静态路径使用全阵列同时开始积分的 glob
 1. 在 FX30 6.01 上取得同一次快门的模式提交、接收格式和帧号，判定 a000/a100 的真实用途。
 2. 取得 A6700 原 CP 和匹配条件的电子快门样片，比较有损与无损时驱动、接收和预处理的首处分叉，再映射回 FX30。
 3. 对齐首个 DMA、编码前 Bayer 和 ARW，配合同 ISO 平场复测局部四码周期。差异首次出现的位置决定下一步查模式选择、ISP 或 writer。
+
+## 一次性 USB helper 实现（2026-12-13，离线验证完成，未上真机）
+
+菜单 **6 → 4 → 6**（`fx30.py` → `raw_camera_test()`）现在是 PDT + CP 双层流程。实现位于 `tools/adc14/` 与 `tools/fx30_adc14_test.py`。
+
+**机制**：枚举映射表在 CP VA `0x220dc4`（stock `cpapp-b.bin` sha256 `2877ba56...` 文件偏移 `0x118dc4`），6 项 u32：`a000 a100 a001 a002 a101 a102`。写入用 open-gate kit 的 readcheck.c level-16 通用引擎（64 字节 cache line 读-改-写、旧值守卫、写后读回、失败回滚），一次性 USB 服务会话投递，RAM-only，冷启动即还原。probe 为纯只读检查器，逐项报告表状态并给出机器可判读 verdict（STOCK / ADC14-FORCED / ADC12-FORCED / BOTH-FORCED / FOREIGN / NOT READY）。
+
+**设计**（`gen_adc14.py` 生成，全部带 guards）：
+- `adc14a000`：`0x220dc8` `a100→a000`（enum1/2 都选 ADC14 候选全尺寸模式）
+- `adc12a100`：`0x220dc4` `a000→a100`（对照）
+- `adc14stock`：状态容忍编码，任意强制态收敛回 stock
+
+**验证状态**：zig cc (ziglang 0.17.1, Windows 本地) 编译四个 AArch64 freestanding 库；`emu_adc14.py`（Unicorn，模型相机=stock 镜像 @0x108000，sen_dma 写方向只允许已列出站点字节）**22 用例全通过**：probe 状态判读、force 精确单字节改动、重复应用无操作、restore 逐字节还原、异地守卫拒绝零写入、写入执法负对照。注意：kit 自身的 emu_built 不在本仓库拷贝中，编排层以 emu_adc14.py 作为每次真机会话前的仿真门禁。
+
+**待真机回答的关键问题**：
+1. stock 单拍实际使用哪个 enum（1-6）。当前强制只覆盖 enum1/2（全尺寸直值）；enum3-6 是虚拟模式（`a001/a002/a101/a102`，经 `0xa6f948` 翻译）。**若 stock 走 enum5/6，则当前设计不构成"全盘替换"**——首轮 probe + 拍摄对照就是为了回答这个问题，再决定是否扩展站点。
+2. `0x220dc4` 的运行时 VA 映射未在硬件证实；守卫（表尾 `bx lr;nop`、表头 16 字节、四个虚拟项）是安全网，不符即拒绝写入。
+3. PDT（持久）与 CP（RAM-only）的时序：PDT 先写可冷启动；CP 强制必须是拍摄前最后一个 USB 会话，拍摄前不得冷启动。
+
+**真机流程**（`fx30_adc14_test.py run` 交互引导）：probe(STOCK) → force-a000 → probe(ADC14-FORCED) → 拔 USB 拍 PWM 条纹 → force-a100 → probe(ADC12-FORCED) → 同参数拍对照组 → restore → probe(STOCK) → PDT 恢复。跨会话结果文件用 kit 的 CLEAR_SHA 机制清理（`tools/adc14/state.json` 记录上一会话结果哈希），因为中途不能冷启动。
