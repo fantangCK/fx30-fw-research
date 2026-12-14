@@ -38,6 +38,24 @@ python fx30.py remove-ramfx --go --firmware-shown 6.01  # 只清理中断残留
 # 或直接：python tools/fx30_ramfx_menu.py load --go --firmware-shown 6.01
 ```
 
+FX30 6.01 PAL 的 HS 4K 50p OG 可单独准备。使用仓库 `.venv` 的 Python：
+
+```powershell
+.\.venv\Scripts\python.exe tools/fx30_ramfx_og50p.py apply --dry-run
+.\.venv\Scripts\python.exe tools/fx30_ramfx_og50p.py apply --selftest
+.\.venv\Scripts\python.exe tools/fx30_ramfx_og50p.py apply
+```
+
+该入口复用上游 FX30 kit 的单会话检查、上传、结果读回和清理，在
+`L5 → L16 → N100 → S16` 中把 N100 映射为 runner 的 `N19` 步骤键；
+N100 实际载荷为 40,680 字节，单包上传即可。仅在补丁应用完成后选择原机
+PAL / XAVC HS 4K / 50p / 4:2:0 10-bit。该主机流程与 RAMFX 菜单运行时
+开关独立，断电后需重新应用；参考工程未验证两档共存或菜单内切换。
+`putback` 使用 S17、N101、L17、L6 清理对应内存步骤。
+外部 OG 50p 生效期间不要在 RAMFX 的 Recording Setup 或 Quality 中改变
+格式、帧率、码率；先执行 `putback` 或彻底断电复位。当前菜单载荷尚不能
+识别外部四步补丁，不能把它的 Stock 标记作为外部补丁已撤销的证据。
+
 runner 会先做完整模拟自检，再经 CT1/CT6 服务通道认证、上传一次 SHA-256 固定载荷、同会话删除 `/tmp/jiritsu/libJit.so` 并读取 `/tmp_wbshd/readcheck_result.txt`。通过结果必须包含 `install PUBLISHED` 与 `pin self-reference+nodelete`。交互入口为 `python fx30.py` 主菜单第 8 项“RAMFX 真机菜单导入”，其中包含机制说明、离线校验、正式导入、残留清理和导出。`remove-ramfx` / runner `remove` 只清理中断会话留下的同一载荷。
 
 边界：载荷文件会短暂写入服务分区 flash；菜单结构、hook 与 puremem 监视线程在 RAM。RAW/Burst/OG/OS 行被选中时会调用原厂 setter 或 puremem 路径，设置本身可能按索尼正常路径持久化。
@@ -89,8 +107,9 @@ bash ramfx/start.sh --service-qemu       # 模拟服务 dlopen/dlclose 生命周
 
 - `--entry-preview` 只发布 `44/56 操作カスタマイズ` 中的 RAMFX 行，不注册子菜单；不要在该行按 Enter。
 - `--native-menu` 注册 `RAMFX` 子菜单（两级 pseudo-三级：分类页→行页）。上下键选择，ENTER 调用原厂 setter；读回成功后返回父页。MENU 或 LEFT 逐级返回（叶级→分类页，分类页→关列表），不写设置。`*` 表示当前值。产物名 `ramfx.so`。
-- Open Gate 分列 XAVC S 4K 23.98p（NTSC）和 25p（PAL）。选中与当前制式匹配的项后可进入录制质量，选择 60M 或 100M 4:2:0，4:2:2 为 NTSC 100M、PAL 140M。星号依据当前设置读回。Proxy、S&Q 或未知制式会拒绝启用。Stock 解除 OG 录制设置限制。
-- OG 菜单另列参考项目在 FX30 6.00 PAL 实拍的 XAVC S / XAVC HS 4K 50p，作为信息项。RAMFX 的 AP 菜单功能仍需相应传感器与编码器引擎才能实际录制。见 [6.00 PAL 样片记录](../reference/fx30-open-gate-test/contrib/fx30-6.00-pal/README.md)。
+- R7 Open Gate 支持 PAL 的 XAVC S 4K 25p/50p 和 XAVC HS 4K 50p。HS 只开放 4:2:0 10-bit 的 150M/75M/45M；HEVC 4:2:2 50p 有开录重启证据，不开放。XAVC S 25p 可选 60M/100M 4:2:0 或 140M 4:2:2，50p 可选 150M 4:2:0 或 200M 4:2:2。星号依据当前设置读回。Proxy、S&Q、NTSC 或未知格式会拒绝启用。启用 OG 时 R7 会 hook 原厂文件格式、S/HS 4K 帧率和 HS 50p 质量 setter：拒绝格式变更、拒绝除 25p/50p 外的帧率（包括 100p/120p），并拒绝 HS 4:2:2。Stock 先回滚 OG 事务，再恢复这些 setter。该 guard 覆盖经这些 setter 的原厂菜单/FN 路径，但不能证明覆盖所有直接写状态或物理模式转盘路径。
+- 原机 Recording Setup 的帧率列表按当前 TV System 和格式显示：PAL 可选 50p/100p，NTSC 可选 59.94p/119.88p；提交仍调用原厂 setter 并读回。它只改变原机录制设置，不安装 OG 画面补丁。
+- OG 50p 已有独立的 FX30 6.01 PAL 真机证据：XAVC HS 4K 50p、4:2:0 10-bit，以 L5 + L16 + N100 + S16 四步 RAM 补丁录得 3840×2560 成片；[证据与载荷](https://github.com/t2r05/fx30-senser-map/tree/research/og50p-fx30-601/og50p-fx30-601)。R7 菜单已把同一 6.01 原生 N100 encoder 设计并入事务，并额外包含 NRT/playback 行；该证据不覆盖 HEVC 4:2:2 10-bit 50p 或 60/100/120p OG。
 - Oversampling 分列参考项目在 6.01 实拍的 1080p 59.94p（NTSC）和 50p（PAL）。两项在 RAMFX 中显示参考信息。2K 2048×1080 输出仍待验证。见 [1080p 超采样记录](../reference/fx30-open-gate-test/contrib/fx30-6.01-1080p-oversample/README.md)。
 - RAW 提供 `Lossless`、`Compressed`、`Uncompressed`；只改主槽 `0x387`，不切换 File Format，双槽上下文不写。
 - Burst 提供 `Hi+`、`Hi`、`Mid`、`Lo` 和 `Drive: Single`；只在静态照片模式提交，Drive 仅在 Single/Continuous 间切换。

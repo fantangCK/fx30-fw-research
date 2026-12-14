@@ -5,6 +5,7 @@
 | 脚本 | 用途 |
 |---|---|
 | `fx30_cl_capture.py` | **CL（Creative Look）参数捕获**：部署只读 helper 到真机服务分区，读取 8 个 CL 相关 CP 内存区（lmat/chroma 运行时表 + 描述符扫描区 + matrix/sizetable/records），离线扫描 U0D 矩阵链和 gamma 曲线。`plan`/`pin`/`capture`/`analyze` 四命令。helper 构建见 `clcapture/build_clcapture.sh`（WSL）。依赖 `.venv`（pyusb + pycryptodome）。 |
+| `fx30_ramfx_og50p.py` | FX30 6.01 PAL XAVC HS 4K 50p OG 主机流程：复用上游 kit 的单会话检查和 L5/L16/S16，使用 SHA-256 固定的 N100/N101 编码器载荷。`apply --dry-run` / `apply --selftest` 为离线检查，`apply` / `putback` 为交互式真机流程。详见 `ramfx/README.md`。 |
 | `fx30_open_gate.py` | OG 工具包装 |
 | `fx30_tool.py` / `pdt_*.py` | PDT 服务协议读写工具 |
 | `fx30_burst_write.py` | 连拍补丁真机写入 |

@@ -13,9 +13,9 @@ TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import fx30_parts
 import fx30_tool as core
 from fx30_i18n import translate
-
 
 # --- Shared prompts and Windows USB setup ---
 
@@ -46,24 +46,9 @@ def download_zadig():
     input(translate('\n按回车返回。'))
 
 
-def uninstall_libusbk():
-    if os.name != "nt":
-        print(translate('\nlibusbK 卸载脚本只支持 Windows。'))
-        input(translate('按回车返回。'))
-        return
-    script = ROOT / "tools" / "uninstall-libusbk.ps1"
-    core.run([
-        "powershell.exe",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        str(script),
-        "-Execute",
-        "-Force",
-    ])
-    input(translate('\n按回车返回。'))
-
+def driver_menu():
+    import fx30_driver
+    fx30_driver.menu()
 
 
 def prompt_path(prompt):
@@ -781,6 +766,25 @@ def pilot_menu():
 # --- RAMFX package and menu ---
 
 RAMFX_MODULE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01" / "ramfx-menu.so"
+R7_CHUNK_PACKAGE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01-r7-chunked"
+R7_LAB_SHA256 = "370affdbe2ccb343163a35807e856326ddc18cf377105d7758ef96187b310dbf"
+
+
+def simulate_r7(folder):
+    module = folder / "ramfx-menu.so"
+    if module.is_symlink() or not module.is_file():
+        raise ValueError(f"Invalid R7 lab file: {module}")
+    with module.open("rb") as stream:
+        data = stream.read(75553)
+    if len(data) != 75552 or hashlib.sha256(data).hexdigest() != R7_LAB_SHA256:
+        raise ValueError("R7 lab module size or SHA-256 mismatch")
+    assembled = fx30_parts.read_back(folder / "ramfx-parts", data)
+    if fx30_parts.simulate_ct6(assembled) != data:
+        raise ValueError("R7 simulated read-back mismatch")
+    print(translate("CT6 模拟分片传输、读回和清理通过。"))
+    print(f"R7 lab: {len(data)} bytes, SHA-256: {R7_LAB_SHA256}")
+    print(translate("仅模拟传输，未连接相机，未验证视频解码。"))
+    return 0
 
 
 def verified_ramfx_package():
@@ -799,12 +803,18 @@ def export_ramfx(output_dir):
     output_dir = output_dir.expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     output = output_dir / RAMFX_MODULE.name
+    if output.is_symlink() or (output.exists() and output.read_bytes() != data):
+        raise FileExistsError(str(output))
+    folder = fx30_parts.export_parts(output_dir, data)
     try:
         with output.open("xb") as stream:
             stream.write(data)
     except FileExistsError:
         if output.read_bytes() != data:
             raise FileExistsError(translate("输出目录已有不同的 RAMFX 模块：") + str(output)) from None
+    if output.read_bytes() != data:
+        raise ValueError(str(output))
+    print(translate("分片清单：") + str(folder / "manifest.json"))
     print(translate("预编译模块：") + str(output))
     print(f"SHA-256: {actual}")
 
@@ -824,14 +834,23 @@ def run_ramfx_service(action, firmware_shown, clear_result=None):
 
 
 def load_ramfx(dry_run=False, go=False, firmware_shown=None, clear_result=None):
-    _, actual = verified_ramfx_package()
+    data, actual = verified_ramfx_package()
     print(translate("预编译模块：") + str(RAMFX_MODULE))
     print(f"SHA-256: {actual}")
     if dry_run:
+        assembled = fx30_parts.dry_run(data)
+        try:
+            fx30_parts.simulate_ct6(assembled)
+        except ImportError as exc:
+            raise RuntimeError(f"CT6 offline simulator unavailable: {exc}") from exc
+        print(translate("CT6 模拟分片传输、读回和清理通过。"))
+        print(translate("分块重组校验通过，分片字节数：") + " + ".join(str(p["bytes"]) for p in fx30_parts.plan(data)["parts"]))
         print(translate("离线包校验通过。此检查不连接相机，也不验证真机菜单加载。"))
         return 0
     if not go:
         raise RuntimeError(translate("真机加载需要显式 --go。未连接相机。"))
+    if len(data) > 65520:
+        raise RuntimeError(translate("超过单次传输上限 65,520 字节；请改用分块包和 load-ramfx-chunked。未连接相机。"))
     return run_ramfx_service("load", firmware_shown, clear_result)
 
 
@@ -841,11 +860,39 @@ def remove_ramfx(go=False, firmware_shown=None, clear_result=None):
     return run_ramfx_service("remove", firmware_shown, clear_result)
 
 
+def run_ramfx_chunked(action, package, firmware_shown, clear_results=()):
+    if firmware_shown != "6.01":
+        raise RuntimeError(translate("RAMFX 真机导入只支持相机菜单显示固件为 6.01 的 ILME-FX30。"))
+    core.prepare(Path(__file__).resolve())
+    args = [action, str(Path(package).expanduser().resolve()), "--go", "--firmware-shown", firmware_shown]
+    for digest in clear_results or ():
+        args.extend(["--clear-result", digest])
+    rc = core.run_tool("fx30_chunked.py", args)
+    if rc:
+        raise RuntimeError(translate("RAMFX 服务会话失败，退出码：") + str(rc))
+    return 0
+
+
+def load_ramfx_chunked(package=None, dry_run=False, go=False, firmware_shown=None, clear_results=()):
+    package = Path(package or R7_CHUNK_PACKAGE)
+    if dry_run:
+        core.prepare(Path(__file__).resolve())
+        return core.run_tool("fx30_chunked.py", ["dry-run", str(package.expanduser().resolve())])
+    if not go:
+        raise RuntimeError(translate("真机加载需要显式 --go。未连接相机。"))
+    return run_ramfx_chunked("load", package, firmware_shown, clear_results)
+
+
+def remove_ramfx_chunked(package=None, go=False, firmware_shown=None, clear_results=()):
+    if not go:
+        raise RuntimeError(translate("清理残留需要显式 --go。未连接相机。"))
+    return run_ramfx_chunked("remove", package or R7_CHUNK_PACKAGE, firmware_shown, clear_results)
+
+
 def normalized_ramfx_firmware(text):
     value = "".join(text.lower().split())
     for prefix in ("ver.", "ver"):
-        if value.startswith(prefix):
-            value = value[len(prefix):]
+        value = value.removeprefix(prefix)
     return value
 
 
@@ -886,27 +933,36 @@ def export_ramfx_interactive():
 
 def ramfx_service_menu():
     while True:
-        print()
-        print(translate("RAMFX 真机导入（USB 服务 / RAM-only）"))
-        print(translate("  1. 查看导入机制和安全边界"))
-        print(translate("  2. 离线校验服务载荷"))
-        print(translate("  3. 真机导入 RAMFX 菜单"))
-        print(translate("  4. 清理服务分区残留载荷"))
-        print(translate("  5. 校验并导出预编译菜单模块"))
+        clear_screen()
+        print(translate("RAMFX 真机导入（USB 服务）"))
+        print(translate("-------------------分块导入（R7）-------------------"))
+        print(translate("  1. R7 分块包离线校验"))
+        print(translate("  2. R7 分块真机导入"))
+        print(translate("----------------不分块导入（单文件）----------------"))
+        print(translate("  3. 离线校验模块和分片"))
+        print(translate("  4. 真机导入 RAMFX 菜单"))
+        print(translate("  5. 导出完整模块与离线分片"))
+        print(translate("----------------------清理残留----------------------"))
+        print(translate("  6. 清理 R7 分块残留"))
+        print(translate("  7. 清理单文件载荷残留"))
+        print(translate("---------------------说明与工具---------------------"))
+        print(translate("  8. 查看导入机制和安全边界"))
+        print(translate("  9. Windows USB 驱动管理"))
+        print("-" * 52)
         print(translate("  0. 返回"))
         choice = input(translate("输入数字：")).strip()
         if choice == "0":
             return
-        if choice == "1":
+        if choice == "8":
             print_ramfx_service_boundary()
             input(translate("按回车返回。"))
-        elif choice == "2":
+        elif choice == "3":
             try:
                 load_ramfx(dry_run=True)
             except (OSError, ValueError, RuntimeError) as exc:
                 print(f"[FAIL] {exc}")
             input(translate("按回车返回。"))
-        elif choice == "3":
+        elif choice == "4":
             version = prompt_ramfx_firmware()
             if not version:
                 continue
@@ -920,7 +976,7 @@ def ramfx_service_menu():
                 except (OSError, ValueError, RuntimeError) as exc:
                     print(f"[FAIL] {exc}")
                 input(translate("按回车返回。"))
-        elif choice == "4":
+        elif choice == "7":
             version = prompt_ramfx_firmware()
             if not version:
                 continue
@@ -934,45 +990,50 @@ def ramfx_service_menu():
                 except (OSError, ValueError, RuntimeError) as exc:
                     print(f"[FAIL] {exc}")
                 input(translate("按回车返回。"))
+        elif choice == "9":
+            driver_menu()
         elif choice == "5":
             export_ramfx_interactive()
             input(translate("按回车返回。"))
+        elif choice == "1":
+            try:
+                rc = load_ramfx_chunked(dry_run=True)
+                if rc:
+                    raise RuntimeError(translate("R7 分块离线校验失败，退出码：") + str(rc))
+            except (OSError, ValueError, RuntimeError) as exc:
+                print(f"[FAIL] {exc}")
+            input(translate("按回车返回。"))
+        elif choice == "2":
+            version = prompt_ramfx_firmware()
+            if not version:
+                continue
+            if confirm_execution(
+                "RAMFX R7 chunked service load",
+                translate('高风险 RAM 写入。先逐片写入、读回并校验，最后才写入小型触发库；同会话删除全部分片和触发库。R7 仍属实验包。')
+            ):
+                try:
+                    load_ramfx_chunked(go=True, firmware_shown=version)
+                    print_ramfx_post_load_steps()
+                except (OSError, ValueError, RuntimeError) as exc:
+                    print(f"[FAIL] {exc}")
+                input(translate("按回车返回。"))
+        elif choice == "6":
+            version = prompt_ramfx_firmware()
+            if not version:
+                continue
+            if confirm_execution(
+                "RAMFX R7 chunked leftover cleanup",
+                translate('只删除中断会话留下的同一 R7 分片和触发库。此操作不卸载已经安装的内存 hook；恢复菜单需冷启动或结束 im.elf。')
+            ):
+                try:
+                    remove_ramfx_chunked(go=True, firmware_shown=version)
+                    print(translate("残留清理流程完成。"))
+                except (OSError, ValueError, RuntimeError) as exc:
+                    print(f"[FAIL] {exc}")
+                input(translate("按回车返回。"))
         else:
             print(translate("无效选择。"))
-
-
-def ramfx_menu():
-    while True:
-        print(translate("\nFX30 RAMFX（6.01）"))
-        print(translate("  1. 校验并导出预编译菜单模块"))
-        print("  2. OG: apply")
-        print("  3. OG: putback")
-        print("  4. HD OS: apply")
-        print("  5. HD OS: putback")
-        print(translate("  6. 真机导入 / 管理 RAMFX 菜单"))
-        print(translate("  0. 返回"))
-        choice = input(translate("输入数字：")).strip()
-        if choice == "0":
-            return
-        if choice == "6":
-            ramfx_service_menu()
-            continue
-        if choice in ("2", "3"):
-            execute("1" if choice == "2" else "2", FEATURE_BY_ID)
-            continue
-        if choice in ("4", "5"):
-            version = input(translate("输入相机菜单显示的固件版本（留空取消）：")).strip()
-            if version:
-                core.run_tool("fx30_hd_os.py", [
-                    "apply" if choice == "4" else "putback", "--firmware-shown", version,
-                ])
-                input(translate("按回车返回。"))
-            continue
-        if choice != "1":
-            print(translate("无效选择。"))
-            continue
-        print(translate("导出到电脑。真机导入请使用第 6 项的服务向导。"))
-        export_ramfx_interactive()
+            input(translate("按回车返回。"))
 
 
 # --- Top-level navigation and CLI ---
@@ -988,7 +1049,6 @@ def flash_menu():
         print("-" * 64)
         print(translate('  1. PDT 与固件补丁'))
         print(translate('  2. Pilot SD 卡与离线检查'))
-        print(translate('  3. RAMFX 菜单工具（RAM-only / 预编译）'))
         print(translate('  4. RAW 对照测试（PDT 注入与时序换算）'))
         print(translate('  0. 返回'))
 
@@ -997,8 +1057,6 @@ def flash_menu():
             flash_feature_menu()
         elif choice == "2":
             pilot_menu()
-        elif choice == "3":
-            ramfx_menu()
         elif choice == "4":
             raw_test_menu()
         elif choice == "0":
@@ -1029,7 +1087,7 @@ def menu():
         print(translate('  2. 检查环境'))
         print(translate('  3. 功能解锁'))
         print(translate('  4. 开发选项（仅做开发使用）'))
-        print(translate('  5. 卸载 libusbK'))
+        print(translate('  5. Windows USB 驱动管理（安装 / 恢复）'))
         print(translate('  6. 切换到 Flash（持久化工具）'))
         print('  7. Language / 语言')
         print(translate('  8. RAMFX 真机菜单导入'))
@@ -1049,8 +1107,7 @@ def menu():
         elif choice == "4":
             dev_menu()
         elif choice == "5":
-            if confirm_execution(translate('卸载 libusbK'), translate('需要管理员 PowerShell。脚本会删除检测到的 libusbK 驱动包。')):
-                uninstall_libusbk()
+            driver_menu()
         elif choice == "6":
             flash_menu()
         elif choice == "7":
@@ -1073,6 +1130,8 @@ def main():
         commands = parser.add_subparsers(dest="command")
         export = commands.add_parser("export-ramfx", help="导出预编译 RAMFX / export prebuilt RAMFX")
         export.add_argument("output_dir", type=Path)
+        replay = commands.add_parser("simulate-r7", help="离线模拟 R7 分块上传 / offline R7 part transfer")
+        replay.add_argument("folder", type=Path)
         load = commands.add_parser("load-ramfx", help="真机 RAMFX 菜单加载入口 / RAMFX camera menu loader")
         load.add_argument("--dry-run", action="store_true", help="离线校验预编译包 / verify the package offline")
         load.add_argument("--go", action="store_true", help="确认连接真机执行 / confirm a live camera run")
@@ -1081,8 +1140,32 @@ def main():
         remove = commands.add_parser("remove-ramfx", help="清理 RAMFX 服务残留 / clean up a RAMFX service leftover")
         remove.add_argument("--go", action="store_true", help="确认连接真机执行 / confirm a live camera run")
         remove.add_argument("--firmware-shown", help="相机菜单显示的固件版本 / firmware version shown by the camera")
+        chunked = commands.add_parser("load-ramfx-chunked", help="分块导入 RAMFX 包 / chunked RAMFX package loader")
+        chunked.add_argument("package", nargs="?", type=Path, default=R7_CHUNK_PACKAGE)
+        chunked.add_argument("--dry-run", action="store_true", help="离线模拟完整分块流程 / simulate the full part flow offline")
+        chunked.add_argument("--go", action="store_true", help="确认连接真机执行 / confirm a live camera run")
+        chunked.add_argument("--firmware-shown", help="相机菜单显示的固件版本 / firmware version shown by the camera")
+        chunked.add_argument("--clear-result", action="append", default=[], metavar="SHA256")
+        chunk_remove = commands.add_parser("remove-ramfx-chunked", help="清理分块包服务残留 / clean up chunked package leftovers")
+        chunk_remove.add_argument("package", nargs="?", type=Path, default=R7_CHUNK_PACKAGE)
+        chunk_remove.add_argument("--go", action="store_true")
+        chunk_remove.add_argument("--firmware-shown")
+        driver = commands.add_parser("driver", help="Windows USB 驱动管理 / USB drivers")
+        driver.add_argument("action", choices=("status", "install", "restore", "menu"))
+        driver.add_argument("--pid", type=str.upper, choices=("0E0E", "0336"))
         args = parser.parse_args()
         os.environ["FX30_LANG"] = args.lang
+        if args.command == "simulate-r7":
+            return simulate_r7(args.folder.expanduser())
+        if args.command == "driver":
+            import fx30_driver
+            if args.action == "menu":
+                driver_menu()
+            elif args.action == "status":
+                fx30_driver.status()
+            else:
+                fx30_driver.change(args.action, args.pid)
+            return 0
         if args.command == "export-ramfx":
             export_ramfx(args.output_dir)
             return 0
@@ -1092,12 +1175,18 @@ def main():
         if args.command == "remove-ramfx":
             return remove_ramfx(go=args.go, firmware_shown=args.firmware_shown,
                                 clear_result=getattr(args, "clear_result", None))
+        if args.command == "load-ramfx-chunked":
+            return load_ramfx_chunked(package=args.package, dry_run=args.dry_run, go=args.go,
+                                      firmware_shown=args.firmware_shown, clear_results=args.clear_result)
+        if args.command == "remove-ramfx-chunked":
+            return remove_ramfx_chunked(package=args.package, go=args.go,
+                                        firmware_shown=args.firmware_shown)
         core.prepare(Path(__file__).resolve())
         return menu()
     except KeyboardInterrupt:
         print(translate('\n已退出。'))
         return 130
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - top-level CLI reports any tool failure uniformly
         print(f"[FAIL] {exc}", flush=True)
         return 1
 

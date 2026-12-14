@@ -46,7 +46,8 @@ python fx30.py --lang en
 
 - 主菜单第 7 项切换简体中文和英语，当前会话内立即生效。
 - 「功能解锁」和「开发选项」提供 Open Gate 与 Creative Look 采集。
-- 主菜单第 6 项打开持久化工具，包含 PDT 修改、快照恢复、离线固件补丁、Pilot 菜单和预编译 RAMFX 导出。
+- 主菜单第 6 项打开持久化工具，包含 PDT 修改、快照恢复、离线固件补丁、Pilot 菜单和 RAW 对照测试。
+- 主菜单 **8** 进入 RAMFX 真机导入。R7 分块包选 **1** 离线校验、**2** 真机导入。单文件包选 **3** 离线校验、**4** 真机导入、**5** 导出原模块和 `ramfx-parts/`（每片最多 60 KiB，含 SHA-256 清单）。清理残留时，分块包选 **6**，单文件包选 **7**。
 - 用 `python fx30.py export-ramfx <输出目录>` 校验并导出 FX30 6.01 的预编译模块。用户端只需要 Python。
 
 ### 持久化工具注意事项
@@ -107,14 +108,22 @@ python tools/fx30_tool.py --env
 
 ## Windows USB 驱动
 
-Windows 侧需要用 Zadig 把两个相机 USB 设备绑定到 libusbK：
+双击 `FX30-USB.cmd` 可直接打开驱动管理。运行 `python fx30.py` 后，主菜单 **5** 或 RAMFX 导入菜单 **6** 可管理驱动。也可以直接运行 `python fx30.py driver menu`，无需管理员 PowerShell 或相机工具依赖。
 
-1. 相机 USB 模式设为“海量存储器”。
-2. 运行 `python fx30.py`，选择“下载 Zadig”。
-3. 在 Zadig 中启用 `Options → List All Devices`。
-4. 给 `054C:0E0E` 安装 libusbK。
-5. 给 `054C:0336` 安装 libusbK。
-6. 重新运行环境检查。
+- **1 安装当前模式**。只连接一台 FX30，停止文件传输。先使用海量存储模式 `054C:0E0E`。首次进入服务模式时，Windows 会识别出另一个设备 `054C:0336`。交互式 RAMFX 导入会在缺驱动时提示，只有确认后才会安装。
+- **2 恢复海量存储**。先导出专用驱动，再请求 Windows 卸载对应设备的第三方驱动包。重插后应显示 `USBSTOR`。通常只需恢复这一项。
+- **3 卸载服务驱动**。仅在不再使用服务功能时选择。该模式卸载后可能显示无驱动。卸载会保留电脑上的备份，不会移除相机中的 RAMFX。
+
+程序按硬件 ID 匹配，无法仅凭 ID 证明具体型号。请确认没有其他同 ID 的设备。驱动更改会中断访问，按提示输入操作名和 PID，并批准 Windows UAC。程序拒绝共享包和无法确认归属的包，不强制删除。
+
+安装优先使用 `%LOCALAPPDATA%\FX30\drivers` 中上次导出的专用包。没有备份时，可提供自行核实来源的 [libwdi](https://github.com/pbatard/libwdi) 命令行工具 `tools/wdi-simple.exe`（编译时需含 libusbK，或用 `FX30_WDI_SIMPLE` 指定完整路径）。普通 Zadig 图形程序不能改名替代。没有该工具时，首次可从主菜单 **1** 打开 Zadig 官网，在 Zadig 的 Options → List All Devices 中仅为上述两个模式分别选择 libusbK，之后重试。程序不会自行下载或运行未经确认的安装器。
+
+```bat
+python fx30.py driver status
+python fx30.py driver install
+python fx30.py driver restore --pid 0E0E
+python fx30.py driver restore --pid 0336
+```
 
 ## 常用命令
 
