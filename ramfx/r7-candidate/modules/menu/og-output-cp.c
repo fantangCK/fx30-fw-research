@@ -89,10 +89,14 @@ invalid:
 }
 
 #include "og-l16.inc"
+#include "og-l57.inc"
 static u8 before[4][PAGE], expected[4][PAGE];
 static int transact(struct output *o, struct dma *d, const struct site *s, int apply)
 {
-    if(o->plan==&output_plan)return l16_run(d,apply);
+    if(o->plan==&output_plan){
+        extern int ramfx_og57_selected(void);
+        return ramfx_og57_selected()?l57_run(d,apply):l16_run(d,apply);
+    }
     int stock = 1, target = 1;
     unsigned touched = 0, written[4];
     for (unsigned p = 0; p < o->plan->np; ++p) {
@@ -170,11 +174,12 @@ undo:;
 /* Called only from the native menu UI thread. No constructor, flash or
    service result file. Use the camera's already loaded DMA implementation. */
 static int sensor(struct dma *,int);
+static int select_matrix(struct dma *d, int pack);
 static int run_cp(int apply,const struct plan *plan)
 {
     struct output o = {plan};
     int rc = -1;
-    if (!validate(&o, plan->sites, plan->ns))
+    if (plan && !validate(&o, plan->sites, plan->ns))
         return -1;
 
     void *lib = dlopen("libsencore.so", RTLD_LAZY | RTLD_NOLOAD);
@@ -196,7 +201,9 @@ static int run_cp(int apply,const struct plan *plan)
             void *map = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)(phys - lead));
             if (map != MAP_FAILED) {
                 struct dma d = {phys, (volatile u8 *)map + lead};
-                rc = apply>=4 ? sensor(&d,apply-4) : transact(&o, &d, plan->sites, apply);
+                if (!plan) rc = select_matrix(&d, apply);
+                else if (apply >= 4) rc = sensor(&d, apply-4);
+                else rc = transact(&o, &d, plan->sites, apply);
                 munmap(map, len);
             }
             close(fd);

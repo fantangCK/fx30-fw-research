@@ -47,14 +47,14 @@ static const struct rowdef {
     [LV_CAT] = {
         {"RAW Settings",   ACT_OPEN,  LV_RAW,   AV_ALWAYS},
         {"Burst Settings", ACT_OPEN,  LV_BURST, AV_ALWAYS},
-#ifdef RAMFX_LOOK_LABEL_PREVIEW
+#ifdef RAMFX_CL_LMAT
         {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
 #endif
         {"Video Settings", ACT_OPEN, LV_VIDEO, AV_ALWAYS},
         {"Version", ACT_OPEN, LV_VERSION, AV_ALWAYS},
     },
     [LV_VERSION] = {
-        {"RAMFX R7 OG50 Guard", ACT_INFO, 0, AV_ALWAYS},
+        {"RAMFX R7 OG57 Test", ACT_INFO, 0, AV_ALWAYS},
     },
     [LV_VIDEO] = {
         {"Recording Setup", ACT_OPEN, LV_REC, AV_ALWAYS},
@@ -65,6 +65,7 @@ static const struct rowdef {
     [LV_OG] = {
         {"OG: Stock", ACT_OG_MODE, 0, AV_ALWAYS},
         {"OG: Current format", ACT_OG_MODE, 1, AV_ALWAYS},
+        {"OG: 5.7K 25p (test)", ACT_OG_MODE, 2, AV_ALWAYS},
     },
     [LV_OS] = {
         {"HD OS: Stock", ACT_OS_MODE, 0, AV_ALWAYS},
@@ -121,26 +122,20 @@ static const struct rowdef {
     },
     [LV_LOOKS] = {
         {"Looks: Stock",    ACT_LOOK, 0, AV_ALWAYS},
-#ifdef RAMFX_LOOK_LABEL_PREVIEW
-        {"FL2-FL3 Preview", ACT_LOOK, 1, AV_ALWAYS},
-        {"Fujifilm Preview", ACT_LOOK, 2, AV_ALWAYS},
-        {"Leica Preview", ACT_LOOK, 3, AV_ALWAYS},
-#else
-        {"Looks: FL2-FL3",  ACT_LOOK, 1, AV_ALWAYS},
-        {"Looks: Fujifilm", ACT_LOOK, 2, AV_ALWAYS},
-        {"Looks: Leica",    ACT_LOOK, 3, AV_ALWAYS},
-#endif
+        {"FL2-FL3 Lmat", ACT_LOOK, 1, AV_ALWAYS},
+        {"Fujifilm Lmat", ACT_LOOK, 2, AV_ALWAYS},
+        {"Leica Lmat", ACT_LOOK, 3, AV_ALWAYS},
     },
 };
 static const uint8_t level_count[LEVEL_COUNT] = {
-#ifdef RAMFX_LOOK_LABEL_PREVIEW
+#ifdef RAMFX_CL_LMAT
     [LV_CAT] = 5,
 #else
     [LV_CAT] = 4,
 #endif
     [LV_VERSION] = 1,
     [LV_RAW] = 3, [LV_BURST] = 5, [LV_LOOKS] = 4,
-    [LV_VIDEO] = 4, [LV_OG] = 2, [LV_OS] = 2, [LV_REC] = 4
+    [LV_VIDEO] = 4, [LV_OG] = 3, [LV_OS] = 2, [LV_REC] = 4
 };
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
@@ -349,8 +344,10 @@ static void snapshot_labels(void)
             active = ramfx_cl_current() == (int)r->value;
         else if (r->action == ACT_OG_MODE) {
             int mode=og_snapshot;
-            active = r->value ? mode>0 : mode==RAMFX_OG_STOCK;
-            if (r->value) label=ramfx_og_current_label(app_base);
+            active = r->value==2 ? mode==RAMFX_OG_57K :
+                     r->value ? mode==RAMFX_OG_S4K : mode==RAMFX_OG_STOCK;
+            if (r->value==2) label="5.7K OG 25p";
+            else if (r->value) label=ramfx_og_current_label(app_base);
             else if(mode==-2 || mode==-1){
                 snprintf(action_text[i],sizeof(action_text[i]),"Stock: %s %s",
                     mode==-2?"RECOVERY":"check",ramfx_og4_issue());
@@ -394,7 +391,8 @@ static void show_level(void *ctrl, int level, uint32_t slot, const char *why)
 #ifdef RAMFX_EXPERIMENTAL_HS_AP
             supported |= valid && v.format==6 && v.region==0 && v.rate==4;
 #endif
-            og_rows=1+(supported && !ramfx_os_state());
+            int supported57=valid && v.region==1 && v.format==7 && v.rate==3;
+            og_rows=1+(supported && !ramfx_os_state())+(supported57 && !ramfx_os_state());
         }
         (void)valid;
     }
@@ -625,13 +623,17 @@ static uint32_t confirm(void *ctrl, void *event)
         open_level(ctrl, &caller, r->value, "open");
         return 1;
     case ACT_LOOK:
-        ramfx_cl_select(r->value);
+        if (ramfx_cl_select(r->value)) {
+            record_notice(slot, ramfx_cl_current() < 0 ? "CL: cold boot required" : "CL: verify failed");
+            return 1;
+        }
         close_list(ctrl);
         return 1;
     case ACT_OG_MODE:
     case ACT_OS_MODE: {
         const char *reason = r->action == ACT_OG_MODE ?
-            (r->value ? ramfx_og_select_current(app_base) :
+            (r->value==2 ? ramfx_og_select_profile(app_base, RAMFX_OG_57K) :
+             r->value ? ramfx_og_select_current(app_base) :
              ramfx_og_select_profile(app_base, RAMFX_OG_STOCK)) :
             ramfx_os_select_current(app_base, r->value != 0);
         if (reason && r->action==ACT_OG_MODE) snapshot_labels();
@@ -700,10 +702,10 @@ static _Alignas(8) unsigned char descriptor[0x60];
 static int attempted;
 #endif
 
-#ifdef RAMFX_LOOK_LABEL_PREVIEW
+#ifdef RAMFX_CL_LMAT
 /* FX30 6.01 string_english_f.uxc plain Creative Look labels.
    Glyph resources used for the original slot icons are outside this table. */
-static const char *look_label_preview(uint32_t rid, int pack)
+static const char *matrix_label(uint32_t rid, int pack)
 {
     static const struct {
         uint32_t rid;
@@ -716,7 +718,6 @@ static const char *look_label_preview(uint32_t rid, int pack)
         {0x021c6cb6, {NULL, "Classic Chrome", "Leica Chrome"}},    /* FL */
         {0x021c69c6, {"FL2", "Pro Neg. Hi", "Leica Brass"}},        /* IN */
         {0x021c6b10, {"FL3", "Eterna", "Leica Teal"}},              /* SH */
-        {0x021c7091, {NULL, "Acros", "Leica Mono HC"}},             /* BW */
     };
     if (pack < 1 || pack > 3)
         return NULL;
@@ -769,8 +770,8 @@ static void set_text(void *sprite, uint32_t rid)
         break;
     }
 #endif
-#ifdef RAMFX_LOOK_LABEL_PREVIEW
-    const char *look_label = look_label_preview(rid, ramfx_cl_current());
+#ifdef RAMFX_CL_LMAT
+    const char *look_label = matrix_label(rid, ramfx_cl_current());
     if (look_label) {
         original_cstr(sprite, look_label);
         return;
@@ -1223,7 +1224,7 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
 
     checkpoint("reason og_init\n");
     puremem_rc = ramfx_og4_init(app_base);
-    write_service_result("PUBLISHED", "none", base, appfw_path, self_path, pin_state, puremem_rc);
+    write_service_result("PUBLISHED", puremem_rc ? "playback_failed" : "none", base, appfw_path, self_path, pin_state, puremem_rc);
     if (app_handle)
         dlclose(app_handle);
 }

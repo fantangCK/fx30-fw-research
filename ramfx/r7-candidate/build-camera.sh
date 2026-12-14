@@ -23,7 +23,7 @@ for m in "${MODULES[@]}"; do
     grep -q '"camera": true' "$src/module.json" || { echo "module $m is not camera-eligible" >&2; exit 1; }
     out="$2/ramfx-$m.so"
     "$CC" -std=c11 -Os -fno-asynchronous-unwind-tables -fno-unwind-tables -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
-        -DRAMFX_SUBMENU -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
+        -DRAMFX_SUBMENU -DRAMFX_CL_LMAT -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
         -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=0x1000 \
         -Wl,-Map,"$2/link.map" -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/og4-profile.c" "$src/native-menu.c" "$src/hd-os.c" "$src/og4-live.c" "$src/og4-menu-transaction.c" "$src/og4-cp-adapter.c" "$src/og4-native-guard.c" "$src/og4-playback.c" "$HERE"/modules/features/*.c \
         -L "$LIB" -l:libdl.so.2 -l:libpthread.so.0 -l:libc.so.6

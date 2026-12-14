@@ -1,8 +1,9 @@
-// FX30 6.01 PAL 25p/50p. Native UI thread only. No setter interception.
+// FX30 6.01 PAL 25p/50p. Recording changes run on the native UI thread.
 // The user changes mode with MODE. Never start/restart Movie from a callback.
 #include "../features/features.h"
 #include <stdint.h>
 extern int ramfx_og4_status(void),ramfx_og4_owned(void),ramfx_og4_candidate_select(int);
+extern int ramfx_og57_select(int),ramfx_og57_selected(void);
 extern int ramfx_og4_guard_apply(uintptr_t),ramfx_og4_guard_restore(void),ramfx_og4_guard_active(void);
 static uintptr_t fw;
 typedef const volatile unsigned *(*cell)(void);
@@ -23,7 +24,7 @@ static int quality_spec(struct quality_spec *s){
     unsigned format=get(0x1de69f4);
     if(format==7){
         s->rate=get(0x1de72f4);
-        if(s->rate==1){
+        if(s->rate==1 && !ramfx_og57_selected()){
             s->qget=0x1de77a4;s->qset=0x1e4a55c;s->count=2;s->values=quality50;
         }else if(s->rate==3){
             s->qget=0x1de781c;s->qset=0x1e4a4e0;s->count=3;s->values=quality25;
@@ -31,6 +32,7 @@ static int quality_spec(struct quality_spec *s){
         return 0;
     }
     if(format==6){
+        if(ramfx_og57_selected())return -73;
         s->rate=get(0x1de727c);
         if(s->rate!=1)return -74;
         s->qget=0x1de763c;s->qset=0x1e4a6d0;s->count=3;s->values=qualityhs50;
@@ -58,9 +60,11 @@ int ramfx_og_mode(void){
     int status=ramfx_og4_status();
     if(status!=1)return status;
     if(profile())return -2;
-    return mode_id()==1?RAMFX_OG_S4K:-3;
+    if(mode_id()!=1)return -3;
+    return ramfx_og57_selected()?RAMFX_OG_57K:RAMFX_OG_S4K;
 }
-int ramfx_og_apply(int enable){
+int ramfx_og_apply(int enable);
+static int apply_impl(int enable,int want57){
     if(!enable && !ramfx_og4_owned()){
         if(ramfx_og4_guard_active())return ramfx_og4_guard_restore()?-86:0;
         return ramfx_og_mode()==0?0:-81;
@@ -68,6 +72,7 @@ int ramfx_og_apply(int enable){
     if(mode_id()!=0)return -83;
     if(enable && ramfx_og4_owned())return -81;
     if(enable){
+        if(ramfx_og57_select(want57))return -81;
         int rc=profile();
         if(rc)return rc;
         if(ramfx_og4_guard_apply(fw))return -85;
@@ -86,6 +91,8 @@ int ramfx_og_apply(int enable){
     if(ramfx_og4_guard_restore())return -86;
     return 0;
 }
+int ramfx_og_apply(int enable){return apply_impl(enable,0);}
+int ramfx_og_apply57(int enable){return apply_impl(enable,1);}
 int ramfx_og_quality(int choice,int apply){
     if(choice<0 || ramfx_og_mode()!=RAMFX_OG_S4K)return 0;
     struct quality_spec s;
@@ -94,4 +101,9 @@ int ramfx_og_quality(int choice,int apply){
     if(apply && get(s.qget)!=q)((void(*)(unsigned))(fw+s.qset))(q);
     return get(s.qget)==q;
 }
-int ramfx_og4_init(uintptr_t base){fw=base;return !fw;}
+extern int ramfx_og4_init_playback(void);
+int ramfx_og4_init(uintptr_t base)
+{
+    fw = base;
+    return fw ? ramfx_og4_init_playback() : -1;
+}

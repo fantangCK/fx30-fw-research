@@ -4,27 +4,45 @@
 #include <string.h>
 #include "og-output-cp.c"
 #include "og4-data.h"
-static u8 raw[END];
+#include "og57-data.h"
+/* Blob selection is latched: it may only change while nothing is applied,
+ * so a restore always uses the same tables as the matching apply. */
+extern int ramfx_og4_owned(void);
+static int og57_sel;
+static u8 raw[(unsigned)END>(unsigned)END57?END:END57];
+static unsigned sel_ap(void){return og57_sel?AP57:AP;}
+static unsigned sel_lm(void){return og57_sel?LM57:LM;}
+static unsigned sel_end(void){return og57_sel?END57:END;}
+static const u8 *sel_packed(void){return og57_sel?packed57:packed;}
+int ramfx_og57_select(int on){
+    if(ramfx_og4_owned())return -1;
+    og57_sel=!!on;
+    return 0;
+}
+int ramfx_og57_selected(void){return og57_sel;}
 static int unpack(void){
+    const u8 *pk=sel_packed();
+    unsigned sz=og57_sel?sizeof packed57:sizeof packed;
+    unsigned end=sel_end();
     unsigned j=0;
-    for(unsigned i=0;i<sizeof packed;){
-        u8 b=packed[i++];
+    for(unsigned i=0;i<sz;){
+        u8 b=pk[i++];
         if(b==255){
-            if(i==sizeof packed)return 0;
-            unsigned n=packed[i++];
+            if(i==sz)return 0;
+            unsigned n=pk[i++];
             if(n){
-                if(sizeof packed-i<2 || n>END-j)return 0;
-                unsigned dist=packed[i]+256u*packed[i+1];
+                if(sz-i<2 || n>end-j)return 0;
+                unsigned dist=pk[i]+256u*pk[i+1];
                 i+=2;
                 if(!dist || dist>j)return 0;
                 while(n--){raw[j]=raw[j-dist];j++;}
                 continue;
             }
         }
-        if(j>=END)return 0;
+        if(j>=end)return 0;
         raw[j++]=b;
     }
-    return j==END;
+    return j==end;
 }
 static u32 word(const u8 *p){u32 w;memcpy(&w,p,4);return w;}
 struct row { u32 a,n; const u8 *from,*to; };
@@ -70,7 +88,7 @@ static int layout(struct dma *d){
         }
         if(!found)return 0;
     }
-    return p==raw+AP;
+    return p==raw+sel_ap();
 }
 static int sensor_site(struct dma *d,int i,int from,int put,int undo){
     struct row s=rows[i];
@@ -145,10 +163,10 @@ static int put(struct ap *m,struct row s,int lm,const u8 *want){
 static int encoder(struct ap *m,int op){
     if(!unpack())return -1;
     int count=0,from=op>=2?op-2:!op;
-    for(u8 *p=raw+AP;p<raw+END;){
+    for(u8 *p=raw+sel_ap();p<raw+sel_end();){
         u32 n=p[4],change=p[5];
         struct row s={word(p),n,p+6,p+6+(change?n:0)};
-        if(!match(m,s,p>=raw+LM,from?s.to:s.from))return -1;
+        if(!match(m,s,p>=raw+sel_lm(),from?s.to:s.from))return -1;
         if(change)rows[count++]=s;
         p+=6+n*(1+change);
     }
@@ -157,7 +175,7 @@ static int encoder(struct ap *m,int op){
     for(int k=0;k<count;k++){
         int i=op?k:count-1-k;
         struct row s=rows[i];
-        int lm=s.from>=raw+LM;
+        int lm=s.from>=raw+sel_lm();
         if(!match(m,s,lm,from?s.to:s.from))goto undo;
         order[done++]=i;
         if(!put(m,s,lm,op?s.to:s.from))goto undo;
@@ -167,7 +185,7 @@ undo:;
     int bad=0;
     while(done){
         struct row s=rows[order[--done]];
-        bad|=!put(m,s,s.from>=raw+LM,from?s.to:s.from);
+        bad|=!put(m,s,s.from>=raw+sel_lm(),from?s.to:s.from);
     }
     return bad?-2:-1;
 }
@@ -195,4 +213,33 @@ int ramfx_og_encoder(int op){
     }
     close(m.fd);
     return rc;
+}
+
+#include "../features/features.h"
+static int read_matrix(void *ctx, unsigned address, u8 *out, unsigned size)
+{
+    return lines(ctx, address, size, out);
+}
+
+static int replace_matrix(void *ctx, unsigned address, const u8 *expected,
+                          const u8 *desired, unsigned size)
+{
+    struct dma *d = ctx;
+    if (!lines(d, address, size, line) || memcmp(line, expected, size)) return 0;
+    if (!memcmp(expected, desired, size)) return 1;
+    for (unsigned i = 0; i < size; ++i) d->buf[i] = desired[i];
+    barrier();
+    int error = transfer(1, d->phys, address, size);
+    barrier();
+    return !error && lines(d, address, size, line) && !memcmp(line, desired, size);
+}
+
+static int select_matrix(struct dma *d, int pack)
+{
+    return ramfx_cl_transaction(d, pack, read_matrix, replace_matrix);
+}
+
+int ramfx_cl_select(int pack)
+{
+    return run_cp(pack, NULL);
 }

@@ -3,33 +3,14 @@ extern int ramfx_og_encoder(int op);
 extern int ramfx_og_output_cp(int op);
 extern int ramfx_og_preview_cp(int op);
 extern int ramfx_og_playback_backend(int op);
-extern const char *ramfx_og_playback_detail(void);
 
-/* Offline transport only. Never return success without two agreeing views. */
-struct channel_io {
-    int (*check)(int);
-    int (*step)(int,int,int);
-};
-static volatile struct channel_io playback_io;
-/* A step must compare both views before and after each change.
-   The lab owns no device mapping. Fail closed without a transport. */
-static int playback(int op){
-    if(!playback_io.check || !playback_io.step)return ramfx_og_playback_backend(op);
-    if(op>=2)return playback_io.check(op-2);
-    if(playback_io.check(!op))return -1;
-    int n=0;
-    while(n<5){
-        int index=op?n:4-n;
-        n++;
-        if(playback_io.step(index,op,0))goto undo;
-    }
-    if(!playback_io.check(op))return 0;
-undo:
-    while(n){
-        n--;
-        if(playback_io.step(op?n:4-n,!op,1))return -2;
-    }
-    return playback_io.check(!op)?-2:-1;
+/* Playback belongs to the loaded menu, independent of recording ownership. */
+int ramfx_og4_init_playback(void)
+{
+    if (ramfx_og_playback_backend(3) == 0) return 0;
+    if (ramfx_og_playback_backend(2) != 0) return -1;
+    int rc = ramfx_og_playback_backend(1);
+    return rc ? rc : ramfx_og_playback_backend(3);
 }
 static int cp(enum og4_stage stage,int op)
 {
@@ -38,7 +19,6 @@ static int cp(enum og4_stage stage,int op)
     case OG4_PREVIEW: return ramfx_og_preview_cp(op);
     case OG4_SENSOR: return ramfx_og_output_cp(4+op);
     case OG4_ENCODER: return ramfx_og_encoder(op);
-    case OG4_PLAYBACK: return playback(op);
     default: return -1;
     }
 }
@@ -48,10 +28,10 @@ extern const char *ramfx_l16_detail(void);
 static const char *failure_detail;
 static int failed=OG4_COUNT;
 static int live_error=OG4_COUNT;
-static const char *const names[]={"L5","L16","L19","S16","Playback","profile"};
+static const char *const names[]={"L5","L16","L19","S16","profile"};
 const char *ramfx_og4_issue(void){return live_error==OG4_OUTPUT?ramfx_l16_detail():names[live_error];}
 const char *ramfx_og4_failure(void){
-    static const char *const labels[]={"OG failed L5","OG failed L16","OG failed L19","OG failed S16","OG failed Playback","OG failed, verify Stock"};
+    static const char *const labels[]={"OG failed L5","OG failed L16","OG failed L19","OG failed S16","OG failed, verify Stock"};
     return failed==OG4_OUTPUT && failure_detail?failure_detail:labels[failed];
 }
 static int attempt(enum og4_stage stage,int op){

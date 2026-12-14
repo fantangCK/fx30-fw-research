@@ -56,6 +56,20 @@ static int anchored(uintptr_t b,const struct native *m)
     return r32(a+0x64)==m->pid && rp(a+0x78)==b+m->get && rp(a+0x80)==b+m->set &&
            rp(a+0xa8)==b+m->block;
 }
+/* Both native PAL 100p rows must match the same table used for recording setup. */
+uintptr_t ramfx_record_100p_show_slot(uintptr_t base, unsigned format_id)
+{
+    if (format_id != FMT_HS && format_id != FMT_S) return 0;
+    const struct native *model = rate_table(format_id);
+    const struct row *option = row(model, 6);
+    if (!option) return 0;
+    uintptr_t address = base + option->va;
+    if (r32(address + 0x40) != option->value || r32(address + 0x44) != model->pid ||
+        rp(address + 0x38) != base + option->show || rp(address + 0x78) != base + option->block)
+        return 0;
+    return address + 0x38;
+}
+
 static int set(uintptr_t b,const struct native *m,unsigned v)
 {
     const struct row *s=row(m,v);
