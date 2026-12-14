@@ -284,7 +284,11 @@ def run_session(a, remove_only=False):
     with c.Session("fx30_ramfx_menu", test="CT6") as session:
         session.results.update(firmware_shown_on_camera=a.firmware_shown, model=MODEL, which=WHICH,
                                library_sha256=sha, pc={"platform": platform.platform(), "python": sys.version.split()[0]})
-        inner = service.connect(session)
+        if sys.platform == "win32":
+            import fx30_driver
+            inner = fx30_driver.connect(service.connect, session, c.StopTest)
+        else:
+            inner = service.connect(session)
         try:
             body = R.body_remove_only if remove_only else R.body_run
             R.service_session(session, inner, lambda cam: body(session, cam, lib), lib)
