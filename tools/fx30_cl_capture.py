@@ -71,6 +71,28 @@ def command_pin(_a):
     print(lib_sha())
 
 
+def recover_result(session, camera, runner, common):
+    """Back up an existing RAM result without uploading or deleting anything."""
+    out = session.results['ct6'] = {'library_sent': False, 'recovered': True}
+    runner.known_answer(session, camera)
+    present, data = runner.read(camera, runner.RESULT_PATH)
+    if not present:
+        raise common.StopTest('相机 RAM 盘中没有可恢复的结果')
+    session.save_bytes('readcheck_result.txt', data)
+    digest = hashlib.sha256(data).hexdigest()
+    if hashlib.sha256((Path(session.dir) / 'readcheck_result.txt').read_bytes()).hexdigest() != digest:
+        raise common.StopTest('本地备份校验失败')
+    session.say(f'已备份相机原有结果，{len(data)} bytes, SHA256={digest}')
+    facts = runner.check_result(data)
+    pages = facts.get('_pages', {})
+    allowed = {(name, start + i * 4096) for name, start, count, _ in REGIONS for i in range(count)}
+    if not pages or any((name, addr) not in allowed or len(blob) != 4096
+                        for addr, (name, blob) in pages.items()):
+        raise common.StopTest('原始结果已保存，无法确认为 CL 采集页')
+    facts['sha256'] = digest
+    out['result'] = facts
+
+
 def command_capture(a):
     if not a.go or a.firmware_shown != FIRMWARE:
         raise SystemExit(
@@ -107,13 +129,20 @@ def command_capture(a):
     import time
 
     import ct1_stage2_service as service
-    R.CLEAR_SHA = a.clear_result or F.last_saved_sha()
+    if a.recover:
+        R.CLEAR_SHA = None
+        def run(cam):
+            recover_result(session, cam, R, c)
+    else:
+        R.CLEAR_SHA = a.clear_result or F.last_saved_sha()
+        def run(cam):
+            R.body_run(session, cam, lib)
     with c.Session("fx30_clcap", test="CT6") as session:
         session.results.update(firmware_shown_on_camera=a.firmware_shown, model=MODEL, which="clcapture",
                                library_sha256=sha, pc={"platform": platform.platform(), "python": sys.version.split()[0]})
         inner = service.connect(session)
         try:
-            R.service_session(session, inner, lambda cam: R.body_run(session, cam, lib), lib)
+            R.service_session(session, inner, run, lib)
             facts = session.results.get("ct6", {}).get("result")
             if facts:
                 pages = facts.pop("_pages", {})
@@ -262,7 +291,9 @@ def main(argv=None):
     p = sub.add_parser("capture", help="deploy the read-only helper and fetch memory pages")
     p.add_argument("--go", action="store_true")
     p.add_argument("--firmware-shown")
-    p.add_argument("--clear-result", metavar="SHA256")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--clear-result', metavar='SHA256')
+    mode.add_argument('--recover', action='store_true', help='back up existing RAM result only')
     p = sub.add_parser("analyze", help="offline scan of captured pages")
     p.add_argument("session_dir")
     a = ap.parse_args(argv)
