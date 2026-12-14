@@ -25,3 +25,8 @@ reference/pilot/
 /qemu/kit/__pycache__/
 nul
 qemu/kit/**/__pycache__/
+
+# Local experiment runs, previous package and per-device state
+/ramfx/evidence/local/
+/ramfx/prebuilt/fx30-6.01-old/
+/tools/adc14/state.json
