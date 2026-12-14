@@ -31,14 +31,14 @@ static text_cstr_fn original_cstr;
 #define STATE_COUNT 0x4b8u
 /* Two-level pseudo-nested design (ramfx/menu-next-plan.md), positional slots:
    exactly SLOT_COUNT rows are enumerated at all times; every level transition
-   rewrites the per-slot contents and the descriptor count.  Because slots sit
+   rewrites the per-slot contents but keeps the physical count fixed.  Because slots sit
    at stock positions 0..SLOT_COUNT-1, the stock-rid cursor-resolution thread
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_VIDEO_REF, LEVEL_COUNT };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_VIDEO_REF };
-enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_OG };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_REC_INFO, ACT_REC_PICK };
+enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_QUALITY };
 #define SLOT_COUNT 6
 static const struct rowdef {
     const char *label;
@@ -53,31 +53,55 @@ static const struct rowdef {
         {"Video Settings", ACT_OPEN, LV_VIDEO, AV_ALWAYS},
     },
     [LV_VIDEO] = {
+        {"Recording Setup", ACT_OPEN, LV_REC, AV_ALWAYS},
         {"Open Gate (OG)", ACT_OPEN, LV_OG, AV_ALWAYS},
         {"Oversampling (OS)", ACT_OPEN, LV_OS, AV_ALWAYS},
-        {"Quality", ACT_OPEN, LV_QUALITY, AV_OG},
-        {"Display / Playback [Ref]", ACT_OPEN, LV_VIDEO_REF, AV_ALWAYS},
+        {"Quality", ACT_OPEN, LV_QUALITY, AV_QUALITY},
     },
     [LV_OG] = {
         {"OG: Stock", ACT_OG_MODE, 0, AV_ALWAYS},
-        {"OG: XAVC S 4K", ACT_OG_MODE, 1, AV_ALWAYS},
-        {"XAVC HS 4K 23.98/25p [Ref]", ACT_VIDEO_REF, 0, AV_ALWAYS},
-        {"XAVC S 4K 50p [Ref]", ACT_VIDEO_REF, 1, AV_ALWAYS},
-        {"XAVC HS 4K 50p [Ref]", ACT_VIDEO_REF, 1, AV_ALWAYS},
-        {"XAVC S-I 4K 24/25/50p [Ref]", ACT_VIDEO_REF, 2, AV_ALWAYS},
+        {"OG: Current format", ACT_OG_MODE, 1, AV_ALWAYS},
     },
     [LV_OS] = {
         {"HD OS: Stock", ACT_OS_MODE, 0, AV_ALWAYS},
         {"HD OS: 59.94p / 50p", ACT_OS_MODE, 1, AV_ALWAYS},
     },
-    [LV_VIDEO_REF] = {
-        {"3:2 Playback Fix [Ref]", ACT_VIDEO_REF, 2, AV_ALWAYS},
-        {"1.3x De-Squeeze [Ref]", ACT_VIDEO_REF, 2, AV_ALWAYS},
+    [LV_REC] = {
+        {"TV System", ACT_REC_INFO, 0, AV_ALWAYS},
+        {"Resolution", ACT_OPEN, LV_REC_RES, AV_ALWAYS},
+        {"Codec", ACT_OPEN, LV_REC_CODEC, AV_ALWAYS},
+        {"Rec Frame Rate", ACT_OPEN, LV_REC_RATE, AV_ALWAYS},
+    },
+    [LV_REC_RES] = {
+        {"", ACT_REC_PICK, 0, AV_ALWAYS},
+        {"", ACT_REC_PICK, 1, AV_ALWAYS},
+        {"", ACT_REC_PICK, 2, AV_ALWAYS},
+        {"", ACT_REC_PICK, 3, AV_ALWAYS},
+        {"", ACT_REC_PICK, 4, AV_ALWAYS},
+        {"", ACT_REC_PICK, 5, AV_ALWAYS},
+    },
+    [LV_REC_CODEC] = {
+        {"", ACT_REC_PICK, 0, AV_ALWAYS},
+        {"", ACT_REC_PICK, 1, AV_ALWAYS},
+        {"", ACT_REC_PICK, 2, AV_ALWAYS},
+        {"", ACT_REC_PICK, 3, AV_ALWAYS},
+        {"", ACT_REC_PICK, 4, AV_ALWAYS},
+        {"", ACT_REC_PICK, 5, AV_ALWAYS},
+    },
+    [LV_REC_RATE] = {
+        {"", ACT_REC_PICK, 0, AV_ALWAYS},
+        {"", ACT_REC_PICK, 1, AV_ALWAYS},
+        {"", ACT_REC_PICK, 2, AV_ALWAYS},
+        {"", ACT_REC_PICK, 3, AV_ALWAYS},
+        {"", ACT_REC_PICK, 4, AV_ALWAYS},
+        {"", ACT_REC_PICK, 5, AV_ALWAYS},
     },
     [LV_QUALITY] = {
-        {"60M 4:2:0", ACT_QUALITY, 0, AV_OG},
-        {"100M 4:2:0", ACT_QUALITY, 1, AV_OG},
-        {"4:2:2", ACT_QUALITY, 2, AV_OG},
+        {"", ACT_QUALITY, 0, AV_ALWAYS},
+        {"", ACT_QUALITY, 1, AV_ALWAYS},
+        {"", ACT_QUALITY, 2, AV_ALWAYS},
+        {"", ACT_QUALITY, 3, AV_ALWAYS},
+        {"", ACT_QUALITY, 4, AV_ALWAYS},
     },
     [LV_RAW] = {
         {"RAW: Lossless",     ACT_RAW, 1, AV_RAW},
@@ -111,8 +135,7 @@ static const uint8_t level_count[LEVEL_COUNT] = {
     [LV_CAT] = 3,
 #endif
     [LV_RAW] = 3, [LV_BURST] = 5, [LV_LOOKS] = 4,
-    [LV_VIDEO] = 4, [LV_OG] = 6, [LV_OS] = 2, [LV_QUALITY] = 3,
-    [LV_VIDEO_REF] = 2
+    [LV_VIDEO] = 4, [LV_OG] = 2, [LV_OS] = 2, [LV_REC] = 4
 };
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
@@ -128,6 +151,7 @@ typedef void *(*view_fn)(void *, void *, void *, uint32_t, uint32_t);
 typedef uint32_t (*event_fn)(void *, void *);
 typedef void (*leave_fn)(void *, void *);
 typedef uint32_t *(*id_fn)(void);
+typedef void (*focus_fn)(void *, uint32_t);
 typedef void (*close_fn)(void *, void *);
 typedef void (*refresh_fn)(void *, uint32_t);
 typedef const void *(*setting_fn)(void *, uint32_t);
@@ -137,7 +161,10 @@ static event_fn original_confirm, original_shortcut, original_shortcut2, origina
 static leave_fn original_leave;
 static refresh_fn original_refresh;
 static setting_fn original_setting;
+static id_fn group_id, list_row_id, confirm_row_id;
+static focus_fn original_focus;
 static void *list_owner;
+static int list_closing;
 static void *view_owner;
 static uintptr_t app_base;
 static _Alignas(8) unsigned char action_rows[SLOT_COUNT][0xa0];
@@ -150,26 +177,56 @@ static char action_text[SLOT_COUNT][32];
 static _Thread_local int rendering_actions;
 static _Thread_local int building_list;
 static int cur_level;
+static unsigned quality_profile;
+static struct ramfx_record_state rec_start;
+static unsigned rec_items[SLOT_COUNT], rec_count, rec_next_format;
+static unsigned os_rows=1, og_rows=1;
+
+/* Resolution -> Codec -> Frame Rate reuses rec_items. Keep each caller's
+   options as well as its focused row so cancel really returns one level. */
+static struct level_frame {
+    int level;
+    uint32_t slot;
+    unsigned count, format, items[SLOT_COUNT];
+} history[LEVEL_COUNT];
+static unsigned depth;
+
+static unsigned rows_at(int level)
+{
+    if (level == LV_REC_RES || level == LV_REC_CODEC || level == LV_REC_RATE) return rec_count;
+    if (level == LV_OS) return os_rows;
+    if (level == LV_OG) return og_rows;
+    return level == LV_QUALITY ? ramfx_quality_count(quality_profile) : level_count[level];
+}
 static uint32_t last_refresh_flags;
 static int have_refresh_flags;
 
 extern int ramfx_puremem_start(void);
 
-static uint32_t og_active(void) { return ramfx_og_active(); }
+
 
 static int our_group(void)
 {
-    return *((id_fn)(app_base + 0x29338e8))() == PREVIEW_GID;
+    return *group_id() == PREVIEW_GID;
 }
 
 static void select_row(uint32_t slot)
 {
-    *((id_fn)(app_base + 0x2933938))() = FIRST_GID + slot;
-    *((id_fn)(app_base + 0x2933988))() = FIRST_GID + slot;
+    *list_row_id() = FIRST_GID + slot;
+    *confirm_row_id() = FIRST_GID + slot;
+}
+
+static void focus_row(void *ctrl, uint32_t slot)
+{
+    /* Stock event dispatch uses this same GID-to-position helper. Repaint and
+       the two published GIDs alone do not move the controller's cursor. */
+    original_focus((unsigned char *)ctrl + 0x10f60, FIRST_GID + slot);
+    select_row(slot);
 }
 
 static uint32_t raw_available(void) { return ramfx_raw_available(app_base); }
 static uint32_t burst_available(void) { return ramfx_burst_available(app_base); }
+static uint32_t quality_available(void) { return ramfx_quality_current(app_base) != 0; }
 
 static uint32_t always_available(void)
 {
@@ -183,7 +240,7 @@ static uint32_t always_available(void)
    visibility still follows the selected level, not the opening CAT page. */
 static uint32_t slot_visible(uint32_t slot)
 {
-    return slot < (building_list ? SLOT_COUNT : level_count[cur_level]);
+    return slot < (building_list ? SLOT_COUNT : rows_at(cur_level));
 }
 static uint32_t slot_visible_0(void) { return slot_visible(0); }
 static uint32_t slot_visible_1(void) { return slot_visible(1); }
@@ -198,7 +255,7 @@ static const uintptr_t slot_visibility[SLOT_COUNT] = {
 
 static uintptr_t availability(uint8_t which)
 {
-    if (which == AV_OG) return (uintptr_t)og_active;
+    if (which == AV_QUALITY) return (uintptr_t)quality_available;
     return which == AV_RAW ? (uintptr_t)raw_available :
            which == AV_BURST ? (uintptr_t)burst_available : (uintptr_t)always_available;
 }
@@ -243,54 +300,127 @@ static void force_repaint(void)
 static void snapshot_labels(void)
 {
     for (uint32_t i = 0; i < SLOT_COUNT; ++i) {
-        if (i >= level_count[cur_level]) {
+        if (i >= rows_at(cur_level)) {
             action_text[i][0] = 0;
             continue;
         }
         const struct rowdef *r = &level_rows[cur_level][i];
         int active = 0;
         const char *label = r->label;
-        if (r->action == ACT_RAW)
+        char rec_label[32];
+        if (cur_level==LV_REC) {
+            struct ramfx_record_state current;
+            if (ramfx_record_read(app_base,&current)) {
+                if (r->action==ACT_REC_INFO)
+                    label=current.region ? "TV System: PAL" : "TV System: NTSC";
+                else if (r->value==LV_REC_RES)
+                    label=ramfx_record_resolution_label(ramfx_record_resolution(current.format));
+                else if (r->value==LV_REC_CODEC)
+                    label=ramfx_record_format_label(current.format);
+                else {
+                    snprintf(rec_label,sizeof(rec_label),"Frame Rate: %s",ramfx_record_rate_label(current.rate));
+                    label=rec_label;
+                }
+            }
+        } else if (r->action==ACT_REC_PICK) {
+            unsigned val=rec_items[i];
+            if (cur_level==LV_REC_RES) {
+                label=ramfx_record_resolution_label(val);
+                active=ramfx_record_resolution(rec_start.format)==val;
+            } else if (cur_level==LV_REC_CODEC) {
+                label=ramfx_record_format_label(val);
+                active=rec_start.format==val;
+            } else {
+                label=ramfx_record_rate_label(val);
+                active=rec_start.format==rec_next_format && rec_start.rate==val;
+            }
+        } else if (r->action == ACT_RAW)
             active = ramfx_raw_selected(app_base, r->value);
         else if (r->action == ACT_BURST)
             active = ramfx_burst_selected(app_base, r->value);
         else if (r->action == ACT_LOOK)
             active = ramfx_cl_current() == (int)r->value;
         else if (r->action == ACT_OG_MODE) {
-            active = (og_active() != 0) == r->value;
-            if (r->value) {
-                const int region = ramfx_og_region();
-                if (region == 0)
-                    label = "OG: XAVC S 4K 23.98p";
-                else if (region == 1)
-                    label = "OG: XAVC S 4K 25p";
-            }
+            int mode=ramfx_og_mode();
+            active = r->value ? mode>0 : mode==RAMFX_OG_STOCK;
+            if (r->value) label=ramfx_og_current_label(app_base);
         } else if (r->action == ACT_OS_MODE) {
+            if (r->value) {
+                int region=ramfx_og_region();
+                if (region==0) label="HD OS: 59.94p";
+                if (region==1) label="HD OS: 50p";
+            }
             const int os_state = ramfx_os_state();
             active = os_state == r->value;
             if (os_state < 0 && r->value)
                 label = "HD OS: Cold boot required";
         } else if (r->action == ACT_QUALITY) {
-            active = ramfx_og_quality(r->value, 0);
-            if (r->value == 2)
-                label = ramfx_og_region() == 1 ? "140M 4:2:2" : "100M 4:2:2";
+            active = ramfx_quality_selected(app_base, quality_profile, r->value);
+            label = ramfx_quality_label(quality_profile, r->value);
+        } else if (r->action == ACT_OPEN && r->value == LV_QUALITY) {
+            label = ramfx_quality_title(ramfx_quality_current(app_base));
         }
-        snprintf(action_text[i], sizeof(action_text[i]), "%s%s",
+        snprintf(action_text[i], sizeof(action_text[i]), "%.29s%s",
                  label, active ? " *" : "");
     }
 }
 
-static void enter_level(int level, const char *why)
+static void show_level(void *ctrl, int level, uint32_t slot, const char *why)
 {
+    if (level==LV_OS || level==LV_OG) {
+        struct ramfx_record_state v;
+        int valid=ramfx_record_read(app_base,&v);
+        if (level==LV_OS) {
+#ifdef RAMFX_HD_OS
+            os_rows=1+(valid && !ramfx_og_active() && v.format==8 && v.rate==v.region);
+#else
+            os_rows=1;
+#endif
+        } else {
+            int supported=valid && v.format==7 && ((v.region==0 && v.rate==4) || (v.region==1 && v.rate==3));
+#ifdef RAMFX_EXPERIMENTAL_HS_AP
+            supported |= valid && v.format==6 && v.region==0 && v.rate==4;
+#endif
+            og_rows=1+(supported && !ramfx_os_state());
+        }
+        (void)valid;
+    }
     cur_level = level;
     for (uint32_t i = 0; i < SLOT_COUNT; ++i)
-        if (i < level_count[level])
+        if (i < rows_at(level))
             write_slot(i);
     snapshot_labels();
-    select_row(0);
+    if (rows_at(level))
+        focus_row(ctrl, slot < rows_at(level) ? slot : 0);
     fprintf(stderr, "FX30_RAMFX_LIST LEVEL=%d why=%s count=%u\n",
-            level, why, level_count[level]);
+            level, why, rows_at(level));
     force_repaint();
+}
+
+static struct level_frame capture_level(uint32_t slot)
+{
+    struct level_frame frame = { .level = cur_level, .slot = slot,
+                                 .count = rec_count, .format = rec_next_format };
+    memcpy(frame.items, rec_items, sizeof(rec_items));
+    return frame;
+}
+
+static void open_level(void *ctrl, const struct level_frame *caller,
+                       int level, const char *why)
+{
+    if (depth >= LEVEL_COUNT)
+        return;
+    history[depth++] = *caller;
+    show_level(ctrl, level, 0, why);
+}
+
+static void restore_level(void *ctrl, const char *why)
+{
+    const struct level_frame *frame = &history[--depth];
+    rec_count = frame->count;
+    rec_next_format = frame->format;
+    memcpy(rec_items, frame->items, sizeof(rec_items));
+    show_level(ctrl, frame->level, frame->slot, why);
 }
 
 static void list_leave(void *ctrl, void *event)
@@ -307,6 +437,8 @@ static void *list_ctrl(void *buf, void *a, void *b, void *c, uint32_t flags)
 {
     int ours = our_group();
     if (ours) {
+        depth = 0;
+        list_closing = 0;
         cur_level = LV_CAT;
         for (uint32_t i = 0; i < SLOT_COUNT; ++i)
             if (i < level_count[LV_CAT])
@@ -359,37 +491,125 @@ static void close_list(void *ctrl)
 {
     unsigned char *object = ctrl;
     void *manager = *(void **)(object + 0x10f50);
-    if (!manager)
+    if (!manager || list_closing)
         return;
     /* Same manager/handle ABI as the stock close path at 0x25d5c18. */
     close_fn *vtable = *(close_fn **)manager;
     if (vtable && vtable[4]) {
+        list_closing = 1;
         fprintf(stderr, "FX30_RAMFX_LIST RETURN phase=request\n");
         vtable[4](manager, object + 0x10f48);
     }
+}
+
+static void record_notice(unsigned slot,const char *reason)
+{
+    snprintf(action_text[slot],sizeof(action_text[slot]),"%s",reason);
+    force_repaint();
+}
+
+static void record_commit(void *ctrl, unsigned slot, unsigned format, unsigned rate)
+{
+    const char *reason=ramfx_record_apply(app_base,&rec_start,format,rate);
+    if (reason) record_notice(slot,reason);
+    else {
+        while (depth && history[depth - 1].level != LV_REC)
+            --depth;
+        if (depth)
+            restore_level(ctrl, "record-set");
+    }
+}
+
+static void record_choose_format(void *ctrl, const struct level_frame *caller, unsigned format)
+{
+    if (ramfx_record_rate_ok(format,rec_start.region,rec_start.rate)) {
+        record_commit(ctrl, caller->slot, format, rec_start.rate);
+        return;
+    }
+    unsigned items[SLOT_COUNT];
+    unsigned count = ramfx_record_rates(format, rec_start.region, items);
+    if (!count) {
+        record_notice(caller->slot, "No supported frame rate");
+        return;
+    }
+    memcpy(rec_items, items, count * sizeof(items[0]));
+    rec_count = count;
+    rec_next_format = format;
+    open_level(ctrl, caller, LV_REC_RATE, "choose-explicit-rate");
 }
 
 static uint32_t confirm(void *ctrl, void *event)
 {
     if (ctrl != list_owner || !our_group())
         return original_confirm(ctrl, event);
-    uint32_t slot = *((id_fn)(app_base + 0x2933988))() - FIRST_GID;
-    if (slot >= level_count[cur_level]) {
+    if (list_closing)
+        return 1;
+    uint32_t slot = *confirm_row_id() - FIRST_GID;
+    if (slot >= rows_at(cur_level)) {
         fprintf(stderr, "FX30_RAMFX_LIST CONFIRM ignored=stale-slot slot=%u level=%d\n",
                 slot, cur_level);
+        if (rows_at(cur_level)) {
+            focus_row(ctrl, 0);
+            force_repaint();
+        }
         return 1;
     }
+    const struct level_frame caller = capture_level(slot);
     const struct rowdef *r = &level_rows[cur_level][slot];
     fprintf(stderr, "FX30_RAMFX_LIST CONFIRM slot=%u level=%d action=%u value=%u\n",
             slot, cur_level, r->action, r->value);
     switch (r->action) {
+    case ACT_REC_INFO:
+        return 1;
+    case ACT_REC_PICK:
+        if (cur_level==LV_REC_RES) {
+            unsigned resolution=rec_items[slot];
+            unsigned format=ramfx_record_equivalent(rec_start.format,resolution);
+            if (format) record_choose_format(ctrl, &caller, format);
+            else {
+                unsigned items[SLOT_COUNT];
+                unsigned count = ramfx_record_formats(resolution, items);
+                if (!count) record_notice(slot, "No supported codec");
+                else {
+                    memcpy(rec_items, items, count * sizeof(items[0]));
+                    rec_count = count;
+                    open_level(ctrl, &caller, LV_REC_CODEC, "choose-explicit-codec");
+                }
+            }
+        } else if (cur_level==LV_REC_CODEC)
+            record_choose_format(ctrl, &caller, rec_items[slot]);
+        else
+            record_commit(ctrl, slot, rec_next_format, rec_items[slot]);
+        return 1;
     case ACT_OPEN:
-        if (r->avail == AV_OG && !og_active()) {
-            snprintf(action_text[slot], sizeof(action_text[slot]), "%s", "Quality: Enable OG first");
-            force_repaint();
-            return 1;
+        if (r->value==LV_REC_RES || r->value==LV_REC_CODEC || r->value==LV_REC_RATE) {
+            if (ramfx_og_active() || ramfx_os_state()) {
+                record_notice(slot,"Set OG and OS to Stock first");
+                return 1;
+            }
+            if (!ramfx_record_read(app_base,&rec_start)) {
+                record_notice(slot,"Recording settings unavailable");
+                return 1;
+            }
+            rec_next_format=rec_start.format;
+            if (r->value==LV_REC_RES) {
+                rec_items[0]=0; rec_items[1]=1; rec_items[2]=2; rec_count=3;
+            } else if (r->value==LV_REC_CODEC) {
+                rec_count=ramfx_record_formats(ramfx_record_resolution(rec_start.format),rec_items);
+            } else {
+                rec_count=ramfx_record_rates(rec_start.format,rec_start.region,rec_items);
+            }
+            if (!rec_count) { record_notice(slot,"No supported choices"); return 1; }
         }
-        enter_level(r->value, "open");
+        if (r->value == LV_QUALITY) {
+            quality_profile = ramfx_quality_current(app_base);
+            if (!quality_profile) {
+                snprintf(action_text[slot], sizeof(action_text[slot]), "%s", "No verified Quality profile");
+                force_repaint();
+                return 1;
+            }
+        }
+        open_level(ctrl, &caller, r->value, "open");
         return 1;
     case ACT_LOOK:
         ramfx_cl_select(r->value);
@@ -398,7 +618,9 @@ static uint32_t confirm(void *ctrl, void *event)
     case ACT_OG_MODE:
     case ACT_OS_MODE: {
         const char *reason = r->action == ACT_OG_MODE ?
-            ramfx_og_select(r->value != 0) : ramfx_os_select(r->value != 0);
+            (r->value ? ramfx_og_select_current(app_base) :
+             ramfx_og_select_profile(app_base, RAMFX_OG_STOCK)) :
+            ramfx_os_select_current(app_base, r->value != 0);
         if (reason)
             snprintf(action_text[slot], sizeof(action_text[slot]), "%s", reason);
         else
@@ -406,23 +628,15 @@ static uint32_t confirm(void *ctrl, void *event)
         force_repaint();
         return 1;
     }
-    case ACT_VIDEO_REF: {
-        const char *note = r->value == 1 ? "FX30 proven; not in RAMFX" :
-                           r->value == 2 ? "a6700 ref; not in RAMFX" :
-                                           "Kit ref; not in RAMFX";
-        snprintf(action_text[slot], sizeof(action_text[slot]), "%s", note);
+    case ACT_QUALITY: {
+        const char *reason = ramfx_quality_apply(app_base, quality_profile, r->value);
+        if (reason)
+            snprintf(action_text[slot], sizeof(action_text[slot]), "%s", reason);
+        else
+            snapshot_labels();
         force_repaint();
         return 1;
     }
-    case ACT_QUALITY:
-        if (ramfx_og_quality(r->value, 1)) {
-            snapshot_labels();
-        } else {
-            snprintf(action_text[slot], sizeof(action_text[slot]), "%s",
-                     og_active() ? "Quality unavailable" : "Enable OG first");
-        }
-        force_repaint();
-        return 1;
     case ACT_RAW:
         if (ramfx_raw_select(app_base, r->value))
             close_list(ctrl);
@@ -435,39 +649,27 @@ static uint32_t confirm(void *ctrl, void *event)
     return 1;
 }
 
-static int parent_level(int level)
+static uint32_t back(void *ctrl, void *event, event_fn fallback, const char *why)
 {
-    switch (level) {
-    case LV_OG:
-    case LV_OS:
-    case LV_QUALITY:
-    case LV_VIDEO_REF:
-        return LV_VIDEO;
-    default:
-        return LV_CAT;
+    if (ctrl != list_owner || !our_group())
+        return fallback(ctrl, event);
+    if (!list_closing) {
+        if (depth)
+            restore_level(ctrl, why);
+        else
+            close_list(ctrl);
     }
+    return 1;
 }
 
 static uint32_t shortcut(void *ctrl, void *event)
 {
-    if (ctrl != list_owner || !our_group())
-        return original_shortcut(ctrl, event);
-    if (cur_level != LV_CAT)
-        enter_level(parent_level(cur_level), "shortcut");
-    else
-        close_list(ctrl);
-    return 1;
+    return back(ctrl, event, original_shortcut, "shortcut");
 }
 
 static uint32_t shortcut2(void *ctrl, void *event)
 {
-    if (ctrl != list_owner || !our_group())
-        return original_shortcut2(ctrl, event);
-    if (cur_level != LV_CAT)
-        enter_level(parent_level(cur_level), "shortcut2");
-    else
-        close_list(ctrl);
-    return 1;
+    return back(ctrl, event, original_shortcut2, "shortcut2");
 }
 
 static uint32_t event_diag(void *ctrl, void *event)
@@ -597,7 +799,10 @@ static const char *install(uintptr_t base, lookup_fn lookup, void *handle)
         *setting_got != (uintptr_t)stock_settings_vtable ||
         stock_view_vtable[4] != base + 0x20a2094 ||
         stock_settings_vtable[4] != base + 0x1dbcee0 ||
-        vtable[4] != base + 0x2478484 || vtable[5] != base + 0x2477bf8)
+        vtable[4] != base + 0x2478484 || vtable[5] != base + 0x2477bf8 ||
+        /* ldr x2,[x0,#72]; cbz x2,...: GID lookup in the 0x276 list model. */
+        *(const uint32_t *)(base + 0x1c95338) != 0xf9402402 ||
+        *(const uint32_t *)(base + 0x1c9533c) != 0xb4000102)
         return "list_preimage";
     if (*(const uintptr_t *)(base + 0x471bae8) != base + 0x78a7ee0 ||
         *(const uintptr_t *)(base + 0x4783120) != base + 0x480fe10 ||
@@ -722,6 +927,10 @@ static const char *install(uintptr_t base, lookup_fn lookup, void *handle)
     original_setting = (setting_fn)stock_settings_vtable[4];
     original_leave = (leave_fn)vtable[5];
     original_event = (event_fn)vtable[4];
+    original_focus = (focus_fn)(base + 0x1c95338);
+    group_id = (id_fn)(base + 0x29338e8);
+    list_row_id = (id_fn)(base + 0x2933938);
+    confirm_row_id = (id_fn)(base + 0x2933988);
     memcpy(list_vtable, vtable, sizeof(list_vtable));
     list_vtable[5] = (uintptr_t)list_leave;
     list_vtable[4] = (uintptr_t)event_diag;

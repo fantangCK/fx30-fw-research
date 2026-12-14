@@ -34,3 +34,24 @@ const char *ramfx_os_select(int enable)
     return "HD OS unavailable";
 #endif
 }
+
+const char *ramfx_os_select_current(uintptr_t base, int enable)
+{
+#ifndef RAMFX_HD_OS
+    (void)base;
+#else
+    if (enable) {
+        if (!base) return "HD OS unavailable";
+        typedef unsigned (*getter)(void);
+        typedef const unsigned *(*cell)(void);
+        const unsigned *mode=((cell)(base+0x293c9e4u))();
+        const unsigned *expo=((cell)(base+0x294e2c0u))();
+        const unsigned *region=((cell)(base+0x293dc78u))();
+        if (!mode || !expo || *mode!=1 || *expo==2) return "Use ordinary Movie mode";
+        if (((getter)(base+0x1de69f4u))()!=8) return "Set XAVC S HD first";
+        if (!region || *region>1 || ((getter)(base+0x1de736cu))()!=*region)
+            return "Set native HD 59.94p / 50p";
+    }
+#endif
+    return ramfx_os_select(enable);
+}

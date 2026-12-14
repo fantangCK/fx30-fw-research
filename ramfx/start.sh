@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash $0 [--restore-menu | --restore CHECKPOINT_DIR] [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu|--native-menu-late|--service-qemu] [--thread-probe] [--no-observe] [--no-bootseq|--first-setup-english] [--still-mode] [--power-save-off] [--movie-mode] [--settle SECONDS] [--web] [--port PORT] [--open-browser]"
+    echo "Usage: bash $0 [--restore-menu | --restore CHECKPOINT_DIR] [--prepare-only] [--stock-control|--layout-probe|--entry-preview|--native-menu|--native-menu-hd-os|--native-menu-late|--service-qemu] [--thread-probe] [--no-observe] [--no-bootseq|--first-setup-english] [--still-mode] [--power-save-off] [--movie-mode] [--settle SECONDS] [--web] [--port PORT] [--open-browser]"
 }
 
 restore_dir=
@@ -21,7 +21,7 @@ mode=
 build_args=()
 settle=20
 settle_explicit=0
-web=0
+web=1
 web_port=8765
 open_browser=0
 if (( $# == 0 )); then
@@ -33,7 +33,7 @@ while (( $# )); do
         --restore-menu) menu_swipe=1; restore_dir=/root/ramfx-build/menu-checkpoint; shift ;;
         --restore) [[ $# -ge 2 ]] || exit 2; restore_dir="$(realpath -e -- "$2")"; shift 2 ;;
         --prepare-only) prepare_only=1; shift ;;
-        --stock-control|--layout-probe|--entry-preview|--native-menu|--native-menu-late|--service-qemu|--cp-probe|--runtime)
+        --stock-control|--layout-probe|--entry-preview|--native-menu|--native-menu-hd-os|--native-menu-late|--service-qemu|--cp-probe|--runtime)
             [[ -z "$mode" ]] || { usage >&2; exit 2; }
             mode="${1#--}"
             shift ;;
@@ -63,6 +63,7 @@ case "$mode" in
     layout-probe) prefix=ramfx-layout; build_args=(--layout-probe) ;;
     entry-preview) prefix=ramfx-entry; build_args=(--entry-preview) ;;
     native-menu) prefix=ramfx-native; build_args=(--native-menu) ;;
+    native-menu-hd-os) prefix=ramfx-native-hd-os; build_args=(--native-menu-hd-os) ;;
     native-menu-late) prefix=ramfx-native-late; build_args=(--native-menu-late) ;;
     service-qemu) prefix=ramfx-service-qemu; build_args=(--service-shim) ;;
     cp-probe) prefix=ramfx-cpprobe; build_args=(--cp-probe) ;;
@@ -141,7 +142,7 @@ text = session.read_text()
 baseline = 'export LD_PRELOAD="/simulation/menu-observe.so /simulation/file-media-config.so"'
 if text.count(baseline) != 1:
     raise SystemExit("Expected one standard QEMU app preload line")
-if sys.argv[5] in ("entry-preview", "native-menu", "native-menu-late", "service-qemu", "cp-probe"):
+if sys.argv[5] in ("entry-preview", "native-menu", "native-menu-hd-os", "native-menu-late", "service-qemu", "cp-probe"):
     text = text.replace(baseline, baseline.replace('="/', '="/simulation/ramfx.so /', 1))
 elif sys.argv[2] == "1":
     text = text.replace(baseline, baseline[:-1] + ' /simulation/ramfx.so"')
@@ -231,7 +232,7 @@ else
 fi
 if [[ "$mode" == entry-preview ]]; then
     echo "Entry-only preview: look for RAMFX in Operation Customize. Do not press ENTER on it."
-elif [[ "$mode" == native-menu ]]; then
+elif [[ "$mode" == native-menu || "$mode" == native-menu-hd-os ]]; then
     echo "Native RAMFX: verify the entry is highlighted before pressing ENTER; selecting a setting calls the stock setter."
 elif [[ "$mode" == native-menu-late ]]; then
     echo "Late-install validation: publication is delayed 20s after Application_System_Init."

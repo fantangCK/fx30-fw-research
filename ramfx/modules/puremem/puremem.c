@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "../features/features.h"
 
 #if defined(__GLIBC__) && defined(__aarch64__)
 __asm__(".symver pthread_create,pthread_create@GLIBC_2.17");
@@ -174,11 +175,6 @@ static int rate_ok_for_region(uint32_t rate, uint32_t region)
 static int fx_rate_ok(uint32_t rate)
 {
     return rate_ok_for_region(rate, fx_region());
-}
-
-static uint32_t fx_target_rate(void)
-{
-    return fx_region() == 1 ? FX_RATE_25P : FX_RATE_24P;
 }
 
 static int rec24_ok(uint32_t v)
@@ -343,81 +339,26 @@ static void enforcement_restore(void)
     }
 }
 
-struct pm_settings_snapshot {
-    int valid;
-    uint32_t fmt;
-    uint32_t fps;
-    uint32_t rec25;
-    uint32_t rec24;
-};
-
-static void pm_snapshot_settings(struct pm_settings_snapshot *s)
+/* Validate the user's native Movie setup. Never select a format, rate,
+ * proxy or recording-quality value as a side effect of enabling OG. */
+static int pm_verify_profile(void)
 {
-    s->fmt = fx_get(FX_FMT_GET)();
-    s->fps = fx_get(FX_FPS_S4K_GET)();
-    s->rec25 = fx_get(FX_REC_S4K25_GET)();
-    s->rec24 = fx_get(FX_REC_S4K24_GET)();
-    s->valid = 1;
-}
-
-static int pm_restore_settings(const struct pm_settings_snapshot *s)
-{
-    if (!s->valid) return 0;
-    if (fx_get(FX_REC_S4K25_GET)() != s->rec25) {
-        fx_set(FX_REC_S4K25_SET)(s->rec25);
-        if (fx_get(FX_REC_S4K25_GET)() != s->rec25) return -90;
-    }
-    if (fx_get(FX_REC_S4K24_GET)() != s->rec24) {
-        fx_set(FX_REC_S4K24_SET)(s->rec24);
-        if (fx_get(FX_REC_S4K24_GET)() != s->rec24) return -91;
-    }
-    if (fx_get(FX_FPS_S4K_GET)() != s->fps) {
-        fx_set(FX_FPS_S4K_SET)(s->fps);
-        if (fx_get(FX_FPS_S4K_GET)() != s->fps) return -92;
-    }
-    if (fx_get(FX_FMT_GET)() != s->fmt) {
-        fx_set(FX_FMT_SET)(s->fmt);
-        if (fx_get(FX_FMT_GET)() != s->fmt) return -93;
-    }
+    const volatile uint32_t *general=fx_ptr(0x293c9e4u)();
+    if (!general || *general!=1 || fx_exposure_category()==2u) return -71;
+    if (fx_get(FX_PROXY_GET)()!=1u) return -72;
+    if (fx_region()>1) return -79;
+    if (fx_get(FX_FMT_GET)()!=FX_FMT_XAVC_S_4K) return -73;
+    const uint32_t rate=fx_get(FX_FPS_S4K_GET)();
+    if (!fx_rate_ok(rate)) return -74;
+    if (rate==FX_RATE_24P ? !rec24_ok(fx_get(FX_REC_S4K24_GET)()) :
+                           !rec25_ok(fx_get(FX_REC_S4K25_GET)())) return -75;
     return 0;
 }
 
-static int pm_prepare_settings(struct pm_settings_snapshot *snap)
+static int pm_prepare_settings(void)
 {
-    g_appfw = find_so_base("appFw.so");
-    if (!g_appfw) return -70;
     if (!pm_resolve_cells()) return -77;
-    if (fx_region() > 1) return -79;
-    pm_snapshot_settings(snap);
-    if (fx_exposure_category() == 2u) return -71;
-    if (fx_get(FX_PROXY_GET)() != 1u) return -72;
-
-    if (fx_get(FX_FMT_GET)() != FX_FMT_XAVC_S_4K) {
-        fx_set(FX_FMT_SET)(FX_FMT_XAVC_S_4K);
-        if (fx_get(FX_FMT_GET)() != FX_FMT_XAVC_S_4K) return -73;
-    }
-
-    uint32_t rate = fx_get(FX_FPS_S4K_GET)();
-    if (!fx_rate_ok(rate)) {
-        fx_set(FX_FPS_S4K_SET)(fx_target_rate());
-        rate = fx_get(FX_FPS_S4K_GET)();
-        if (!fx_rate_ok(rate)) return -74;
-    }
-
-    if (rate == FX_RATE_24P) {
-        uint32_t q = fx_get(FX_REC_S4K24_GET)();
-        if (!rec24_ok(q)) {
-            fx_set(FX_REC_S4K24_SET)(FX_REC_100M420);
-            if (!rec24_ok(fx_get(FX_REC_S4K24_GET)())) return -75;
-        }
-    } else {
-        uint32_t q = fx_get(FX_REC_S4K25_GET)();
-        if (!rec25_ok(q)) {
-            fx_set(FX_REC_S4K25_SET)(FX_REC_100M420);
-            if (!rec25_ok(fx_get(FX_REC_S4K25_GET)())) return -76;
-        }
-    }
-    return 0;
+    return pm_verify_profile();
 }
 
 /* g_state_lock must be held. */
@@ -430,17 +371,9 @@ static int transition_locked(int to)
         pm_log("enforcement restored");
     }
     if (to == VM_OG4K) {
-        struct pm_settings_snapshot snap = {0};
-        int rc = pm_prepare_settings(&snap);
+        int rc = pm_prepare_settings();
         if (!rc) rc = enforcement_apply();
-        if (rc) {
-            int src = pm_restore_settings(&snap);
-            if (src) {
-                pm_logf("settings rollback failed", src);
-                return src;
-            }
-            return rc;
-        }
+        if (rc) return rc;
         g_mode = VM_OG4K;
         pm_log("enforcement active");
     }
@@ -449,7 +382,7 @@ static int transition_locked(int to)
 
 /* The native menu runs on the UI thread. Readbacks use the camera's live
  * settings so an asynchronous rollback immediately clears its active mark. */
-int ramfx_og_active(void) { return g_mode == VM_OG4K; }
+int ramfx_og_active(void) { return g_mode == VM_OG4K || ramfx_hs_active() != 0; }
 
 int ramfx_og_region(void)
 {
@@ -473,7 +406,7 @@ int ramfx_og_quality(int choice, int apply)
 {
     pthread_mutex_lock(&g_state_lock);
     int result = 0;
-    if (ramfx_og_active() && pm_resolve_cells() && fx_rate_ok(*g_cell_fps) &&
+    if (g_mode == VM_OG4K && pm_resolve_cells() && fx_rate_ok(*g_cell_fps) &&
         *g_cell_fmt == FX_FMT_XAVC_S_4K && *g_cell_proxy == 1 && *g_cell_expo != 2) {
         int pal = *g_cell_region == 1;
         uint32_t allowed[] = {FX_REC_60M, FX_REC_100M420, pal ? FX_REC_140M422 : FX_REC_100M422};
@@ -501,56 +434,14 @@ static void pm_log_state(const char *tag)
             *g_cell_proxy, *g_cell_region, *g_cell_expo);
 }
 
-/* 0 clean, 1 corrected, 2 correction still failing, 3 S&Q rollback. */
-static int monitor_enforce_locked(void)
+/* A native path that bypasses an OG guard may change the model. Leave
+ * the new native values alone and remove only RAMFX enforcement. */
+static void monitor_enforce_locked(void)
 {
-    if (!pm_resolve_cells()) return 0;
-    if (*g_cell_expo == 2u || *g_cell_region > 1u) {
-        pm_log_state("unsupported exposure or region");
-        int rc = transition_locked(VM_STOCK);
-        pm_logf("sq rollback", rc);
-        return 3;
+    if (!pm_resolve_cells() || pm_verify_profile()) {
+        pm_log_state("native context changed; dropping OG");
+        (void)transition_locked(VM_STOCK);
     }
-
-    int violation = 0;
-    int failed = 0;
-    if (*g_cell_fmt != FX_FMT_XAVC_S_4K) {
-        violation = 1;
-        fx_set(FX_FMT_SET)(FX_FMT_XAVC_S_4K);
-        if (*g_cell_fmt != FX_FMT_XAVC_S_4K) failed = 1;
-        else pm_log("corrected format");
-    }
-
-    uint32_t region = *g_cell_region;
-    if (!rate_ok_for_region(*g_cell_fps, region)) {
-        violation = 1;
-        fx_set(FX_FPS_S4K_SET)(region == 1 ? FX_RATE_25P : FX_RATE_24P);
-        if (!rate_ok_for_region(*g_cell_fps, region)) failed = 1;
-        else pm_log("corrected frame rate");
-    }
-
-    uint32_t rate = *g_cell_fps;
-    if (rate == FX_RATE_24P && !rec24_ok(*g_cell_rec24)) {
-        violation = 1;
-        fx_set(FX_REC_S4K24_SET)(FX_REC_100M420);
-        if (!rec24_ok(*g_cell_rec24)) failed = 1;
-        else pm_log("corrected 24p quality");
-    } else if (rate == FX_RATE_25P && !rec25_ok(*g_cell_rec25)) {
-        violation = 1;
-        fx_set(FX_REC_S4K25_SET)(FX_REC_100M420);
-        if (!rec25_ok(*g_cell_rec25)) failed = 1;
-        else pm_log("corrected 25p quality");
-    }
-
-    if (*g_cell_proxy != 1u) {
-        violation = 1;
-        fx_set(FX_PROXY_SET)(1u);
-        if (*g_cell_proxy != 1u) failed = 1;
-        else pm_log("corrected proxy");
-    }
-
-    if (!violation) return 0;
-    return failed ? 2 : 1;
 }
 
 #ifdef RAMFX_PUREMEM_QEMU
@@ -615,27 +506,14 @@ static void qemu_control_locked(void)
 static void *pm_monitor_thread(void *arg)
 {
     (void)arg;
-    unsigned failures = 0;
     for (;;) {
         usleep(150000);
         pthread_mutex_lock(&g_state_lock);
 #ifdef RAMFX_PUREMEM_QEMU
         qemu_control_locked();
 #endif
-        if (g_enforcer_enabled && g_mode == VM_OG4K) {
-            int rc = monitor_enforce_locked();
-            if (rc == 2) {
-                failures++;
-                if (failures >= 3) {
-                    pm_log_state("correction failed");
-                    int trc = transition_locked(VM_STOCK);
-                    pm_logf("failure rollback", trc);
-                    failures = 0;
-                }
-            } else if (rc == 0 || rc == 1 || rc == 3) {
-                failures = 0;
-            }
-        }
+        if (g_enforcer_enabled && g_mode == VM_OG4K)
+            monitor_enforce_locked();
         pthread_mutex_unlock(&g_state_lock);
     }
     return NULL;

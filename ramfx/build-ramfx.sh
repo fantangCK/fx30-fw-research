@@ -3,16 +3,18 @@
 set -euo pipefail
 source=modules/rawgate/wildcard-fx30.c
 defines=()
+hd_os=0
 case "${1:-}" in
     --layout-probe) source=modules/layoutprobe/probe-menu.c; shift ;;
     --entry-preview) source=modules/menu/native-menu.c; shift ;;
-    --native-menu) source=modules/menu/native-menu.c; defines=(-DRAMFX_SUBMENU -DRAMFX_LOOK_LABEL_PREVIEW); shift ;;
-    --native-menu-late) source=modules/menu/native-menu.c; defines=(-DRAMFX_SUBMENU -DRAMFX_LOOK_LABEL_PREVIEW -DRAMFX_LATE_INSTALL=20); shift ;;
+    --native-menu) source=modules/menu/native-menu.c; defines=(-DRAMFX_SUBMENU -DRAMFX_LOOK_LABEL_PREVIEW -DRAMFX_EXPERIMENTAL_HS_AP); shift ;;
+    --native-menu-hd-os) source=modules/menu/native-menu.c; defines=(-DRAMFX_SUBMENU -DRAMFX_LOOK_LABEL_PREVIEW -DRAMFX_EXPERIMENTAL_HS_AP -DRAMFX_HD_OS); hd_os=1; shift ;;
+    --native-menu-late) source=modules/menu/native-menu.c; defines=(-DRAMFX_SUBMENU -DRAMFX_LOOK_LABEL_PREVIEW -DRAMFX_EXPERIMENTAL_HS_AP -DRAMFX_LATE_INSTALL=20); shift ;;
     --service-shim) source=modules/menu/service-shim.c; shift ;;
     --cp-probe) source=modules/cpprobe/cp-probe.c; shift ;;
 esac
 if [ "$#" -ne 2 ]; then
-    echo "usage: $0 [--layout-probe|--entry-preview|--native-menu|--native-menu-late|--service-shim] GUEST_ROOT NEW_OUTPUT_DIRECTORY" >&2
+    echo "usage: $0 [--layout-probe|--entry-preview|--native-menu|--native-menu-hd-os|--native-menu-late|--service-shim] GUEST_ROOT NEW_OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
@@ -32,6 +34,9 @@ fi
 extra_sources=()
 if [[ "${defines[0]:-}" == "-DRAMFX_SUBMENU" ]]; then
     extra_sources+=("$HERE/modules/puremem/puremem.c" "$HERE"/modules/features/*.c)
+    if (( hd_os )); then
+        extra_sources+=("$HERE/modules/menu/hd-os.c")
+    fi
     libs+=(-l:libpthread.so.0)
 fi
 mkdir -- "$2"
