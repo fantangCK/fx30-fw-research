@@ -2,3 +2,6 @@
 *.sh        text eol=lf
 *.py        text eol=lf
 qemu/kit/** text eol=lf
+
+# R7 tests pin the exact byte sequence of the generated input.
+ramfx/r7-candidate/expected_mp_ogfile50p_fx30_v1.h -text
