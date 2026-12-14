@@ -4,16 +4,17 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash $0 [--prepare-only] [--settle SECONDS] [--web] [--port PORT]"
+    echo "Usage: bash $0 [--prepare-only] [--settle SECONDS] [--no-web] [--port PORT]"
 }
 
 prepare_only=0
 settle=20
-web_port=
+web_port=8765
 while (($#)); do
     case "$1" in
         --help|-h) usage; exit 0 ;;
         --web) web_port="${web_port:-8765}"; shift ;;
+        --no-web) web_port=; shift ;;
         --port)
             [[ $# -ge 2 && "$2" =~ ^[0-9]{1,5}$ ]] &&
                 (( 10#$2 >= 1 && 10#$2 <= 65535 )) || { usage >&2; exit 2; }

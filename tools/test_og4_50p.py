@@ -71,11 +71,11 @@ class Og4Data50pTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(data).hexdigest(), "b12fbe9e38f8f47a9c94fc409dda2d2ac0fd7318cbc2344b9ed213738962293c")
 
     def test_layout_and_capacity(self):
-        self.assertEqual((self.ap, self.lm, self.end), (14314, 20184, 20746))
-        self.assertEqual(len(self.rows), 548)
+        self.assertEqual((self.ap, self.lm, self.end), (14314, 20184, 20760))
+        self.assertEqual(len(self.rows), 549)
         self.assertEqual(sum(not row[5] for row in self.rows), 506)
-        self.assertEqual(sum(row[5] for row in self.rows), 42)
-        self.assertEqual(sum(row[2] for row in self.rows), 498)
+        self.assertEqual(sum(row[5] for row in self.rows), 43)
+        self.assertEqual(sum(row[2] for row in self.rows), 499)
         self.assertLess(sum(row[2] for row in self.rows), 560)
 
     def test_av_window_and_no_overlaps(self):
@@ -100,6 +100,7 @@ class Og4Data50pTests(unittest.TestCase):
         self.assertTrue(any(row[0] == 0x22236C and not row[2] for row in lm))
         self.assertTrue(any(row[:5] == (0x22235C, 4, 1, bytes.fromhex("01c08352"), bytes.fromhex("01e08152")) for row in lm))
         self.assertTrue(any(row[:5] == (0x222360, 4, 1, bytes.fromhex("011ca272"), bytes.fromhex("0140a172")) for row in lm))
+        self.assertTrue(any(row[:5] == (0x17FEBC, 4, 1, bytes.fromhex("e0179f1a"), bytes.fromhex("e0379f1a")) for row in lm))
 
 
 class Og4Profile50pTests(unittest.TestCase):
@@ -132,7 +133,7 @@ class Og4Profile50pTests(unittest.TestCase):
         self.assertIn("v.region==1 && ((v.format==7 && (v.rate==1 || v.rate==3)) || (v.format==6 && v.rate==1))", menu)
         self.assertIn('Set native 25p/50p first', messages)
         self.assertIn('Set XAVC S/HS 4K first', messages)
-        self.assertIn('return "4K OG 25/50p";', messages)
+        self.assertIn('ramfx_og57_selected() ? "5.7K OG" : "4K OG"', messages)
 
     def test_native_setter_guard_hooks_format_and_4k_rates(self):
         guard = (MENU / "og4-native-guard.c").read_text()
@@ -158,5 +159,57 @@ class Og4Profile50pTests(unittest.TestCase):
         self.assertIn('case -86: return "OG guard restore failed";', messages)
 
 
+class Og57Tests(unittest.TestCase):
+    def test_og57_blob_structure(self):
+        import re as re2
+        src = (MENU / "og57-data.h").read_text()
+        ap, lm, end = map(int, re2.search(r"enum \{ AP57=(\d+), LM57=(\d+), END57=(\d+) \};", src).groups())
+        self.assertEqual((ap, lm, end), (14314, 19850, 20854))
+        arr = re2.search(r"packed57\[\]=\{([^}]*)\};", src)[1]
+        packed = bytes(int(x) for x in arr.split(",") if x.strip())
+        raw = bytearray()
+        i = 0
+        while i < len(packed):
+            b = packed[i]; i += 1
+            if b == 255:
+                n = packed[i]; i += 1
+                if n == 0:
+                    raw.append(255); continue
+                dist = packed[i] + 256*packed[i+1]; i += 2
+                for _ in range(n):
+                    raw.append(raw[-dist])
+            else:
+                raw.append(b)
+        self.assertEqual(len(raw), end)
+
+    def test_og57_menu_and_guard(self):
+        menu = (MENU / "native-menu.c").read_text()
+        guard = (MENU / "og4-native-guard.c").read_text()
+        profile = (MENU / "og4-profile.c").read_text()
+        live = (MENU / "og4-live.c").read_text()
+        self.assertIn('"OG: 5.7K 25p (test)", ACT_OG_MODE, 2', menu)
+        self.assertIn("ramfx_og_select_profile(app_base, RAMFX_OG_57K)", menu)
+        self.assertIn("if(ramfx_og57_selected())return value==3;", guard)
+        self.assertIn("int ramfx_og_apply57(int enable){return apply_impl(enable,1);}", profile)
+        self.assertIn("if(ramfx_og57_selected())return -73;", profile)
+        self.assertIn("ramfx_og57_select(want57)", profile)
+        self.assertIn("#include \"og57-data.h\"", live)
+        self.assertIn("static const u8 *sel_packed(void){return og57_sel?packed57:packed;}", live)
+
+    def test_og57_l57_table(self):
+        inc = (MENU / "og-l57.inc").read_text()
+        for frag in [
+            "{0x04, {0x00,0x0f,0x70,0x08}, {0x80,0x16,0x00,0x0f}}",
+            "{0x08, {0xd9,0x02,0x00,0x00}, {0x3f,0x04,0x00,0x00}}",
+            "{0x30, {0,0,0,0}, {3,0,0,0}}",
+            "{0x08, {0x46,0x04,0x00,0x00}, {0x3f,0x04,0x00,0x00}}",
+            "{0x0c, {0x88,0x8c,0x0b,0x02}, {0x60,0x8d,0x0b,0x02}}",
+        ]:
+            self.assertIn(frag, inc)
+        output = (MENU / "og-output-cp.c").read_text()
+        self.assertIn("ramfx_og57_selected()?l57_run(d,apply):l16_run(d,apply)", output)
+
+
 if __name__ == "__main__":
     unittest.main()
+

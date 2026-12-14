@@ -6,8 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fx30_chunked
 
 PACKAGE = Path(__file__).resolve().parents[1] / "ramfx" / "prebuilt" / "fx30-6.01-r7-chunked"
-MODULE_SHA256 = "04e353f0738b6ae6d73f48faa3932df00819c3c57b4c86fc553263dcf84a6e82"
-TRIGGER_SHA256 = "37958d2a32ae7f7f1a4f7ab86315bb6d24e6af2c3457543e248a11d04f47cb25"
+MODULE_SHA256 = "957e69a6c602e2cc1a77b45f9c95b84c8f5d852b6dfa58a70aaf429eb33a4844"
+TRIGGER_SHA256 = "a35eba6a86764d955a1a44fd599b2dc93fe178e0233346423f560304f5df64dd"
 
 
 class ChunkedPackageTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class ChunkedPackageTests(unittest.TestCase):
     def test_package_pins_exact_r7_and_trigger(self):
         self.assertEqual(self.package.module_sha256, MODULE_SHA256)
         self.assertEqual(self.package.trigger_sha256, TRIGGER_SHA256)
-        self.assertEqual([len(part.data) for part in self.package.parts], [61440, 14640])
+        self.assertEqual([len(part.data) for part in self.package.parts], [61440, 51504])
         self.assertEqual(b"".join(part.data for part in self.package.parts), self.package.module)
 
     def test_full_selftest(self):

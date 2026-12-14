@@ -9,8 +9,8 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CAMERA_ROOT="$(realpath "$1")"
 OUT="$(realpath "$2")"
 CANDIDATE="$HERE/r7-candidate"
-UNSTRIPPED_SHA="f8c9783ca53e1982abb247a0b2345d5b6fedd7c4708f41d4516d5c6c793a71d0"
-STRIPPED_SHA="04e353f0738b6ae6d73f48faa3932df00819c3c57b4c86fc553263dcf84a6e82"
+UNSTRIPPED_SHA="81fa4845f7f4eff3603c521e894c9a8abef62d44afba66f2fc0a72246a221ee1"
+STRIPPED_SHA="957e69a6c602e2cc1a77b45f9c95b84c8f5d852b6dfa58a70aaf429eb33a4844"
 if [ -e "$OUT" ] && [ -n "$(find "$OUT" -mindepth 1 -print -quit 2>/dev/null || true)" ]; then
     echo "output directory must be empty or absent: $OUT" >&2
     exit 1
