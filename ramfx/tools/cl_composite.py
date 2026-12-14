@@ -97,10 +97,10 @@ def build_u0d_slot_q14(spec, stock):
 
 # ---------- spec parsing ----------
 
-def parse_gamma_spec(path=SPEC):
+def parse_gamma_spec(path=SPEC, pack="fuji"):
     """Extract all 24 gamma_delta16 entries from the compact spec header."""
-    text = open(path, encoding="utf-8").read()
-    block = text[text.index("FUJI_GAMMA_D16[24]"):]
+    text = Path(path).read_text(encoding="utf-8")
+    block = text[text.index(f"{pack.upper()}_GAMMA_D16[24]"):]
     block = block[:block.index("};")]
     entries = []
     for m in re.finditer(r"\{\s*(0x[0-9a-fA-F]+|\d+)U?,\s*(\d+)U?,\s*(\d+)U?,\s*\{([0-9,\s]+)\}\s*\}", block):
@@ -114,8 +114,8 @@ def parse_gamma_spec(path=SPEC):
 
 # ---------- validation ----------
 
-def validate_gamma():
-    entries = parse_gamma_spec()
+def validate_gamma(pack="fuji"):
+    entries = parse_gamma_spec(pack=pack)
     assert len(entries) == 24, f"expected 24 gamma curves, got {len(entries)}"
     problems = []
     for i, (tag, val, c0, d) in enumerate(entries):
@@ -180,15 +180,44 @@ def validate_u0d():
     return problems
 
 
-def build_lmat_fixture(capture, pack, output):
-    """Write pack coefficients into auxiliary slots in an isolated capture copy."""
+def inspect_lmat(capture):
+    """Identify R7 table contents independently of the menu's cached selection."""
+    data = read_lmat(capture)
+    header = (Path(__file__).resolve().parents[1] / 'r7-candidate/modules/features/cl-data.h').read_text()
+    stock = spec_bytes(header, 'stock_indices', 52)
+    index = data[0xa5e:0xa5e + len(stock)]
+    aux = b''.join(data[pos:pos + LMAT_BYTES] for pos in
+                   (LMAT_GRID_OFFSET + slot * LMAT_STRIDE for slot in range(22, 29)))
+    for pack, count in [('stock', 0), ('fl2fl3', 4), ('fuji', 7), ('leica', 7)]:
+        expected = bytearray(stock)
+        if count == 4:
+            expected[43:45] = bytes([22, 24])
+            expected[47:49] = bytes([23, 25])
+        elif count == 7:
+            expected[0], expected[1], expected[6] = 22, 24, 23
+            expected[21], expected[22], expected[27] = 22, 24, 23
+            expected[41:49] = bytes([26, 25, 27, 28] * 2)
+        coeff = spec_bytes(header, pack, count * LMAT_BYTES) if count else b''
+        if index == expected and aux == coeff.ljust(len(aux), b'\0'):
+            print(f'R7 Lmat index and coefficients match {pack}')
+            return 0
+    print('Unknown or mixed R7 Lmat state')
+    return 1
+
+
+def read_lmat(capture):
+    """Read complete Lmat pages."""
     pages = [
         (capture / f"cp_cl_lmat_{va:08x}.bin").read_bytes()
         for va in range(LMAT_PAGE, LMAT_PAGE + 0x7000, 0x1000)
     ]
     if any(len(page) != 4096 for page in pages):
         raise ValueError("expected seven complete captured Lmat pages")
-    original = b"".join(pages)
+    return b"".join(pages)
+
+
+def build_lmat_fixture(capture, pack, output):
+    original = read_lmat(capture)
     start = LMAT_GRID_OFFSET
     stock = [original[start + slot * LMAT_STRIDE: start + slot * LMAT_STRIDE + LMAT_BYTES]
              for slot in STOCK_SLOTS]
@@ -201,7 +230,7 @@ def build_lmat_fixture(capture, pack, output):
         block = re.sub(r"/\*.*?\*/|//[^\n]*", "", block, flags=re.S)
         packed = bytes(int(value, 16) for value in re.findall(r"0x[0-9a-fA-F]+", block))
         if len(packed) != 4 * LMAT_STRIDE:
-            raise ValueError("invalid FL2–FL3 coefficient size")
+            raise ValueError("invalid FL2鈥揊L3 coefficient size")
         coefficients = [packed[i:i + LMAT_BYTES] for i in range(0, len(packed), LMAT_STRIDE)]
     else:
         text = SPEC.read_text(encoding="utf-8")
@@ -236,10 +265,76 @@ def build_lmat_fixture(capture, pack, output):
     print(f"{output}: sha256={hashlib.sha256(readback).hexdigest()}")
 
 
+def spec_bytes(text, name, size):
+    block = text.replace("static const unsigned char ", "static const u8 ").split("static const u8 " + name + "[", 1)[1].split("{", 1)[1].split("};", 1)[0]
+    block = re.sub(r"/\*.*?\*/|//[^\n]*", "", block, flags=re.S)
+    data = bytes(int(v, 0) for v in re.findall(r"0x[0-9a-fA-F]+|\d+", block))
+    if len(data) != size:
+        raise ValueError(f"{name}: expected {size} bytes, found {len(data)}")
+    return data
+
+
+def tone_tables(pack):
+    """Decode reference parameters without assigning camera addresses."""
+    if pack == "fl2fl3":
+        text = (REFERENCE / "a6700_fl23_spec.h").read_text(encoding="utf-8")
+        gamma = spec_bytes(text, "FL23_GAMMA_CURVES", 6 * 576)
+        chroma = spec_bytes(text, "FL23_U01_SLOTS_NEW", 4 * 64)
+    elif pack in ("fuji", "leica"):
+        errors = validate_gamma(pack)
+        if errors:
+            raise ValueError(errors[0])
+        gamma = b"".join(struct.pack("<144I", *decode_gamma_curve_u32(c0, delta, tag, val))
+                         for tag, val, c0, delta in parse_gamma_spec(pack=pack))
+        compact = spec_bytes(SPEC.read_text(encoding="utf-8"), pack.upper() + "_U01_48", 7 * 48)
+        chroma = b"".join(compact[i:i+48] + bytes(16) for i in range(0, len(compact), 48))
+    else:
+        raise ValueError(f"Unknown pack {pack}")
+    for start in range(0, len(gamma), 576):
+        words = struct.unpack_from("<144I", gamma, start)
+        if words[129:131] != (0x02010000, 0x04050403) or words[143] != 2:
+            raise ValueError(f"{pack}: invalid gamma trailer at curve {start // 576}")
+    return gamma, chroma
+
+
+def inspect_tone_capture(folder):
+    pages = {}
+    for path in folder.glob("cp_*.bin"):
+        match = re.search(r"_([0-9a-fA-F]{8})\.bin$", path.name)
+        if match:
+            address = int(match[1], 16)
+            data = path.read_bytes()
+            if len(data) != 4096 or pages.setdefault(address, data) != data:
+                raise ValueError(f"Incomplete or conflicting page {path.name}")
+    if not {0x1327000, 0x1328000}.issubset(pages):
+        raise ValueError("Two complete Chroma pages required")
+    chroma = pages[0x1327000] + pages[0x1328000]
+    marker = struct.pack("<II", 0x02010000, 0x04050403)
+    hits = sum((data + pages.get(addr + 4096, b"")[:7]).count(marker)
+               for addr, data in pages.items())
+    print(f"{len(pages)} pages, gamma marker hits: {hits}")
+    for pack in ("fl2fl3", "fuji", "leica"):
+        curves, colors = tone_tables(pack)
+        occupied = []
+        for index in range(len(colors) // 64):
+            start = 0x1b98 + index * 64  # Reference layout hypothesis only.
+            if any(chroma[start:start+64]):
+                occupied.append(22 + index)
+        print(f"{pack}: {len(curves)//576} curves, {len(colors)//64} Chroma slots, "
+              f"nonempty reference targets: {occupied}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inspect-tone", type=Path, metavar="CAPTURE_DIR")
     parser.add_argument("--fixture", nargs=3, metavar=("CAPTURE_DIR", "PACK", "OUTPUT"))
+    parser.add_argument('--inspect-lmat', type=Path)
     args = parser.parse_args()
+    if args.inspect_lmat:
+        return inspect_lmat(args.inspect_lmat)
+    if args.inspect_tone:
+        inspect_tone_capture(args.inspect_tone)
+        return 0
     if args.fixture:
         capture, pack, output = args.fixture
         if pack not in ("fuji", "leica", "fl2fl3"):
