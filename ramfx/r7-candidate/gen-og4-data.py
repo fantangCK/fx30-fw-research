@@ -121,6 +121,19 @@ for filename, play in [("nrt_xml_fx30_601_guarded.json", False), ("mp4_3x2_fx30_
         data += struct.pack("<IBB", a, n, int(bool(new))) + old + new
     print(filename, len(items), "changes", len(guards), "guards")
 
+# pbmpr: xavcIfo_CommonMediaProfile::CompareResolution (libmpr 0x17febc).
+# cset w0, eq -> cset w0, hs after cmp w1, #0x870 in the 3840x2160 case, so a
+# 2560-row clip validates as 4K.  Part of the a6700 playback fix; harmless to
+# stock clips because their heights are exact matches.
+a = 0x17febc
+old = bytes.fromhex("e0179f1a")
+new = bytes.fromhex("e0379f1a")
+assert lm[a:a + 4] == old, lm[a:a + 4].hex()
+assert not used.intersection(range(a, a + 4))
+used.update(range(a, a + 4))
+data += struct.pack("<IBB", a, 4, 1) + old + new
+print("pbmpr cmp_res playback row added")
+
 # Back references: FF length distance_le16.  FF 00 escapes a literal FF.
 z = bytearray()
 i = 0
