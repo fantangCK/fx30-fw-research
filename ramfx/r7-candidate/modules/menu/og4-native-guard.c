@@ -1,7 +1,4 @@
-/* FX30 6.01 native recording-setter guard for an active OG transaction.
- * The guard is deliberately narrow: it hooks only the shared file-format
- * setter and the two 4K frame-rate setter slots.  Menu rows and normal stock
- * behaviour are untouched while OG is off. */
+/* R7 recording guard. Restrict native setters and hide PAL 100p while OG owns recording. */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <stdint.h>
@@ -78,9 +75,12 @@ static void hook_format_set(unsigned value)
     }
     original_format_set(value);
 }
+extern int ramfx_og57_selected(void);
 static int rate_allowed(unsigned value)
 {
-    /* PAL OG profiles currently implemented by this build: 50p and 25p. */
+    /* PAL OG profiles currently implemented by this build: 50p and 25p.
+       The 5.7K state covers 25p only. */
+    if(ramfx_og57_selected())return value==3;
     return value==1 || value==3;
 }
 static void hook_s4k_rate_set(unsigned value)
@@ -93,7 +93,7 @@ static void hook_s4k_rate_set(unsigned value)
 }
 static void hook_hs4k_rate_set(unsigned value)
 {
-    if(armed && !rate_allowed(value)){
+    if(armed && value!=1){
         reject("HS4K rate",value);
         return;
     }
@@ -123,6 +123,30 @@ static int parent_valid(const struct parent_def *hook)
            readptr(parent+0xa8)==appfw+hook->block;
 }
 
+extern uintptr_t ramfx_record_100p_show_slot(uintptr_t base, unsigned format_id);
+static struct rate_visibility {
+    uintptr_t slot, original;
+} visibility[2];
+
+static unsigned hide_100p(void) { return 0; }
+
+static int restore_visibility(void)
+{
+    int failed = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        struct rate_visibility *item = &visibility[i];
+        if (!item->slot) continue;
+        uintptr_t current = readptr(item->slot);
+        if (current != item->original &&
+            (current != (uintptr_t)hide_100p || writeptr(item->slot, item->original))) {
+            failed = 1;
+            continue;
+        }
+        item->slot = 0;
+    }
+    return failed;
+}
+
 int ramfx_og4_guard_active(void)
 {
     return armed;
@@ -130,7 +154,7 @@ int ramfx_og4_guard_active(void)
 
 int ramfx_og4_guard_apply(uintptr_t base)
 {
-    if(armed)return 0;
+    if(armed)return -1;
     if(!base)return -1;
     appfw=base;
     for(unsigned i=0;i<sizeof(hooks)/sizeof(hooks[0]);i++){
@@ -149,11 +173,17 @@ int ramfx_og4_guard_apply(uintptr_t base)
             goto fail;
         }
     }
+    for (unsigned i = 0; i < 2; ++i) {
+        uintptr_t slot = ramfx_record_100p_show_slot(base, 6 + i);
+        if (!slot) goto fail;
+        visibility[i] = (struct rate_visibility){slot, readptr(slot)};
+        if (writeptr(slot, (uintptr_t)hide_100p)) goto fail;
+    }
     armed=1;
     fprintf(stderr,"FX30_RAMFX_OG_GUARD active\n");
     return 0;
-fail:
-    int restore_failed=0;
+fail:;
+    int restore_failed=restore_visibility();
     for(unsigned i=sizeof(hooks)/sizeof(hooks[0]);i-- >0;){
         struct parent_def *hook=hooks+i;
         if(!hook->active)continue;
@@ -167,7 +197,7 @@ fail:
 int ramfx_og4_guard_restore(void)
 {
     if(!armed && !appfw)return 0;
-    int failed=0;
+    int failed=restore_visibility();
     for(unsigned i=sizeof(hooks)/sizeof(hooks[0]);i-- >0;){
         struct parent_def *hook=hooks+i;
         if(!hook->active)continue;
