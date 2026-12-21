@@ -279,8 +279,7 @@ def command_analyze(a):
         total_gamma += len(hits["gamma"])
     print(f"\ntotal: {total_u0d} u0d chain candidates, {total_gamma} gamma signatures")
     if not total_u0d:
-        print("no matrix chains in this capture - expected if the runtime tables are uninitialized,")
-        print("or the descriptors/tables live outside the round-1 regions; widen the sweep next round")
+        print("未找到显式 3×3 矩阵链。R7 Lmat 每组存储 6 个系数，请查看上方槽号表。")
 
 
 def main(argv=None):

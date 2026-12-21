@@ -111,6 +111,16 @@ def make_rules(package, c, R):
     }
 
 
+class TriggerReader:
+    """Allow time for the camera to load the module before replying."""
+
+    def __init__(self, driver):
+        self.driver = driver
+
+    def read(self, length):
+        return self.driver.read(length, timeout=30000)
+
+
 class ChunkGuard:
     def __init__(self, package, c, R):
         self.package = package
@@ -132,8 +142,15 @@ class ChunkGuard:
                         raise c.GuardRefusal(f"a {len(data)}-byte service packet that is not a pinned chunk or trigger")
                     device = self._device
                     header = struct.pack(c.SENSER_HEADER, len(data), pFunc, device._sequence, 0, 0, 0, 0)
-                    device.driver.write(header + bytes(data))
-                    response, out = c.read_service_answer(device.driver, device._sequence, self.session.log)
+                    reader = device.driver
+                    if self._path_set == outer.R.LIB_PATH:
+                        reader = TriggerReader(reader)
+                    try:
+                        device.driver.write(header + bytes(data))
+                        response, out = c.read_service_answer(reader, device._sequence, self.session.log)
+                    except BaseException:
+                        self.session.results[WHICH]["transfer_interrupted"] = True
+                        raise
                     device._sequence += 1
                     return response, out
                 return super()._send(pFunc, data, _oData)
@@ -265,6 +282,10 @@ def transfer_body(session, camera, package, clear_hashes=()):
         if write_status != R.ST_OK:
             raise c.StopTest("trigger write/load status " + R.text(write_status))
     except BaseException as exc:  # noqa: BLE001 - clean up uploaded files even on interruption
+        if out.get("transfer_interrupted"):
+            out["cleanup_errors"] = ["USB response incomplete. Reconnect and run remove with the same package."]
+            session.say(out["cleanup_errors"][0])
+            raise
         primary = exc
 
     errors = []
@@ -474,6 +495,9 @@ def run_live(args, remove_only=False):
     if not args.go or args.firmware_shown != FIRMWARE:
         raise SystemExit(f"a live run needs --go and --firmware-shown {FIRMWARE}. Nothing was sent.")
     package = load_package(args.package)
+    # This exact diagnostic build repeatedly froze an FX30 during trigger loading.
+    if not remove_only and package.module_sha256 == "cdecb7d425702335e25a003796824e76ddaa8330929b07d35b392af382787c95":
+        raise SystemExit("R7 R/B test withdrawn after camera freezes. Load blocked before USB connection.")
     selftest(package)
     print("simulation self-test passed; connecting to the camera")
     c, _R, _F = kit()

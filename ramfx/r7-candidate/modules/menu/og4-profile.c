@@ -101,9 +101,8 @@ int ramfx_og_quality(int choice,int apply){
     if(apply && get(s.qget)!=q)((void(*)(unsigned))(fw+s.qset))(q);
     return get(s.qget)==q;
 }
-extern int ramfx_og4_init_playback(void);
 int ramfx_og4_init(uintptr_t base)
 {
     fw = base;
-    return fw ? ramfx_og4_init_playback() : -1;
+    return fw ? 0 : -1;
 }

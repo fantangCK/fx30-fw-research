@@ -21,7 +21,7 @@ case "$profile" in
     manual) args=(--native-menu --first-setup-english) ;;
     movie) args=(--native-menu --first-setup-english) ;;
     -still) args=(--stock-control --first-setup-english --still-mode) ;;
-    -stock|stock) args=(--stock-control --first-setup-english) ;;
+    -stock|stock) args=(--stock-control --first-setup-english --web) ;;
     raw) args=(--no-bootseq) ;;
     cp-probe) args=(--cp-probe --no-bootseq) ;;
     -pilot)
@@ -33,7 +33,7 @@ case "$profile" in
     -h|--help)
         echo "Usage: bash qemu/start.sh [-stock|-ramfx|-still|movie|raw|cp-probe] [--web] [--port PORT] [RAMFX options]"
         echo "       bash qemu/start.sh -pilot /path/to/prepared-pilot.cpio"
-        echo "Default: stock firmware mode, no RAMFX/Pilot; cold boots replay the English first-run wizard. Use --web for the browser console."
+        echo "Default: stock firmware mode, no RAMFX/Pilot; cold boots replay the English first-run wizard. The browser console is enabled by default."
         exit 0 ;;
     *) echo "Unknown QEMU profile: $profile (see --help)" >&2; exit 2 ;;
 esac

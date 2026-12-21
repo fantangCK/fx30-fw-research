@@ -2,16 +2,19 @@
 extern int ramfx_og_encoder(int op);
 extern int ramfx_og_output_cp(int op);
 extern int ramfx_og_preview_cp(int op);
+#ifdef RAMFX_QEMU_PLAYBACK
 extern int ramfx_og_playback_backend(int op);
 
-/* Playback belongs to the loaded menu, independent of recording ownership. */
-int ramfx_og4_init_playback(void)
+/* Only a menu confirmation may enter the playback backend. */
+int ramfx_set_playback(int enabled)
 {
-    if (ramfx_og_playback_backend(3) == 0) return 0;
-    if (ramfx_og_playback_backend(2) != 0) return -1;
-    int rc = ramfx_og_playback_backend(1);
-    return rc ? rc : ramfx_og_playback_backend(3);
+    if (enabled != 0 && enabled != 1) return -1;
+    if (ramfx_og_playback_backend(2 + enabled) == 0) return 0;
+    if (ramfx_og_playback_backend(3 - enabled) != 0) return -1;
+    int rc = ramfx_og_playback_backend(enabled);
+    return rc ? rc : ramfx_og_playback_backend(2 + enabled);
 }
+#endif
 static int cp(enum og4_stage stage,int op)
 {
     switch(stage) {

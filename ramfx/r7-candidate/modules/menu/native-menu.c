@@ -36,8 +36,8 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LEVEL_COUNT };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_PLAYBACK, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_PLAYBACK };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_QUALITY };
 #define SLOT_COUNT 6
 static const struct rowdef {
@@ -59,12 +59,22 @@ static const struct rowdef {
     [LV_VIDEO] = {
         {"Recording Setup", ACT_OPEN, LV_REC, AV_ALWAYS},
         {"Open Gate (OG)", ACT_OPEN, LV_OG, AV_ALWAYS},
+#ifdef RAMFX_QEMU_PLAYBACK
+        {"OG Playback", ACT_OPEN, LV_PLAYBACK, AV_ALWAYS},
+#endif
         {"Oversampling (OS)", ACT_OPEN, LV_OS, AV_ALWAYS},
         {"Quality", ACT_OPEN, LV_QUALITY, AV_QUALITY},
     },
+#ifdef RAMFX_QEMU_PLAYBACK
+    [LV_PLAYBACK] = {
+        {"Playback: Off", ACT_PLAYBACK, 0, AV_ALWAYS},
+        {"Playback: On", ACT_PLAYBACK, 1, AV_ALWAYS},
+    },
+#endif
     [LV_OG] = {
         {"OG: Stock", ACT_OG_MODE, 0, AV_ALWAYS},
         {"OG: Current format", ACT_OG_MODE, 1, AV_ALWAYS},
+        {"4K OG 50p", ACT_OG_MODE, 3, AV_ALWAYS},
         {"OG: 5.7K 25p (test)", ACT_OG_MODE, 2, AV_ALWAYS},
     },
     [LV_OS] = {
@@ -125,6 +135,9 @@ static const struct rowdef {
         {"FL2-FL3 Lmat", ACT_LOOK, 1, AV_ALWAYS},
         {"Fujifilm Lmat", ACT_LOOK, 2, AV_ALWAYS},
         {"Leica Lmat", ACT_LOOK, 3, AV_ALWAYS},
+#ifdef RAMFX_CL_RB_TEST
+        {"TEST: R/B Swap", ACT_LOOK, 4, AV_ALWAYS},
+#endif
     },
 };
 static const uint8_t level_count[LEVEL_COUNT] = {
@@ -134,8 +147,18 @@ static const uint8_t level_count[LEVEL_COUNT] = {
     [LV_CAT] = 4,
 #endif
     [LV_VERSION] = 1,
-    [LV_RAW] = 3, [LV_BURST] = 5, [LV_LOOKS] = 4,
-    [LV_VIDEO] = 4, [LV_OG] = 3, [LV_OS] = 2, [LV_REC] = 4
+    [LV_RAW] = 3, [LV_BURST] = 5,
+#ifdef RAMFX_CL_RB_TEST
+    [LV_LOOKS] = 5,
+#else
+    [LV_LOOKS] = 4,
+#endif
+#ifdef RAMFX_QEMU_PLAYBACK
+    [LV_VIDEO] = 5, [LV_PLAYBACK] = 2,
+#else
+    [LV_VIDEO] = 4,
+#endif
+    [LV_OG] = 3, [LV_OS] = 2, [LV_REC] = 4
 };
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
@@ -203,6 +226,10 @@ static int have_refresh_flags;
 
 extern const char *ramfx_og4_issue(void);
 extern int ramfx_og4_init(uintptr_t);
+#ifdef RAMFX_QEMU_PLAYBACK
+extern int ramfx_set_playback(int enabled);
+static int playback_state;
+#endif
 
 
 
@@ -327,8 +354,8 @@ static void snapshot_labels(void)
         } else if (r->action==ACT_REC_PICK) {
             unsigned val=rec_items[i];
             if (cur_level==LV_REC_RES) {
-                label=ramfx_record_resolution_label(val);
-                active=ramfx_record_resolution(rec_start.format)==val;
+                label=(val==3 ? "5.7K 5760x3840" : ramfx_record_resolution_label(val));
+                active=(val==3 ? ramfx_og_mode()==RAMFX_OG_57K : ramfx_record_resolution(rec_start.format)==val);
             } else if (cur_level==LV_REC_CODEC) {
                 label=ramfx_record_format_label(val);
                 active=rec_start.format==val;
@@ -342,11 +369,16 @@ static void snapshot_labels(void)
             active = ramfx_burst_selected(app_base, r->value);
         else if (r->action == ACT_LOOK)
             active = ramfx_cl_current() == (int)r->value;
+#ifdef RAMFX_QEMU_PLAYBACK
+        else if (r->action == ACT_PLAYBACK)
+            active = playback_state == (int)r->value;
+#endif
         else if (r->action == ACT_OG_MODE) {
             int mode=og_snapshot;
             active = r->value==2 ? mode==RAMFX_OG_57K :
                      r->value ? mode==RAMFX_OG_S4K : mode==RAMFX_OG_STOCK;
             if (r->value==2) label="5.7K OG 25p";
+            else if (r->value==3) label="4K OG 50p";
             else if (r->value) label=ramfx_og_current_label(app_base);
             else if(mode==-2 || mode==-1){
                 snprintf(action_text[i],sizeof(action_text[i]),"Stock: %s %s",
@@ -604,7 +636,7 @@ static uint32_t confirm(void *ctrl, void *event)
             }
             rec_next_format=rec_start.format;
             if (r->value==LV_REC_RES) {
-                rec_items[0]=0; rec_items[1]=1; rec_items[2]=2; rec_count=3;
+                rec_items[0]=0; rec_items[1]=1; rec_items[2]=2; rec_items[3]=3; rec_count=4;
             } else if (r->value==LV_REC_CODEC) {
                 rec_count=ramfx_record_formats(ramfx_record_resolution(rec_start.format),rec_items);
             } else {
@@ -623,12 +655,29 @@ static uint32_t confirm(void *ctrl, void *event)
         open_level(ctrl, &caller, r->value, "open");
         return 1;
     case ACT_LOOK:
+#ifdef RAMFX_CL_RB_TEST
+        ramfx_cl_reset_failure();
+#endif
         if (ramfx_cl_select(r->value)) {
+#ifdef RAMFX_CL_RB_TEST
+            record_notice(slot, ramfx_cl_current() < 0 ? "CL: cold boot required" : ramfx_cl_failure());
+#else
             record_notice(slot, ramfx_cl_current() < 0 ? "CL: cold boot required" : "CL: verify failed");
+#endif
             return 1;
         }
         close_list(ctrl);
         return 1;
+#ifdef RAMFX_QEMU_PLAYBACK
+    case ACT_PLAYBACK: {
+        int rc = ramfx_set_playback(r->value);
+        playback_state = rc ? -1 : (int)r->value;
+        snapshot_labels();
+        if (rc) record_notice(slot, rc == -2 ? "PB: cold boot required" : "PB: verify failed");
+        else force_repaint();
+        return 1;
+    }
+#endif
     case ACT_OG_MODE:
     case ACT_OS_MODE: {
         const char *reason = r->action == ACT_OG_MODE ?
@@ -1222,9 +1271,8 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
     if (service_nodelete_handle)
         pin_state = "self-reference+nodelete";
 
-    checkpoint("reason og_init\n");
     puremem_rc = ramfx_og4_init(app_base);
-    write_service_result("PUBLISHED", puremem_rc ? "playback_failed" : "none", base, appfw_path, self_path, pin_state, puremem_rc);
+    write_service_result("PUBLISHED", puremem_rc ? "profile_failed" : "profile_ready", base, appfw_path, self_path, pin_state, puremem_rc);
     if (app_handle)
         dlclose(app_handle);
 }
