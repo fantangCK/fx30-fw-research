@@ -1,0 +1,4 @@
+{
+  "ap": {"path": "usr/lib/appFw.so", "version_regex": "FX30|6\\.01"},
+  "cp": {"path": "usr/lib/cpapp-b.bin", "version_regex": "FX30|6\\.01"}
+}

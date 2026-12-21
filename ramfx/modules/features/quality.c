@@ -32,6 +32,9 @@ static const struct table hs24 = {0x3a5,0x43ece98,0x43edb40,0x1de4fe4,0x1de76b4,
 static const struct table hs50 = {0x3a4,0x43f6b30,0x43f7468,0x1de4ed8,0x1de763c,0x1e4a6d0,0x1e2e8a0,5,{
     ROW(0,8,0x1e2e9f0,"200M 4:2:2 10bit"),ROW(1,12,0x1e2e9b8,"150M 4:2:0 10bit"),
     ROW(2,16,0x1e2e980,"100M 4:2:2 10bit"),ROW(3,21,0x1e2e948,"75M 4:2:0 10bit"),ROW(4,26,0x1e2e910,"45M 4:2:0 10bit")}};
+static const struct table hs50og = {0x3a4,0x43f6b30,0x43f7468,0x1de4ed8,0x1de763c,0x1e4a6d0,0x1e2e8a0,3,{
+    ROW(1,12,0x1e2e9b8,"150M 4:2:0 10bit"),ROW(3,21,0x1e2e948,"75M 4:2:0 10bit"),
+    ROW(4,26,0x1e2e910,"45M 4:2:0 10bit")}};
 static const struct table hd50 = {0x3ab,0x43f3680,0x43f55d8,0x1de55d0,0x1de7984,0x1e4a36c,0x1e2e130,3,{
     ROW(0,23,0x1e2e210,"50M 4:2:2 10bit"),ROW(1,25,0x1e2e1d8,"50M 4:2:0 8bit"),ROW(2,28,0x1e2e1a0,"25M 4:2:0 8bit")}};
 static const struct table si24 = {0x3b3,0x43ee858,0x43efb78,0x1de5d98,0x1de7d44,0x1e49f8c,0x1e2db10,1,{
@@ -93,6 +96,8 @@ static const struct profile {
     {STOCK,DCI,PAL,RATE_DCI24,&dci24,"S-I DCI 24.00p Quality"},
     {OG,S4K,NTSC,RATE24,&s24,"OG S 4K 23.98p Quality"},
     {OG,S4K,PAL,RATE25,&s25,"OG S 4K 25p Quality"},
+    {OG,S4K,PAL,RATE50,&s50,"OG S 4K 50p Quality"},
+    {OG,HS4K,PAL,RATE50,&hs50og,"OG HS 4K 50p Quality"},
     {HS_AP,HS4K,NTSC,RATE24,&hs24,"HS 4K 23.98p AP Quality"},
     {HD_OS,SHD,NTSC,RATE60,&hd50,"HD OS 59.94p Quality"},
     {HD_OS,SHD,PAL,RATE50,&hd50,"HD OS 50p Quality"}

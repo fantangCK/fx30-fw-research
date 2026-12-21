@@ -60,12 +60,7 @@ enum { VM_STOCK = 0, VM_OG4K = 1 };
 #define FX_REC_100M422       16u
 #define FX_REC_140M422       14u
 
-#define FX_ROWS_FILE_FORMAT  0x43663b8u
-#define FX_ROWS_FPS_S4K      0x43db120u
-#define FX_ROW_STRIDE        0x98u
-#define FX_ROW_VIS_OFF       0x38u
 #define FX_PARENT_SET_OFF    0x80u
-#define FX_MENU_HIDE         0x1dc1630u  /* appFw leaf: mov w0,#0; ret */
 
 typedef uint32_t (*fx_get_fn)(void);
 typedef void (*fx_set_fn)(uint32_t);
@@ -250,25 +245,6 @@ static struct setter_hook setter_hooks[] = {
     { FX_PROXY_PARENT, &orig_proxy_set, hook_proxy_set, 0, 0 },
 };
 
-struct row_hook {
-    uint32_t row;
-    uintptr_t saved;
-    int active;
-};
-
-#define ROW_AT(base, idx) ((base) + (idx) * FX_ROW_STRIDE)
-static struct row_hook row_hooks[] = {
-    { ROW_AT(FX_ROWS_FILE_FORMAT, 0), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 1), 0, 0 },
-    { ROW_AT(FX_ROWS_FILE_FORMAT, 2), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 3), 0, 0 },
-    { ROW_AT(FX_ROWS_FILE_FORMAT, 4), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 5), 0, 0 },
-    { ROW_AT(FX_ROWS_FILE_FORMAT, 6), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 8), 0, 0 },
-    { ROW_AT(FX_ROWS_FILE_FORMAT, 9), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 10), 0, 0 },
-    { ROW_AT(FX_ROWS_FILE_FORMAT, 11), 0, 0 }, { ROW_AT(FX_ROWS_FILE_FORMAT, 12), 0, 0 },
-    { ROW_AT(FX_ROWS_FPS_S4K, 0), 0, 0 }, { ROW_AT(FX_ROWS_FPS_S4K, 1), 0, 0 },
-    { ROW_AT(FX_ROWS_FPS_S4K, 2), 0, 0 }, { ROW_AT(FX_ROWS_FPS_S4K, 5), 0, 0 },
-    { ROW_AT(FX_ROWS_FPS_S4K, 6), 0, 0 }, { ROW_AT(FX_ROWS_FPS_S4K, 7), 0, 0 },
-};
-
 static int write_ptr(uintptr_t where, uintptr_t value)
 {
     int fd = open("/proc/self/mem", O_RDWR);
@@ -284,16 +260,9 @@ static int write_ptr(uintptr_t where, uintptr_t value)
 
 static void enforcement_restore(void);
 
-static int menu_hide_valid(void)
-{
-    static const uint8_t expect[8] = { 0x00, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6 };
-    return memcmp((const void *)(g_appfw + FX_MENU_HIDE), expect, sizeof(expect)) == 0;
-}
-
 static int enforcement_apply(void)
 {
     if (!g_appfw) return -80;
-    if (!menu_hide_valid()) return -84;
     for (size_t i = 0; i < sizeof(setter_hooks) / sizeof(setter_hooks[0]); i++) {
         struct setter_hook *h = &setter_hooks[i];
         uintptr_t slot = g_appfw + h->parent + FX_PARENT_SET_OFF;
@@ -302,17 +271,6 @@ static int enforcement_apply(void)
             *h->original = (fx_set_fn)h->saved;
         }
         int rc = write_ptr(slot, (uintptr_t)h->replacement);
-        if (rc) {
-            enforcement_restore();
-            return rc;
-        }
-        h->active = 1;
-    }
-    for (size_t i = 0; i < sizeof(row_hooks) / sizeof(row_hooks[0]); i++) {
-        struct row_hook *h = &row_hooks[i];
-        uintptr_t slot = g_appfw + h->row + FX_ROW_VIS_OFF;
-        if (!h->active) memcpy(&h->saved, (const void *)slot, sizeof(h->saved));
-        int rc = write_ptr(slot, g_appfw + FX_MENU_HIDE);
         if (rc) {
             enforcement_restore();
             return rc;
@@ -329,12 +287,6 @@ static void enforcement_restore(void)
         struct setter_hook *h = &setter_hooks[i];
         if (!h->active) continue;
         (void)write_ptr(g_appfw + h->parent + FX_PARENT_SET_OFF, h->saved);
-        h->active = 0;
-    }
-    for (size_t i = sizeof(row_hooks) / sizeof(row_hooks[0]); i-- > 0;) {
-        struct row_hook *h = &row_hooks[i];
-        if (!h->active) continue;
-        (void)write_ptr(g_appfw + h->row + FX_ROW_VIS_OFF, h->saved);
         h->active = 0;
     }
 }
@@ -361,9 +313,26 @@ static int pm_prepare_settings(void)
     return pm_verify_profile();
 }
 
+#ifdef RAMFX_OG_PREVIEW_CP
+extern int ramfx_og_preview_cp(int enable);
+#endif
+
 /* g_state_lock must be held. */
 static int transition_locked(int to)
 {
+#ifdef RAMFX_OG_PREVIEW_CP
+    static int preview_dirty;
+    if (to == VM_OG4K && preview_dirty) return -81;
+    if (to == VM_STOCK && (g_mode == VM_OG4K || preview_dirty)) {
+        int restore = ramfx_og_preview_cp(0);
+        preview_dirty = restore != 0;
+        if (g_mode == VM_OG4K) {
+            enforcement_restore();
+            g_mode = VM_STOCK;
+        }
+        return restore ? -81 : 0;
+    }
+#endif
     if (to == g_mode) return 0;
     if (g_mode == VM_OG4K) {
         enforcement_restore();
@@ -374,6 +343,14 @@ static int transition_locked(int to)
         int rc = pm_prepare_settings();
         if (!rc) rc = enforcement_apply();
         if (rc) return rc;
+#ifdef RAMFX_OG_PREVIEW_CP
+        int preview = ramfx_og_preview_cp(1);
+        if (preview) {
+            enforcement_restore();
+            preview_dirty = preview == -2;
+            return preview_dirty ? -81 : -80;
+        }
+#endif
         g_mode = VM_OG4K;
         pm_log("enforcement active");
     }

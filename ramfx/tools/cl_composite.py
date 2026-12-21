@@ -188,7 +188,7 @@ def inspect_lmat(capture):
     index = data[0xa5e:0xa5e + len(stock)]
     aux = b''.join(data[pos:pos + LMAT_BYTES] for pos in
                    (LMAT_GRID_OFFSET + slot * LMAT_STRIDE for slot in range(22, 29)))
-    for pack, count in [('stock', 0), ('fl2fl3', 4), ('fuji', 7), ('leica', 7)]:
+    for pack, count in [('stock', 0), ('fl2fl3', 4), ('fuji', 7), ('leica', 7), ('rb_swap', 7)]:
         expected = bytearray(stock)
         if count == 4:
             expected[43:45] = bytes([22, 24])
@@ -197,7 +197,10 @@ def inspect_lmat(capture):
             expected[0], expected[1], expected[6] = 22, 24, 23
             expected[21], expected[22], expected[27] = 22, 24, 23
             expected[41:49] = bytes([26, 25, 27, 28] * 2)
-        coeff = spec_bytes(header, pack, count * LMAT_BYTES) if count else b''
+        if pack == 'rb_swap':
+            coeff = struct.pack('<6h', 0, -1024, 0, 0, -1024, 0) * (48 * count)
+        else:
+            coeff = spec_bytes(header, pack, count * LMAT_BYTES) if count else b''
         if index == expected and aux == coeff.ljust(len(aux), b'\0'):
             print(f'R7 Lmat index and coefficients match {pack}')
             return 0

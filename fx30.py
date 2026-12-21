@@ -765,8 +765,8 @@ def pilot_menu():
 
 # --- RAMFX package and menu ---
 
-RAMFX_MODULE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01" / "ramfx-menu.so"
-R7_CHUNK_PACKAGE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01-r7-chunked"
+RAMFX_MODULE = ROOT / "ramfx" / "real-camera-package-ogplay-still-601" / "ramfx-menu.so"
+R7_CHUNK_PACKAGE = ROOT / "ramfx" / "real-camera-package-ogplay-still-601"
 R7_LAB_SHA256 = "370affdbe2ccb343163a35807e856326ddc18cf377105d7758ef96187b310dbf"
 
 

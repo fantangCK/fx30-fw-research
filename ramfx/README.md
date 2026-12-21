@@ -1,5 +1,7 @@
 # FX30 RAMFX
 
+> 当前版本见 [RAMFX 6.01 整合测试版](OGPLAY-601.md)。默认包含 Still 预启用、AVDEC8K 和独立 OG geometry 实验选项，手动确认会改写 RAM。旧版只读说明请见 [诊断版记录](playback-601-diagnostic.md)。5.7K 机内回放仍待真机验证。
+
 RAMFX 是独立的 FX30 6.01 QEMU 运行时菜单实验：借鉴 Wildcard 的原生菜单思路，不依赖外部模块框架或固件补丁。菜单安装和 hook 只存在于进程内存；RAW/Burst 功能项调用原厂 setter，因此设置本身按原厂路径处理，不能简单等同为“拔电即恢复”。
 
 它不写固件、PDT/BK4 或 SD 配置。真机入口是普通 USB 服务会话的临时 libJit 投递：服务分区文件会同会话删除，菜单/hook 只驻留在 `im.elf` RAM；这不是严格零 flash 写入。
@@ -112,8 +114,8 @@ R7 真机候选包的 Creative Looks 提供 Stock、FL2-FL3 Lmat、Fujifilm Lmat
 - R7 Open Gate 支持 PAL 的 XAVC S 4K 25p/50p 和 XAVC HS 4K 50p。HS 只开放 4:2:0 10-bit 的 150M/75M/45M；HEVC 4:2:2 50p 有开录重启证据，不开放。XAVC S 25p 可选 60M/100M 4:2:0 或 140M 4:2:2，50p 可选 150M 4:2:0 或 200M 4:2:2。星号依据当前设置读回。Proxy、S&Q、NTSC 或未知格式会拒绝启用。启用 OG 时 R7 会 hook 原厂文件格式、S/HS 4K 帧率和 HS 50p 质量 setter：拒绝格式变更、拒绝除 25p/50p 外的帧率（包括 100p/120p），并拒绝 HS 4:2:2。Stock 先回滚 OG 事务，再恢复这些 setter。该 guard 覆盖经这些 setter 的原厂菜单/FN 路径，但不能证明覆盖所有直接写状态或物理模式转盘路径。
 - 原机 Recording Setup 的帧率列表按当前 TV System 和格式显示：PAL 可选 50p/100p，NTSC 可选 59.94p/119.88p；提交仍调用原厂 setter 并读回。它只改变原机录制设置，不安装 OG 画面补丁。
 - OG 50p 已有独立的 FX30 6.01 PAL 真机证据：XAVC HS 4K 50p、4:2:0 10-bit，以 L5 + L16 + N100 + S16 四步 RAM 补丁录得 3840×2560 成片；[证据与载荷](https://github.com/t2r05/fx30-senser-map/tree/research/og50p-fx30-601/og50p-fx30-601)。R7 菜单已把同一 6.01 原生 N100 encoder 设计并入事务，并额外包含 NRT/playback 行；该证据不覆盖 HEVC 4:2:2 10-bit 50p 或 60/100/120p OG。
-- 5.7K OG（5760×3840，XAVC S 4K 25p，测试入口）已并入 R7 菜单第三行"OG: 5.7K 25p (test)"：og57n sensor（仅 site0/1 第一级 scaler 目标与 4K OG 不同）+ og57cp 五词输出事务（L57：尺寸 5760×3840、内存 id 0x43f、四单元计数）+ ogfile57r300m1_v4 编码器（296+14 站点，双核，无 B 帧，MP4 头 5760×3840）。与 4K OG 互斥，激活时帧率 guard 锁死 25p。**从未在任何 FX30 真机运行**；失败预期为开录重启或文件损坏，拔电池 10 秒恢复。5.7K 片段不能机内回放。5.7K XML/回放兼容（实验，未真机验证）：NRT hook 宽高校正为 5760×3840（0x250298/0x2502b8 仅在 5.7K blob）；pbformat 闲置 7680 类改造为 5760 分支归入 format 23；pbaspect 高度门放宽为 ≥2160 全接受 + 宽度 5760 并入 3840 处理（错误日志调用被丢弃，DCI 路径保留）；libmpr cmp_res 宽度等值中性化、L4 验证器改 5760×3840（均仅 5.7K blob，回放需 5.7K 模式激活）。videoCodec 名称仍是 3840_2160（查找键修复会破 Device 元素，上游已知未解）。L57 guard 覆盖为行内子集（缺少 0x498 行等三个邻行校验）。
-- 机内回放修复已补齐为完整四件套（移植自 @resaviews 的 A6700 移植）：avdec8k 解码通道重定向（内核页 0x217000）+ pbformat 格式分类放宽（av-cam 0x115dbc，b.ne→b.cc，3840 宽允许高度≥2160）+ pbaspect 宽高比路径（av-cam 0x23e0f0/f4，接受 2560 行走 2160 行类）+ libmpr CompareResolution 验证（0x17febc，cset eq→hs）。这对应"能开播但播一会儿崩"的症状——解码通道打开但缓冲/几何分类不一致。旧版只有 avdec8k 一件，25p 能播是侥幸。
+- **历史设计记录（不代表现役包或真机验收）** 5.7K OG（5760×3840，XAVC S 4K 25p，测试入口）已并入 R7 菜单第三行"OG: 5.7K 25p (test)"：og57n sensor（仅 site0/1 第一级 scaler 目标与 4K OG 不同）+ og57cp 五词输出事务（L57：尺寸 5760×3840、内存 id 0x43f、四单元计数）+ ogfile57r300m1_v4 编码器（296+14 站点，双核，无 B 帧，MP4 头 5760×3840）。与 4K OG 互斥，激活时帧率 guard 锁死 25p。当时尚无真机运行记录；失败预期为开录重启或文件损坏，拔电池 10 秒恢复。5.7K 片段不能机内回放。5.7K XML/回放兼容（实验，未真机验证）：NRT hook 宽高校正为 5760×3840（0x250298/0x2502b8 仅在 5.7K blob）；pbformat 闲置 7680 类改造为 5760 分支归入 format 23；pbaspect 高度门放宽为 ≥2160 全接受 + 宽度 5760 并入 3840 处理（错误日志调用被丢弃，DCI 路径保留）；libmpr cmp_res 宽度等值中性化、L4 验证器改 5760×3840（均仅 5.7K blob，回放需 5.7K 模式激活）。videoCodec 名称仍是 3840_2160（查找键修复会破 Device 元素，上游已知未解）。L57 guard 覆盖为行内子集（缺少 0x498 行等三个邻行校验）。
+- **历史设计记录（不代表现役包或真机验收）** 机内回放修复已补齐为完整四件套（移植自 @resaviews 的 A6700 移植）：avdec8k 解码通道重定向（内核页 0x217000）+ pbformat 格式分类放宽（av-cam 0x115dbc，b.ne→b.cc，3840 宽允许高度≥2160）+ pbaspect 宽高比路径（av-cam 0x23e0f0/f4，接受 2560 行走 2160 行类）+ libmpr CompareResolution 验证（0x17febc，cset eq→hs）。这对应"能开播但播一会儿崩"的症状——解码通道打开但缓冲/几何分类不一致。旧版只有 avdec8k 一件，25p 能播是侥幸。
 - Oversampling 分列参考项目在 6.01 实拍的 1080p 59.94p（NTSC）和 50p（PAL）。两项在 RAMFX 中显示参考信息。2K 2048×1080 输出仍待验证。见 [1080p 超采样记录](../reference/fx30-open-gate-test/contrib/fx30-6.01-1080p-oversample/README.md)。
 - RAW 提供 `Lossless`、`Compressed`、`Uncompressed`；只改主槽 `0x387`，不切换 File Format，双槽上下文不写。
 - Burst 提供 `Hi+`、`Hi`、`Mid`、`Lo` 和 `Drive: Single`；只在静态照片模式提交，Drive 仅在 Single/Continuous 间切换。

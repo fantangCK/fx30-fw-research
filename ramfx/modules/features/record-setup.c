@@ -50,12 +50,32 @@ static const struct row *row(const struct native *m,unsigned v)
 static unsigned r32(uintptr_t x){unsigned v;memcpy(&v,(const void *)x,sizeof(v));return v;}
 static uintptr_t rp(uintptr_t x){uintptr_t v;memcpy(&v,(const void *)x,sizeof(v));return v;}
 static unsigned get(uintptr_t b,unsigned a){return ((get_fn)(b+a))();}
-static int anchored(uintptr_t b,const struct native *m)
+extern int ramfx_og4_guard_matches(uintptr_t, unsigned, uintptr_t, uintptr_t);
+static int check_parent(uintptr_t b,const struct native *m,int reading)
 {
     uintptr_t a=b+m->parent;
-    return r32(a+0x64)==m->pid && rp(a+0x78)==b+m->get && rp(a+0x80)==b+m->set &&
-           rp(a+0xa8)==b+m->block;
+    uintptr_t setter=rp(a+0x80);
+    return r32(a+0x64)==m->pid && rp(a+0x78)==b+m->get && rp(a+0xa8)==b+m->block &&
+           (setter==b+m->set || (reading && ramfx_og4_guard_matches(b,m->parent,b+m->set,setter)));
 }
+static int anchored(uintptr_t b,const struct native *m)
+{
+    return check_parent(b,m,0);
+}
+/* Both native PAL 100p rows must match the same table used for recording setup. */
+uintptr_t ramfx_record_100p_show_slot(uintptr_t base, unsigned format_id)
+{
+    if (format_id != FMT_HS && format_id != FMT_S) return 0;
+    const struct native *model = rate_table(format_id);
+    const struct row *option = row(model, 6);
+    if (!option) return 0;
+    uintptr_t address = base + option->va;
+    if (r32(address + 0x40) != option->value || r32(address + 0x44) != model->pid ||
+        rp(address + 0x38) != base + option->show || rp(address + 0x78) != base + option->block)
+        return 0;
+    return address + 0x38;
+}
+
 static int set(uintptr_t b,const struct native *m,unsigned v)
 {
     const struct row *s=row(m,v);
@@ -96,12 +116,12 @@ unsigned ramfx_record_formats(unsigned res,unsigned *out)
 unsigned ramfx_record_rates(unsigned f,unsigned region,unsigned *out)
 {
     if(region>1 || !rate_table(f))return 0;
-    const unsigned order[]={4,7,3,2,1,0,6,5};
+    const unsigned order[]={4,7,3,2,1,0};
     unsigned n=0;
     for(unsigned i=0;i<sizeof(order)/sizeof(*order);i++){
         unsigned v=order[i];
-        if(((v==4 || v==2 || v==0 || v==5) && region==1) ||
-           ((v==3 || v==1 || v==6) && region==0) || !row(rate_table(f),v))continue;
+        if(((v==4 || v==2 || v==0) && region==1) ||
+           ((v==3 || v==1) && region==0) || !row(rate_table(f),v))continue;
         out[n++]=v;
     }
     return n;
@@ -132,25 +152,26 @@ int ramfx_record_read(uintptr_t b,struct ramfx_record_state *s)
 {
     if(!b || !s)return 0;
     const unsigned *region=((cell_fn)(b+0x293dc78u))();
-    if(!region || *region>1 || !anchored(b,&format))return 0;
+    if(!region || *region>1 || !check_parent(b,&format,1))return 0;
     const unsigned f=get(b,format.get);
     const struct native *m=rate_table(f);
-    if(!m || !anchored(b,m))return 0;
+    if(!m || !check_parent(b,m,1))return 0;
     s->region=*region; s->format=f; s->rate=get(b,m->get);
     return 1;
 }
 
-static int movie(uintptr_t b)
+static int still_or_movie(uintptr_t b)
 {
     const unsigned *general=((cell_fn)(b+0x293c9e4u))();
     const unsigned *expo=((cell_fn)(b+0x294e2c0u))();
-    return general && expo && *general==1 && *expo!=2;
+    /* Native setters can safely preset the Movie tuple from Still. */
+    return general && expo && *general <= 1 && *expo != 2;
 }
 
 const char *ramfx_record_apply(uintptr_t b,const struct ramfx_record_state *start,unsigned f,unsigned rate)
 {
     if(ramfx_og_active() || ramfx_os_state())return "Set OG and OS to Stock first";
-    if(!b || !movie(b)) return "Switch to ordinary Movie";
+    if(!b || !still_or_movie(b)) return "Switch to Still or Movie";
     struct ramfx_record_state now;
     if(!ramfx_record_read(b,&now) || !start || now.region!=start->region ||
         now.format!=start->format || now.rate!=start->rate) return "Settings changed; reopen";

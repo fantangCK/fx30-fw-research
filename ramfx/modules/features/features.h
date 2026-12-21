@@ -8,9 +8,15 @@ uint32_t ramfx_burst_available(uintptr_t base);
 int ramfx_burst_selected(uintptr_t base, uint32_t value);
 int ramfx_burst_select(uintptr_t base, uint32_t value);
 int ramfx_cl_current(void);
-void ramfx_cl_select(int pack);
+int ramfx_cl_select(int pack);
+#ifdef RAMFX_CL_RB_TEST
+const char *ramfx_cl_failure(void);
+void ramfx_cl_reset_failure(void);
+#endif
+int ramfx_cl_transaction(void *ctx, int pack, int (*read_window)(void *, unsigned, unsigned char *, unsigned),
+                         int (*replace)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned));
 int ramfx_og_active(void);
-enum { RAMFX_OG_STOCK, RAMFX_OG_S4K, RAMFX_OG_HS_AP };
+enum { RAMFX_OG_STOCK, RAMFX_OG_S4K, RAMFX_OG_HS_AP, RAMFX_OG_57K };
 int ramfx_og_mode(void);
 const char *ramfx_og_select_profile(uintptr_t base, unsigned mode);
 const char *ramfx_og_select_current(uintptr_t base);

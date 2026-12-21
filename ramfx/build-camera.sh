@@ -15,6 +15,15 @@ test -f "$LIB/libc.so.6" || { echo "missing camera libc under $1/lib" >&2; exit 
 
 # camera-eligible modules (mirrors module.json "camera": true; keep in sync)
 MODULES=(menu)
+defines=()
+if [[ "${RAMFX_CL_DIAG:-0}" == 1 ]]; then
+    defines+=(-DRAMFX_CL_RB_TEST -DRAMFX_CL_DIAG)
+fi
+if [[ "${RAMFX_PB_EXACT:-0}" == 1 ]]; then
+    defines+=(-flto -DRAMFX_PB_EXACT -DRAMFX_AVDEC8K_TEST)
+fi
+if [[ "${RAMFX_AVDEC8K_TEST:-0}" == 1 ]]; then defines+=(-DRAMFX_AVDEC8K_TEST); fi
+if [[ "${RAMFX_CL_RB_TEST:-0}" == 1 ]]; then defines+=(-DRAMFX_CL_RB_TEST); fi
 
 mkdir -p "$2"
 for m in "${MODULES[@]}"; do
@@ -22,10 +31,10 @@ for m in "${MODULES[@]}"; do
     [ -f "$src/module.json" ] || { echo "module.json missing for $m" >&2; exit 1; }
     grep -q '"camera": true' "$src/module.json" || { echo "module $m is not camera-eligible" >&2; exit 1; }
     out="$2/ramfx-$m.so"
-    "$CC" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
-        -DRAMFX_SUBMENU -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
-        -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--no-undefined,-z,max-page-size=0x1000 \
-        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$HERE/modules/puremem/puremem.c" "$src/hd-os.c" "$HERE"/modules/features/*.c \
+    "$CC" "${defines[@]}" -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
+        -DRAMFX_SUBMENU -DRAMFX_CL_LMAT -DRAMFX_QEMU_PLAYBACK -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
+        -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--gc-sections,--no-undefined,-z,max-page-size=0x1000 \
+        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$src/og4-profile.c" "$src/og4-live.c" "$src/og4-menu-transaction.c" "$src/og4-cp-adapter.c" "$src/og4-native-guard.c" "$src/og4-playback.c" "$src/hd-os.c" "$HERE"/modules/features/*.c \
         -L "$LIB" -l:libdl.so.2 -l:libpthread.so.0 -l:libc.so.6
     # Check the ELF version table with the target tool before publishing.
     versions="$("$READELF" --version-info --wide "$out")"
