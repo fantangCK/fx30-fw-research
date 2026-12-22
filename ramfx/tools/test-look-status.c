@@ -41,8 +41,26 @@ int main(void)
     indices(map + 30, 0);
     assert(!strcmp(ramfx_cl_failure(), "Look Idle"));
     assert(ramfx_cl_transaction(NULL, 4, sample, replace) == -2);
+    indices(map + 30, 2);
+    assert(ramfx_cl_transaction(NULL, 2, sample, NULL) == -1);
+    assert(!strcmp(ramfx_cl_failure(), "MC A0000000 00:16/00 N14"));
+    indices(map + 30, 0);
+    map[31] ^= 1;
+    assert(ramfx_cl_transaction(NULL, 2, sample, NULL) == -1);
+    assert(!strcmp(ramfx_cl_failure(), "M? A0000000 01:03/02 N01"));
+    map[31] ^= 1;
     for (int p = 1; p <= 3; ++p) {
         assert(!ramfx_cl_transaction(NULL, p, sample, replace));
+#ifdef RAMFX_LOOK_RECOVERY
+        atomic_store(&current, 0);
+        aux[6][40] ^= 1;
+        assert(ramfx_cl_transaction(NULL, p, sample, NULL) == -1);
+        assert(!ramfx_cl_current());
+        aux[6][40] ^= 1;
+        assert(!ramfx_cl_transaction(NULL, p, sample, NULL));
+        assert(ramfx_cl_current() == p);
+        atomic_store(&current, 0);
+#endif
         reject = INDEX;
         assert(ramfx_cl_transaction(NULL, 0, sample, replace) == -1);
         assert(!strcmp(ramfx_cl_failure(), "CL: detach map"));

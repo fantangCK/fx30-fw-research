@@ -36,8 +36,8 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_RESET, LV_OG, LV_DIAG, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_FAN, LV_FAN_CONFIRM, LEVEL_COUNT };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_RESET, ACT_CANCEL, ACT_FAN };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_RESET, LV_OG, LV_DIAG, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_FAN, LV_FAN_CONFIRM, LV_ADC14, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_RESET, ACT_CANCEL, ACT_FAN, ACT_ADC14 };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_QUALITY };
 #define SLOT_COUNT 6
 static const struct rowdef {
@@ -64,8 +64,15 @@ static const struct rowdef {
         {"Cancel", ACT_CANCEL, 0, AV_ALWAYS},
         {"Overheat Risk: Confirm", ACT_FAN, 3, AV_ALWAYS},
     },
+    [LV_ADC14] = {
+        {"Probe CP Mode", ACT_ADC14, 0, AV_ALWAYS},
+        {"ADC12 Control 0xa100", ACT_ADC14, 1, AV_ALWAYS},
+        {"ADC14 Candidate 0xa000", ACT_ADC14, 2, AV_ALWAYS},
+        {"Restore Stock", ACT_ADC14, 3, AV_ALWAYS},
+    },
     [LV_VERSION] = {
         {"Fan Control", ACT_OPEN, LV_FAN, AV_ALWAYS},
+        {"ADC14 Test", ACT_OPEN, LV_ADC14, AV_ALWAYS},
         {"Reset", ACT_OPEN, LV_RESET, AV_ALWAYS},
 #ifdef RAMFX_DIAGNOSTICS
         {"Diagnostics", ACT_OPEN, LV_DIAG, AV_ALWAYS},
@@ -75,7 +82,11 @@ static const struct rowdef {
     [LV_DIAG] = {
         {"Last Error", ACT_INFO, 0, AV_ALWAYS},
         {"Look Status", ACT_INFO, 1, AV_ALWAYS},
+#ifdef RAMFX_LOOK_CHECK
+        {"Check Looks", ACT_INFO, 2, AV_ALWAYS},
+#else
         {"Context", ACT_INFO, 2, AV_ALWAYS},
+#endif
         {"Start Trace", ACT_INFO, 3, AV_ALWAYS},
         {"State", ACT_INFO, 4, AV_ALWAYS},
         {"Speed", ACT_INFO, 5, AV_ALWAYS},
@@ -146,6 +157,9 @@ static const struct rowdef {
         {"FL2/FL3", ACT_LOOK, 1, AV_ALWAYS},
         {"Fujifilm", ACT_LOOK, 2, AV_ALWAYS},
         {"Leica", ACT_LOOK, 3, AV_ALWAYS},
+#ifdef RAMFX_LOOK_SWAP
+        {"RB Swap", ACT_LOOK, 4, AV_ALWAYS},
+#endif
     },
 };
 static const uint8_t level_count[LEVEL_COUNT] = {
@@ -156,13 +170,18 @@ static const uint8_t level_count[LEVEL_COUNT] = {
 #endif
     [LV_OG] = 4,
 #ifdef RAMFX_DIAGNOSTICS
-    [LV_VERSION] = 3,
+    [LV_VERSION] = 4,
     [LV_DIAG] = 6,
 #else
-    [LV_VERSION] = 2,
+    [LV_VERSION] = 3,
 #endif
-    [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2, [LV_RESET] = 2,
-    [LV_RAW] = 3, [LV_BURST] = 5, [LV_LOOKS] = 4,
+    [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2, [LV_ADC14] = 4, [LV_RESET] = 2,
+    [LV_RAW] = 3, [LV_BURST] = 5,
+#ifdef RAMFX_LOOK_SWAP
+    [LV_LOOKS] = 5,
+#else
+    [LV_LOOKS] = 4,
+#endif
     [LV_REC] = 5
 };
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
@@ -210,6 +229,10 @@ static struct ramfx_record_state rec_start;
 static unsigned rec_items[SLOT_COUNT], rec_count, rec_next_format;
 #ifdef RAMFX_DIAGNOSTICS
 static char last_error[32] = "No Errors";
+#ifdef RAMFX_LOOK_CHECK
+static char check_result[32] = "Check Looks";
+static unsigned look_names, look_help;
+#endif
 #endif
 static unsigned selected_slot;
 
@@ -475,6 +498,15 @@ static void snapshot_labels(void)
 #ifdef RAMFX_DIAGNOSTICS
         } else if (cur_level == LV_DIAG) {
             label = i ? ramfx_cl_failure() : last_error;
+#ifdef RAMFX_LOOK_CHECK
+            if (i==2) label=check_result;
+            if (i==0) {
+                snprintf(rec_label,sizeof rec_label,"Names %X Help %X",
+                         __atomic_load_n(&look_names,__ATOMIC_RELAXED),
+                         __atomic_load_n(&look_help,__ATOMIC_RELAXED));
+                label=rec_label;
+            }
+#else
             if (i==2) {
                 struct ramfx_record_state state;
                 int current_mode=ramfx_og_mode();
@@ -483,6 +515,7 @@ static void snapshot_labels(void)
                     ramfx_record_read(app_base,&state) && playback_record_ok(&state,ramfx_og57_selected()))
                     label=ramfx_og57_selected() ? "5.7K OG 25p" : state.rate==1 ? "4K OG 50p" : "4K OG 25p";
             }
+#endif
 #endif
         } else if (cur_level == LV_REC) {
             if (!valid) label="Read Failed";
@@ -726,7 +759,9 @@ static void record_choose_format(void *ctrl, const struct level_frame *caller, u
 static const char *reset_look(void)
 {
     int current=ramfx_cl_current();
+#ifndef RAMFX_LOOK_RECOVERY
     if (!current) return NULL;
+#endif
     if (current<0) return "Restart Required";
     int rc=ramfx_cl_select(0);
     current=ramfx_cl_current();
@@ -813,6 +848,14 @@ static uint32_t confirm(void *ctrl, void *event)
             slot, cur_level, r->action, r->value);
     switch (r->action) {
     case ACT_INFO:
+#ifdef RAMFX_LOOK_CHECK
+        if (cur_level == LV_DIAG && slot == 2) {
+            snprintf(check_result, sizeof check_result, "%s", ramfx_check_looks());
+            snapshot_labels();
+            force_repaint();
+            return 1;
+        }
+#endif
 #ifdef RAMFX_DIAGNOSTICS
         if (cur_level==LV_DIAG && slot>=3) {
             const char *notice=slot==3 ? pb_toggle_trace() : NULL;
@@ -827,6 +870,9 @@ static uint32_t confirm(void *ctrl, void *event)
         return 1;
     case ACT_FAN:
         finish_action(ctrl,slot,ramfx_fan_select(app_base,r->value));
+        return 1;
+    case ACT_ADC14:
+        finish_action(ctrl,slot,ramfx_adc14_select(r->value));
         return 1;
     case ACT_RESET: {
         const char *reason=restore_video();
@@ -891,7 +937,14 @@ static uint32_t confirm(void *ctrl, void *event)
         open_level(ctrl, &caller, r->value, "open");
         return 1;
     case ACT_LOOK:
-        finish_action(ctrl,slot,ramfx_cl_current()==r->value || !ramfx_cl_select(r->value)
+#ifdef RAMFX_LOOK_TONE
+        strcpy(check_result,"Check Looks");
+#endif
+        finish_action(ctrl,slot,
+#ifndef RAMFX_LOOK_RECOVERY
+                      ramfx_cl_current()==r->value ||
+#endif
+                      !ramfx_cl_select(r->value)
                       ? NULL : ramfx_cl_current()<0 ? "Restart Required" : "Look Failed");
         return 1;
     case ACT_OG_MODE:
@@ -1023,13 +1076,25 @@ static const char *matrix_label(uint32_t rid, int pack)
         {0x021c6cb6, {NULL, "Classic Chrome", "Leica Chrome"}},    /* FL */
         {0x021c69c6, {"FL2", "Pro Neg. Hi", "Leica Brass"}},        /* IN */
         {0x021c6b10, {"FL3", "Eterna", "Leica Teal"}},              /* SH */
+#ifdef RAMFX_LOOK_TONE
+        {0x021c7091, {NULL, "Acros", "Leica Mono HC"}},            /* BW */
+#endif
     };
     if (pack < 1 || pack > 3)
         return NULL;
 
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+#ifdef RAMFX_LOOK_CHECK
+        /* FX30 6.01 Creative Look row help IDs, verified with English UXC. */
+        static const uint32_t help[] = {
+            0x021c752e,0x0204e581,0x021c691b,0x021c774b,0x021c6ca7,0x021c6ef0,0x021c6111,0x0204e587
+        };
+        if (rid == help[i]) __atomic_fetch_or(&look_help, 1u<<i, __ATOMIC_RELAXED);
+        if (rid == names[i].rid) __atomic_fetch_or(&look_names, 1u<<i, __ATOMIC_RELAXED);
+#endif
         if (rid == names[i].rid)
             return names[i].labels[pack - 1];
+    }
     return NULL;
 }
 #endif
@@ -1618,4 +1683,6 @@ __attribute__((visibility("default"))) void *dlsym(void *handle, const char *nam
     return result;
 }
 #endif
+
+
 

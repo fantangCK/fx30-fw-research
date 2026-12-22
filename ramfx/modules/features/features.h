@@ -12,6 +12,14 @@ int ramfx_burst_selected(uintptr_t base, uint32_t value);
 int ramfx_burst_select(uintptr_t base, uint32_t value);
 int ramfx_cl_current(void);
 int ramfx_cl_select(int pack);
+#ifdef RAMFX_LOOK_TONE
+int ramfx_tone_transaction(void *, int,
+    int (*)(void *, unsigned, unsigned char *, unsigned),
+    int (*)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned));
+#endif
+#ifdef RAMFX_LOOK_CHECK
+const char *ramfx_check_looks(void);
+#endif
 #if defined(RAMFX_CL_RB_TEST) || defined(RAMFX_DIAGNOSTICS)
 const char *ramfx_cl_failure(void);
 void ramfx_cl_reset_failure(void);
@@ -51,4 +59,7 @@ const char *ramfx_record_resolution_label(unsigned resolution);
 const char *ramfx_record_format_label(unsigned format);
 const char *ramfx_record_rate_label(unsigned rate);
 const char *ramfx_record_apply(uintptr_t base,const struct ramfx_record_state *start,unsigned format,unsigned rate);
+const char *ramfx_adc14_select(unsigned mode);
+const char *ramfx_adc14_status(void);
 #endif
+

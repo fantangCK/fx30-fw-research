@@ -16,6 +16,13 @@ test -f "$LIB/libc.so.6" || { echo "missing camera libc under $1/lib" >&2; exit 
 # camera-eligible modules (mirrors module.json "camera": true; keep in sync)
 MODULES=(menu)
 defines=()
+if [[ "${RAMFX_LOOK_SWAP:-0}" == 1 ]]; then
+    [[ "${RAMFX_LOOK_TONE:-0}" == 1 && "${RAMFX_DIAGNOSTICS:-0}" == 1 ]] || exit 2
+    defines+=(-DRAMFX_LOOK_SWAP -DRAMFX_CL_RB_TEST)
+fi
+if [[ "${RAMFX_LOOK_RECOVERY:-0}" == 1 ]]; then
+    defines+=(-DRAMFX_LOOK_RECOVERY)
+fi
 if [[ "${RAMFX_DIAGNOSTICS:-0}" == 1 ]]; then
     defines+=(-DRAMFX_DIAGNOSTICS)
 fi
@@ -34,6 +41,15 @@ if [[ "${RAMFX_AVDEC8K_TEST:-0}" == 1 ]]; then defines+=(-DRAMFX_AVDEC8K_TEST); 
 if [[ "${RAMFX_CL_RB_TEST:-0}" == 1 ]]; then defines+=(-DRAMFX_CL_RB_TEST); fi
 
 mkdir -p "$2"
+if [[ "${RAMFX_LOOK_TONE:-0}" == 1 ]]; then
+    [[ "${RAMFX_DIAGNOSTICS:-0}" == 1 ]] || { echo "Test 5 requires --diagnostics" >&2; exit 2; }
+    python3 "$HERE/tools/looks601.py" "${RAMFX_STOCK_CP:?}" "${RAMFX_CL_CAPTURE:?}" --engine "$2/look-engine-data.h"
+    defines+=(-DRAMFX_LOOK_CHECK -DRAMFX_LOOK_RECOVERY -DRAMFX_LOOK_TONE -I"$2")
+elif [[ "${RAMFX_LOOK_CHECK:-0}" == 1 ]]; then
+    [[ "${RAMFX_DIAGNOSTICS:-0}" == 1 ]] || { echo "Use --diagnostics for Look Check" >&2; exit 2; }
+    python3 "$HERE/tools/looks601.py" "${RAMFX_STOCK_CP:?}" "${RAMFX_CL_CAPTURE:?}" --checks "$2/look-check-data.h"
+    defines+=(-DRAMFX_LOOK_CHECK -DRAMFX_LOOK_RECOVERY -I"$2")
+fi
 for m in "${MODULES[@]}"; do
     src="$HERE/modules/$m"
     [ -f "$src/module.json" ] || { echo "module.json missing for $m" >&2; exit 1; }

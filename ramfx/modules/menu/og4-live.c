@@ -236,9 +236,31 @@ static int replace_matrix(void *ctx, unsigned address, const u8 *expected,
     return !error && lines(d, address, size, line) && !memcmp(line, desired, size);
 }
 
+#ifdef RAMFX_LOOK_TONE
+const char *ramfx_check_looks(void)
+{
+    ramfx_cl_reset_failure();
+    run_cp(-1, NULL);
+    return ramfx_cl_failure();
+}
+#elif defined(RAMFX_LOOK_CHECK)
+#include "look-check.inc"
+const char *ramfx_check_looks(void)
+{
+    return run_cp(-1, NULL) ? "Check Read Failed" : look_check_text;
+}
+#endif
+
 static int select_matrix(struct dma *d, int pack)
 {
+#ifdef RAMFX_LOOK_TONE
+    return ramfx_tone_transaction(d, pack, read_matrix, replace_matrix);
+#else
+#ifdef RAMFX_LOOK_CHECK
+    if (pack == -1) return check_look_tables(d, read_matrix);
+#endif
     return ramfx_cl_transaction(d, pack, read_matrix, replace_matrix);
+#endif
 }
 
 int ramfx_cl_select(int pack)
