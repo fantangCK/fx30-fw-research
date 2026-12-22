@@ -36,14 +36,23 @@ ramfx/
     rawgate/      wildcard-fx30.c    终端 RAW 门控实验件
   probes/
     cpprobe/      cp-probe.c         CP DMA 只读探针（CL-2 验证，QEMU 已结案：sen_dma 不通）
-    layoutprobe/  probe-menu.c       QEMU-only 菜单布局探针  tools/          宿主侧分析脚本（内存扫描/gamma 桥梁/矩阵验证/菜单调查）
+    layoutprobe/  probe-menu.c       QEMU-only 菜单布局探针
+  tools/          宿主侧分析脚本（内存扫描/gamma 桥梁/矩阵验证/菜单调查）
   evidence/       扫描样本、imlog、帧截图、侦察文档
   build-camera.sh  交叉编译（GLIBC ≤2.17 红线）
   start.sh        QEMU 实验启动器
 ```
 
-每个模块目录带 `module.json` 描述，`camera` 标记真机资格：
-仅 `menu` 为 true；`rawgate`（实验）、`cpprobe`/`layoutprobe`（QEMU 探针）永不进入真机构建。
+正式模块目录带 `module.json` 描述，`camera` 标记真机资格：
+仅 `modules/menu` 为 true；`experiments/` 和 `probes/` 下内容永不进入真机构建。
+
+## 当前进展（2026-12-22）
+
+- 已完成：正式 `menu` 模块与 `features/` 功能源码的交叉编译入口整理。
+- 已完成：`puremem`、`rawgate` 移入 `experiments/`，`cpprobe`、`layoutprobe` 移入 `probes/`；这些目录不会被 `build-camera.sh` 打包。
+- 已完成：RAW 菜单、连拍限制、Creative Look、OG/HD-OS 菜单路径的 QEMU 运行时验证；正式包默认关闭 Diagnostics。
+- 已知限制：RAW 实际编码、真机出片、风扇策略跨重启持久性仍需真机验收；QEMU 验证不能替代真机验收。
+- 维护纪律：`ramfx/` 与 `pilot/` 分离，除非明确要求，不跨目录构建或修改。
 
 ## 预编译包与真机服务载荷
 
