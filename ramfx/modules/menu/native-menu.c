@@ -67,15 +67,14 @@ static const struct rowdef {
     [LV_VERSION] = {
         {"Fan Control", ACT_OPEN, LV_FAN, AV_ALWAYS},
         {"Reset", ACT_OPEN, LV_RESET, AV_ALWAYS},
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
         {"Diagnostics", ACT_OPEN, LV_DIAG, AV_ALWAYS},
-        {"Trace Test 6", ACT_INFO, 0, AV_ALWAYS},
 #endif
     },
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
     [LV_DIAG] = {
         {"Last Error", ACT_INFO, 0, AV_ALWAYS},
-        {"Playback", ACT_INFO, 1, AV_ALWAYS},
+        {"Look Status", ACT_INFO, 1, AV_ALWAYS},
         {"Context", ACT_INFO, 2, AV_ALWAYS},
         {"Start Trace", ACT_INFO, 3, AV_ALWAYS},
         {"State", ACT_INFO, 4, AV_ALWAYS},
@@ -156,8 +155,8 @@ static const uint8_t level_count[LEVEL_COUNT] = {
     [LV_CAT] = 5,
 #endif
     [LV_OG] = 4,
-#ifdef RAMFX_PB_TEST2
-    [LV_VERSION] = 4,
+#ifdef RAMFX_DIAGNOSTICS
+    [LV_VERSION] = 3,
     [LV_DIAG] = 6,
 #else
     [LV_VERSION] = 2,
@@ -209,7 +208,7 @@ static int cur_level;
 static unsigned quality_profile;
 static struct ramfx_record_state rec_start;
 static unsigned rec_items[SLOT_COUNT], rec_count, rec_next_format;
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
 static char last_error[32] = "No Errors";
 #endif
 static unsigned selected_slot;
@@ -429,7 +428,7 @@ static int mode_slot(int og, int os)
     return og == RAMFX_OG_S4K ? 1 : og == RAMFX_OG_STOCK ? 0 : -1;
 }
 
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
 #include "pb-monitor.inc"
 #endif
 static void snapshot_labels(void)
@@ -473,11 +472,9 @@ static void snapshot_labels(void)
             label = rec_label;
         } else if (cur_level == LV_FAN) {
             active = fan == i;
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
         } else if (cur_level == LV_DIAG) {
-            label = i ? "Playback: --" : last_error;
-#ifdef RAMFX_QEMU_PLAYBACK
-#ifdef RAMFX_PB_TEST2
+            label = i ? ramfx_cl_failure() : last_error;
             if (i==2) {
                 struct ramfx_record_state state;
                 int current_mode=ramfx_og_mode();
@@ -486,9 +483,6 @@ static void snapshot_labels(void)
                     ramfx_record_read(app_base,&state) && playback_record_ok(&state,ramfx_og57_selected()))
                     label=ramfx_og57_selected() ? "5.7K OG 25p" : state.rate==1 ? "4K OG 50p" : "4K OG 25p";
             }
-#endif
-            if (i==1 && playback_state >= 0) label=playback_state ? "Playback: 4K" : "Playback: Off";
-#endif
 #endif
         } else if (cur_level == LV_REC) {
             if (!valid) label="Read Failed";
@@ -549,7 +543,7 @@ static void snapshot_labels(void)
         snprintf(action_text[i], sizeof(action_text[i]), "%.29s%s",
                  label, active ? " *" : "");
     }
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
     if (cur_level==LV_DIAG) pb_trace_labels(action_text);
 #endif
 }
@@ -685,7 +679,7 @@ static void record_notice(unsigned slot,const char *reason)
         for (const char *c=reason; *c; ++c) spaces+=*c==' ';
         if (spaces>2 || strlen(reason)>29) reason="Check Settings";
     }
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
     snprintf(last_error,sizeof(last_error),"%.29s",reason);
 #endif
     snprintf(action_text[slot],sizeof(action_text[slot]),"%.29s",reason);
@@ -819,7 +813,7 @@ static uint32_t confirm(void *ctrl, void *event)
             slot, cur_level, r->action, r->value);
     switch (r->action) {
     case ACT_INFO:
-#ifdef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
         if (cur_level==LV_DIAG && slot>=3) {
             const char *notice=slot==3 ? pb_toggle_trace() : NULL;
             snapshot_labels();

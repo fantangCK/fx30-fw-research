@@ -243,5 +243,12 @@ static int select_matrix(struct dma *d, int pack)
 
 int ramfx_cl_select(int pack)
 {
+#ifdef RAMFX_DIAGNOSTICS
+    ramfx_cl_reset_failure();
+    int rc = run_cp(pack, NULL);
+    if (!rc) ramfx_cl_mark_success();
+    return rc;
+#else
     return run_cp(pack, NULL);
+#endif
 }

@@ -12,9 +12,10 @@ int ramfx_burst_selected(uintptr_t base, uint32_t value);
 int ramfx_burst_select(uintptr_t base, uint32_t value);
 int ramfx_cl_current(void);
 int ramfx_cl_select(int pack);
-#ifdef RAMFX_CL_RB_TEST
+#if defined(RAMFX_CL_RB_TEST) || defined(RAMFX_DIAGNOSTICS)
 const char *ramfx_cl_failure(void);
 void ramfx_cl_reset_failure(void);
+void ramfx_cl_mark_success(void);
 #endif
 int ramfx_cl_transaction(void *ctx, int pack, int (*read_window)(void *, unsigned, unsigned char *, unsigned),
                          int (*replace)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned));

@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Build the R8 stripped module, its exact service parts and the bound trigger.
 set -euo pipefail
+export RAMFX_DIAGNOSTICS=0
+if [[ ${1:-} == --diagnostics ]]; then
+    export RAMFX_DIAGNOSTICS=1
+    shift
+fi
 if [ "$#" -ne 2 ]; then
-    echo "usage: $0 CAMERA_ROOT OUTPUT_DIR" >&2
+    echo "usage: $0 [--diagnostics] CAMERA_ROOT OUTPUT_DIR" >&2
     exit 2
 fi
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

@@ -6,10 +6,11 @@
 
 /* Native menu callbacks are serialized. The paint thread reads only the committed pack. */
 static atomic_int current;
-#ifdef RAMFX_CL_RB_TEST
+#if defined(RAMFX_CL_RB_TEST) || defined(RAMFX_DIAGNOSTICS)
 #include <stdio.h>
-static const char *failure;
+static const char *failure = "Look Idle";
 const char *ramfx_cl_failure(void) { return failure; }
+void ramfx_cl_mark_success(void) { failure = "Look Applied"; }
 void ramfx_cl_reset_failure(void) { failure = "CL: DMA setup"; }
 #define CL_STAGE(message) (failure = "CL: " message)
 #else

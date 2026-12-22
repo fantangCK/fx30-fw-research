@@ -12,7 +12,9 @@ int main(void)
     assert(level_count[LV_OG] == 4);
     assert(!strcmp(level_rows[LV_OG][1].label,"4K OG+PB"));
     assert(!strcmp(level_rows[LV_OG][2].label,"5.7K OG Beta"));
-#ifndef RAMFX_PB_TEST2
+#ifdef RAMFX_DIAGNOSTICS
+    assert(level_count[LV_VERSION]==3 && level_count[LV_DIAG]==6);
+#else
     assert(level_count[LV_VERSION]==2 && !level_count[LV_DIAG]);
 #endif
 #ifdef RAMFX_PB_EXACT

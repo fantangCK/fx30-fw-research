@@ -80,6 +80,14 @@ PAL / XAVC HS 4K / 50p / 4:2:0 10-bit。该主机流程与 RAMFX 菜单运行时
 bash ramfx/build-r8-chunked.sh CAMERA_LIB_ROOT OUTPUT_DIR
 ```
 
+默认构建不包含 Diagnostics。需要排查 Looks 时，指定单独的空输出目录，使用以下命令。
+
+```bash
+bash ramfx/build-r8-chunked.sh --diagnostics CAMERA_LIB_ROOT DIAG_OUTPUT_DIR
+```
+
+在 System → Diagnostics 查看第二行。它显示最近一次实际应用或恢复 Looks 的结果，失败时保留出错阶段，无需启动回放跟踪。此参数不开放 50p、5.7K 回放或测试滤镜。直接调用 build-camera.sh 时可设置 RAMFX_DIAGNOSTICS=1。
+
 只编译 `camera: true` 的模块，产物按模块命名（`ramfx-menu.so`），
 soname 同步区分，避免与 QEMU 探针构建混淆。构建内嵌硬门：
 引用 GLIBC_2.18+ 符号的产物直接删除并失败（真机 glibc 2.25）。

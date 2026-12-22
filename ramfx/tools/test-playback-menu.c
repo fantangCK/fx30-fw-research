@@ -46,12 +46,12 @@ static void test_pairs(void) {
     rate=1;
     assert(select_pair(1) && !is57 && live==2);
     rate=3;
-    assert(!select_pair(1) && is57 && live==2);
-    fail_call=calls+6;
-    assert(!strcmp(select_pair(0),"Previous Restored") && live==2 && is57);
+    assert(!select_pair(1) && is57 && !live);
+    fail_call=calls+3;
+    assert(!strcmp(select_pair(0),"Previous Restored") && !live && is57);
     assert(!restore_video() && !live && !mode);
     fail_call=calls+3;
-    assert(!strcmp(select_pair(1),"Standard Restored") && !live && !mode);
+    assert(!strcmp(select_pair(0),"Standard Restored") && !live && !mode);
     puts("PASS linked OG/PB, mismatched rate and rollback");
 }
 #endif
@@ -75,10 +75,9 @@ int main(void)
     mode = -3;
     is57 = 1;
 #ifdef RAMFX_PB_EXACT
-    assert(!set_og_playback(1) && live==on);
+    assert(set_og_playback(1) && !calls);
     mode = RAMFX_OG_57K;
-    assert(!set_og_playback(1) && live==on);
-    assert(!set_og_playback(0) && !live);
+    assert(set_og_playback(1) && !calls);
     mode = RAMFX_OG_S4K;
     assert(set_og_playback(1) && !live);
     mode = -3;

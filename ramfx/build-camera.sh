@@ -16,6 +16,9 @@ test -f "$LIB/libc.so.6" || { echo "missing camera libc under $1/lib" >&2; exit 
 # camera-eligible modules (mirrors module.json "camera": true; keep in sync)
 MODULES=(menu)
 defines=()
+if [[ "${RAMFX_DIAGNOSTICS:-0}" == 1 ]]; then
+    defines+=(-DRAMFX_DIAGNOSTICS)
+fi
 if [[ "${RAMFX_RELEASE:-0}" == 1 ]]; then defines+=(-DRAMFX_RELEASE); fi
 if [[ "${RAMFX_PB_TEST2:-0}" == 1 ]]; then
     [[ "${RAMFX_PB_EXACT:-0}" == 1 ]] || exit 2

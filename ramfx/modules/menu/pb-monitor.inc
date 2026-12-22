@@ -118,6 +118,7 @@ static void pb_trace_labels(char text[][32])
     if (atomic_flag_test_and_set(&pb_lock)) return;
     struct pb_summary r=pb_result;
     atomic_flag_clear(&pb_lock);
+    if (!r.ticks && !atomic_load(&pb_running)) return;
     if (r.seen) snprintf(text[0],32,"E%X>%X S%X",r.first_code,r.changed_code,r.at_stop);
     else snprintf(text[0],32,"%s",r.ticks?"No Event Data":"Trace Ready");
     snprintf(text[3],32,"%s",atomic_load(&pb_running)?"Stop Trace":"Start Trace");
