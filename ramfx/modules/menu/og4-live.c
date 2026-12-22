@@ -163,7 +163,9 @@ static int put(struct ap *m,struct row s,int lm,const u8 *want){
 static int encoder(struct ap *m,int op){
     if(!unpack())return -1;
     int count=0,from=op>=2?op-2:!op;
-    for(u8 *p=raw+sel_ap();p<raw+sel_end();){
+    /* Skip the libmpr playback rows for 5.7K on apply, verify and restore. */
+    unsigned limit=og57_sel?sel_lm():sel_end();
+    for(u8 *p=raw+sel_ap();p<raw+limit;){
         u32 n=p[4],change=p[5];
         struct row s={word(p),n,p+6,p+6+(change?n:0)};
         if(!match(m,s,p>=raw+sel_lm(),from?s.to:s.from))return -1;

@@ -148,7 +148,7 @@ def main():
     for old in QDIR.iterdir():
         old.unlink()
     frame = [0]
-    web_port = os.environ.get('FX30_WEB_PORT')
+    web_port = os.environ.get('FX30_WEB_PORT') or '8765'
     web = None
     telemetry_path = run / 'stability.jsonl'
     telemetry_started = time.monotonic()
@@ -377,8 +377,7 @@ def main():
             web = stack.enter_context(WebConsole(int(web_port), run, {
                 'MENU', 'FN', 'EXPOSURE_MODE', 'DELETE', 'ENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT',
             }))
-        display = 'none' if web else 'gtk,gl=off'
-        vm = stack.enter_context(Guest(run, initrd, smp=1, display=display, extra_cmdline=EXTRA))
+        vm = stack.enter_context(Guest(run, initrd, smp=1, display='none', extra_cmdline=EXTRA))
         if web and os.environ.get('FX30_WEB_OPEN') == '1':
             web.open_windows_browser()
         restored = os.environ.get('FX30_NAV_RESTORE')

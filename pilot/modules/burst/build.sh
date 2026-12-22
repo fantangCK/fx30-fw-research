@@ -15,17 +15,19 @@ TMP="$(mktemp -d /tmp/pilot-burst.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$(dirname "$OUT")"
-"$CC" -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
-    -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
+"$CC" -std=c11 -O3 -march=armv8-a -mno-outline-atomics \
+    -fno-stack-protector -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror \
     -D"$MODEL_MACRO" \
     -I "$UPSTREAM/patch" -c "$ROOT/pilot_burst.c" \
     -o "$TMP/pilot_burst.o"
 
-"$CC" -shared -nostdlib -Wl,-soname,pilot_burst.so \
+"$CC" -shared -nostdlib -Wl,-soname,pilot_burst.so -Wl,--gc-sections \
     -Wl,--no-undefined -Wl,--no-as-needed -Wl,--build-id=none \
     -Wl,-z,max-page-size=0x1000 \
     -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_burst.o" \
     -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
+
+"${AARCH64_STRIP:-aarch64-linux-gnu-strip}" --strip-unneeded "$OUT"
 
 readelf -h "$OUT" | grep -q AArch64
 readelf -sW "$OUT" | grep -q pilot_module_init

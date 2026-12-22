@@ -1219,18 +1219,20 @@ static PilotUiOption g_og_opts[] = {
 #endif
 };
 
+#include "recording.inc"
+
 static PilotUiOption g_os_opts[] = {
     {.label = "HD OS 59.94p (NTSC)", .kind = PILOT_UI_OPT_ACTION,
      .user = (void *)&os_ntsc, .action_text = "Apply", .on_change = on_apply},
     {.label = "HD OS 50p (PAL)", .kind = PILOT_UI_OPT_ACTION,
      .user = (void *)&os_pal, .action_text = "Apply", .on_change = on_apply},
-    {.label = "HD Recording Quality", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Use stock Record Setting"},
-    {.label = "2K OS (2048x1080)", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Unavailable"},
+    {.label = "HD Recording Quality", .kind = PILOT_UI_OPT_SUBMENU,
+     .sub_options = rec_options, .sub_count = REC_LEN(rec_options)},
 };
 
 static PilotUiOption g_opts[] = {
+    {.label = "Recording Setup", .kind = PILOT_UI_OPT_SUBMENU,
+     .sub_options = rec_options, .sub_count = REC_LEN(rec_options)},
     {.label = "Open Gate (OG)", .kind = PILOT_UI_OPT_SUBMENU,
      .sub_options = g_og_opts, .sub_count = sizeof(g_og_opts) / sizeof(g_og_opts[0])},
     {.label = "Oversampling (OS)", .kind = PILOT_UI_OPT_SUBMENU,
@@ -1254,7 +1256,12 @@ PilotStatus pilot_module_init(const PilotApi *api)
         return PILOT_STATUS_UNSUPPORTED;
     g_api = api;
     cp = api->cp_mem;
-    PilotStatus st = pilot_ui_register_options("opengate.so", g_opts,
+#ifdef PILOT_OG_QEMU_TEST
+    const char *module_name = "opengate.so";
+#else
+    const char *module_name = "pilot_opengate.so";
+#endif
+    PilotStatus st = pilot_ui_register_options(module_name, g_opts,
                                                sizeof(g_opts) / sizeof(g_opts[0]));
     if (st != PILOT_STATUS_OK) return st;
     pthread_mutex_lock(&g_state_lock);

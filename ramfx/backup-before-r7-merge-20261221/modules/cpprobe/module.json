@@ -1,0 +1,10 @@
+{
+ "name": "cpprobe",
+ "title": "CP DMA read-only probe",
+ "description": "CL-2 验证：sen_dma/dmm_alloc 弹跳通道 CP 空间只读探针",
+ "version": "0.1.0",
+ "target": "fx30-6.01",
+ "artifact": "ramfx.so",
+ "qemu_only": true,
+ "camera": false
+}

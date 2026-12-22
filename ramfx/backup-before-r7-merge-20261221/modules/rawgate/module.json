@@ -1,0 +1,10 @@
+{
+ "name": "rawgate",
+ "title": "RAW gate experiment",
+ "description": "终端 RAW 门控实验件 + 宿主侧 mock 测试（test-ramfx.c 仅 PC）",
+ "version": "0.1.0",
+ "target": "fx30-6.01",
+ "artifact": "ramfx.so",
+ "qemu_only": false,
+ "camera": false
+}

@@ -27,3 +27,6 @@
 [submodule "reference/ZVE10-Plugin"]
 	path = reference/ZVE10-Plugin
 	url = https://github.com/nolan2628/ZVE10-Plugin.git
+[submodule "reference/fx30-senser-map-main"]
+	path = reference/fx30-senser-map-main
+	url = https://github.com/t2r05/fx30-senser-map.git

@@ -17,7 +17,7 @@ static void dec_sync(struct pb_ctx *c) { (void)c; }
 #else
 static void dec_sync(struct pb_ctx *c)
 {
-    fprintf(stderr, "RAMFX_PB begin decoder cache sync\n");
+    MENU_LOG("RAMFX_PB begin decoder cache sync\n");
     for (unsigned i=0; i<COUNT(pb_sites_dec); i++) {
         volatile u8 *a = c->code[DEC_PAGE] + (pb_sites_dec[i].off - pb_pages[DEC_PAGE]);
         __asm__ volatile("dc cvau, %0" :: "r"(a) : "memory");
@@ -54,7 +54,7 @@ static int dec_change(struct pb_ctx *c, int target)
         *w = (struct change){(volatile u32 *)addr, off, target ? stock : changed,
                              target ? changed : stock};
         if (!dec_matches(c,w->ptr,off,w->before)) goto undo;
-        fprintf(stderr, "RAMFX_PB begin decoder write off=%x expected=%x target=%x\n",
+        MENU_LOG("RAMFX_PB begin decoder write off=%x expected=%x target=%x\n",
                 off,w->before,w->after);
         done++;
         *w->ptr = w->after;
@@ -71,7 +71,7 @@ static int dec_change(struct pb_ctx *c, int target)
     if (state == target) return state;
     if (state >= 0) fail_at(9,"final",0,target,state);
 undo:
-    fprintf(stderr, "RAMFX_PB begin rollback count=%u\n",done);
+    MENU_LOG("RAMFX_PB begin rollback count=%u\n",done);
     int ok = 1;
     while (done) {
         struct change *w = &log[--done];
@@ -85,7 +85,7 @@ undo:
     if (target) dec_sync(c);
     if (pb_state(c) != !target || !ok) {
         fail_at(10,"rollback",0,!target,-1);
-        strcpy(pb_reason,"PB-E10 Cold boot required");
+        strcpy(pb_reason,PB_RESTART("PB-E10 Cold boot required"));
         return -2;
     }
     return -1;

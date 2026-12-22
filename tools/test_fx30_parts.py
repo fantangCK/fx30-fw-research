@@ -9,7 +9,7 @@ from pathlib import Path
 import fx30_parts as parts
 
 ROOT = Path(__file__).resolve().parent.parent
-R6 = ROOT / "ramfx" / "prebuilt" / "fx30-6.01" / "ramfx-menu.so"
+R8 = ROOT / "ramfx" / "prebuilt" / "fx30-6.01-r8-chunked" / "ramfx-menu.so"
 
 
 def pattern(size):
@@ -42,10 +42,10 @@ class PartsTests(unittest.TestCase):
         joined = b"".join(self.src[i * parts.LIMIT:(i + 1) * parts.LIMIT] for i in range(2))
         self.assertEqual(joined, self.src)
 
-    def test_r6_package_splits_into_two_pinned_parts(self):
-        data = R6.read_bytes()
+    def test_r8_package_splits_into_pinned_parts(self):
+        data = R8.read_bytes()
         plan = parts.plan(data)
-        self.assertEqual([p["bytes"] for p in plan["parts"]], [61440, len(data) - 61440])
+        self.assertEqual([p["bytes"] for p in plan["parts"]], [61440, 61440, 2560])
         self.assertEqual(parts.dry_run(data), data)
 
     def test_read_back_accepts_untouched_folder(self):
@@ -126,7 +126,7 @@ class PartsTests(unittest.TestCase):
             self.skipTest("fx30_ramfx_menu unavailable")
         if not KIT_CT6.exists():
             self.skipTest("CT6 kit not present")
-        data = parts.dry_run(R6.read_bytes())
+        data = parts.dry_run(R8.read_bytes())
         self.assertEqual(parts.simulate_ct6(data), data)
 
 

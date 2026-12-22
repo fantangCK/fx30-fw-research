@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""FX30 RAMFX native-menu service loader.
-
-This uses the same libJit service channel as the ArcaneLantern kit: one
-SHA-256-pinned helper is written to /tmp/jiritsu/libJit.so, dlopen()ed once by
-the camera, and deleted again in the same USB service session.  The helper's
-menu hooks are RAM-only; the service-partition file is a temporary transport
-artifact and is not a start-up loader.
-
-  python tools/fx30_ramfx_menu.py plan
-  python tools/fx30_ramfx_menu.py selftest
-  python tools/fx30_ramfx_menu.py dry-run
-  python tools/fx30_ramfx_menu.py load --go --firmware-shown 6.01
-  python tools/fx30_ramfx_menu.py remove --go --firmware-shown 6.01
-"""
+"""Shared result parser and simulator for chunked RAMFX. Legacy cleanup only."""
 
 import argparse
 import hashlib
@@ -26,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-LIB_FILE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01" / "ramfx-menu.so"
+LIB_FILE = None
 KIT_CT6 = ROOT / "reference" / "fx30-open-gate-test" / "windows" / "tools" / "camera_tests" / "CT6_memory_read_check"
 FIRMWARE, MODEL = "6.01", "ILME-FX30"
 WHICH = "ramfx_menu"
@@ -48,29 +35,6 @@ def verified_lib():
     if len(data) > 65520:
         raise SystemExit(f"{LIB_FILE} is too large for one service upload: {len(data)} bytes")
     return data, sha
-
-
-def command_plan(_a):
-    data, sha = verified_lib()
-    print("RAMFX native-menu service loader")
-    print(f"  library: {LIB_FILE}")
-    print(f"  bytes:   {len(data)}")
-    print(f"  sha256:  {sha}")
-    print("\nWhat one load does:")
-    print("  1. checks DeviceInfo.xml against the FX30 6.01 update file")
-    print("  2. writes the pinned library once as /tmp/jiritsu/libJit.so")
-    print("  3. the camera dlopen()s it inside im.elf; the constructor validates appFw.so preimages")
-    print("  4. the library pins itself against libJiritsu's dlclose(), then publishes the menu")
-    print("  5. the PC deletes the service-partition file in the same session and reads the RAM-disk result")
-    print("\nBoundary: the menu and hooks are RAM-only, but the transport file is written to the camera's")
-    print("service partition flash before being deleted. This is not a strict zero-flash-write mechanism.")
-    print("RAW/Burst rows call stock setters and OG rows use the RAM enforcement hooks only when selected;")
-    print("settings may persist through Sony's normal path. OS rows are informational in this build.")
-
-
-def command_pin(_a):
-    _data, sha = verified_lib()
-    print(sha)
 
 
 def check_result(data):
@@ -222,19 +186,6 @@ def selftest(lib, verbose=False):
     return done
 
 
-def command_selftest(_a):
-    _c, _R, _F, lib, sha = setup_kit()
-    print(f"library SHA-256: {sha}")
-    selftest(lib, verbose=True)
-    print("all checks passed; nothing was sent to any device")
-
-
-def command_dry_run(_a):
-    _c, R, _F, lib, _sha = setup_kit()
-    selftest(lib)
-    print("\n".join(R.dry_run_lines(lib)))
-
-
 def last_saved_sha(c):
     """SHA-256 of the newest result saved by this RAMFX loader, or None."""
     root = c.PRIVATE_ROOT
@@ -252,28 +203,7 @@ def last_saved_sha(c):
     return None
 
 
-def print_outcome(session):
-    facts = session.results.get("ct6", {}).get("result", {}).get("s3", {})
-    if not facts:
-        print("No parsed RAMFX result was received.")
-        return 2
-    print("RAMFX outcome: %s (reason=%s)" % (facts.get("outcome"), facts.get("reason")))
-    print("  process=%s pid=%s appfw_base=%s" % (facts.get("process"), facts.get("pid"), facts.get("appfw_base")))
-    print("  pin=%s puremem=%s" % (facts.get("pin"), facts.get("puremem")))
-    if facts.get("problem_lines"):
-        for line in facts["problem_lines"][:8]:
-            print("  " + line)
-    if not facts.get("ok"):
-        print("The menu was not published. Cold boot is not required unless the camera misbehaves; no hook was installed.")
-        return 3
-    if not facts.get("puremem_ok"):
-        print("WARNING: the puremem monitor did not start; OG rows may be unavailable, but the base menu is installed.")
-    print("The RAMFX menu is installed until im.elf exits. Verify Setup -> Operation Customize before using any setter row.")
-    print("Cold-boot recovery check: battery out for 10 seconds, then confirm the RAMFX entry is gone.")
-    return 0
-
-
-def run_session(a, remove_only=False):
+def run_session(a):
     c, R, _F, lib, sha = setup_kit()
     R.refusals(lib)
     selftest(lib)
@@ -290,9 +220,9 @@ def run_session(a, remove_only=False):
         else:
             inner = service.connect(session)
         try:
-            body = R.body_remove_only if remove_only else R.body_run
+            body = R.body_remove_only
             R.service_session(session, inner, lambda cam: body(session, cam, lib), lib)
-            rc = 0 if remove_only else print_outcome(session)
+            rc = 0
             print("session directory: %s" % session.dir)
         finally:
             time.sleep(3)
@@ -304,40 +234,19 @@ def run_session(a, remove_only=False):
     return rc
 
 
-def command_load(a):
-    if not a.go or a.firmware_shown != FIRMWARE:
-        raise SystemExit(f"a live load needs --go and --firmware-shown {FIRMWARE}. Nothing was sent.")
-    return run_session(a)
-
-
-def command_remove(a):
-    if not a.go or a.firmware_shown != FIRMWARE:
-        raise SystemExit(f"cleanup needs --go and --firmware-shown {FIRMWARE}. Nothing was sent.")
-    return run_session(a, remove_only=True)
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("plan", help="show the mechanism and boundaries")
-    sub.add_parser("pin", help="print the pinned library SHA-256")
-    sub.add_parser("selftest", help="run the simulated service-flow checks")
-    sub.add_parser("dry-run", help="print the exact simulated service packet sequence")
-    for name, helptext in (("load", "install the RAMFX menu in RAM"), ("remove", "delete a leftover service library only")):
-        p = sub.add_parser(name, help=helptext)
-        p.add_argument("--go", action="store_true")
-        p.add_argument("--firmware-shown")
-        p.add_argument("--clear-result", metavar="SHA256")
+    global LIB_FILE
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("action", choices=["remove"])
+    ap.add_argument("module", type=Path, help="Archived module with its .sha256 file")
+    ap.add_argument("--go", action="store_true")
+    ap.add_argument("--firmware-shown")
+    ap.add_argument("--clear-result", metavar="SHA256")
     a = ap.parse_args(argv)
-    handlers = {
-        "plan": command_plan,
-        "pin": command_pin,
-        "selftest": command_selftest,
-        "dry-run": command_dry_run,
-        "load": command_load,
-        "remove": command_remove,
-    }
-    return handlers[a.cmd](a)
+    if not a.go or a.firmware_shown != FIRMWARE:
+        ap.error("cleanup needs --go and --firmware-shown 6.01")
+    LIB_FILE = a.module
+    return run_session(a)
 
 
 if __name__ == "__main__":

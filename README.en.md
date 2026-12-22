@@ -20,8 +20,8 @@ python fx30.py --lang en
 
 Use option 5 for Windows USB drivers and option 7 to switch languages.
 
-- Main menu option 6 opens PDT changes, snapshot restoration, offline firmware patching, Pilot tools, and prebuilt RAMFX export.
-- Run `python fx30.py export-ramfx <output-directory>` to verify and export the prebuilt FX30 6.01 module. Only Python is required.
+- Main menu option 6 opens PDT changes, snapshot restoration, offline firmware patching, and Pilot tools. Option 8 opens the experimental RAMFX R8 chunked loader.
+- Run `python fx30.py export-ramfx <output-directory>` to verify and export the complete R8 chunked package to a new directory. Camera validation is pending.
 
 PDT changes survive a power cycle. Save a full backup from your own camera, run a read-only probe, and review the dry run before writing. Change one setting at a time. If the value you read back differs from what you requested, stop and check the backup.
 

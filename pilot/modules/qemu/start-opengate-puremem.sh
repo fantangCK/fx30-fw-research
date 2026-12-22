@@ -73,8 +73,10 @@ trap 'exit 143' TERM
 mkdir -p "$run/build"
 echo "Preparing $run"
 bash "$repo/pilot/modules/qemu/build-sd-modules.sh" "$source_root" "$run/build"
+PILOT_A6700_SYSROOT="$source_root" PILOT_STILLS_QEMU=1 bash "$repo/pilot/modules/stills/build.sh" "$run/build/stills.so"
 PILOT_A6700_SYSROOT="$source_root" bash "$repo/pilot/modules/raw/build.sh" "$run/build/raw.so"
 PILOT_A6700_SYSROOT="$source_root" bash "$repo/pilot/modules/burst/build.sh" "$run/build/burst.so"
+PILOT_A6700_SYSROOT="$source_root" bash "$repo/pilot/modules/fwverify/build.sh" "$run/build/fwverify.so"
 python3 "$repo/pilot/modules/qemu/patch-appfw-pilot.py" \
     "$analysis/ui-originals/appFw.so" "$run/build/appFw.pilot.so" \
     --audit "$run/build/pilot-patch-audit.json" >/dev/null
@@ -106,9 +108,11 @@ mount -o loop "$card" "$mnt"
 mkdir -p "$mnt/PILOT"
 install -m 0555 "$run/build/pilot_menu_ui_fx30.so" "$mnt/PILOT/MENUUI.SO"
 install -m 0555 "$module" "$mnt/PILOT/OPENGATE.SO"
+install -m 0555 "$run/build/stills.so" "$mnt/PILOT/STILLS.SO"
 install -m 0555 "$run/build/raw.so" "$mnt/PILOT/RAW.SO"
 install -m 0555 "$run/build/burst.so" "$mnt/PILOT/BURST.SO"
-printf '%s\n' '{"modules":["menuui.so","opengate.so","raw.so","burst.so"]}' > "$mnt/PILOT/MODULES.JSN"
+install -m 0555 "$run/build/fwverify.so" "$mnt/PILOT/FWVERIFY.SO"
+printf '%s\n' '{"modules":["menuui.so","opengate.so","stills.so","raw.so","burst.so","fwverify.so"]}' > "$mnt/PILOT/MODULES.JSN"
 sync
 module_sha="$(sha256sum "$module" | awk '{print $1}')"
 card_sha="$(sha256sum "$mnt/PILOT/OPENGATE.SO" | awk '{print $1}')"

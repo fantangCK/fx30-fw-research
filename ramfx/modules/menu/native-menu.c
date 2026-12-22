@@ -6,7 +6,7 @@
 #include <link.h>
 #include <pthread.h>
 #include <stdint.h>
-#include <stdio.h>
+#include "menu-log.h"
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/types.h>
@@ -36,8 +36,8 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_PLAYBACK, LV_FAN, LV_FAN_CONFIRM, LEVEL_COUNT };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_PLAYBACK, ACT_RESET, ACT_PREPARE, ACT_FAN, ACT_CANCEL };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_RESET, LV_OG, LV_DIAG, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_FAN, LV_FAN_CONFIRM, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_RESET, ACT_CANCEL, ACT_FAN };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_QUALITY };
 #define SLOT_COUNT 6
 static const struct rowdef {
@@ -45,15 +45,13 @@ static const struct rowdef {
     uint8_t action, value, avail;
 } level_rows[LEVEL_COUNT][SLOT_COUNT] = {
     [LV_CAT] = {
-        {"RAW Settings",   ACT_OPEN,  LV_RAW,   AV_ALWAYS},
-        {"Burst Settings", ACT_OPEN,  LV_BURST, AV_ALWAYS},
+        {"Video Mode", ACT_OPEN, LV_OG, AV_ALWAYS},
+        {"Recording", ACT_OPEN, LV_REC, AV_ALWAYS},
 #ifdef RAMFX_CL_LMAT
-        {"Creative Looks", ACT_OPEN,  LV_LOOKS, AV_ALWAYS},
+        {"Looks", ACT_OPEN, LV_LOOKS, AV_ALWAYS},
 #endif
-#ifdef RAMFX_QEMU_PLAYBACK
-        {"OG Playback", ACT_OPEN, LV_PLAYBACK, AV_ALWAYS},
-#endif
-        {"Video Settings", ACT_OPEN, LV_VIDEO, AV_ALWAYS},
+        {"RAW Type", ACT_OPEN, LV_RAW, AV_ALWAYS},
+        {"Drive", ACT_OPEN, LV_BURST, AV_ALWAYS},
         {"System", ACT_OPEN, LV_VERSION, AV_ALWAYS},
     },
     [LV_FAN] = {
@@ -68,45 +66,38 @@ static const struct rowdef {
     },
     [LV_VERSION] = {
         {"Fan Control", ACT_OPEN, LV_FAN, AV_ALWAYS},
-        {"RAMFX R7 OG57 Test", ACT_INFO, 0, AV_ALWAYS},
-        {"Reset RAMFX", ACT_RESET, 0, AV_ALWAYS},
-    },
-    [LV_VIDEO] = {
-        {"Recording Setup", ACT_OPEN, LV_REC, AV_ALWAYS},
-        {"Open Gate (OG)", ACT_OPEN, LV_OG, AV_ALWAYS},
-        {"Oversampling (OS)", ACT_OPEN, LV_OS, AV_ALWAYS},
-        {"Quality", ACT_OPEN, LV_QUALITY, AV_QUALITY},
-        {"Status", ACT_INFO, 1, AV_ALWAYS},
-    },
-#ifdef RAMFX_QEMU_PLAYBACK
-    [LV_PLAYBACK] = {
-#ifdef RAMFX_AVDEC8K_TEST
-        {"Prepare OG Playback", ACT_PREPARE, 0, AV_ALWAYS},
-        {"AVDEC8K: Off", ACT_PLAYBACK, 0, AV_ALWAYS},
-        {"AVDEC8K: On (test)", ACT_PLAYBACK, 1, AV_ALWAYS},
-#ifdef RAMFX_PB_EXACT
-        {"OG geometry (test)", ACT_PLAYBACK, 2, AV_ALWAYS},
-#endif
-#else
-        {"Playback: Off", ACT_PLAYBACK, 0, AV_ALWAYS},
-        {"Playback: On", ACT_PLAYBACK, 1, AV_ALWAYS},
+        {"Reset", ACT_OPEN, LV_RESET, AV_ALWAYS},
+#ifdef RAMFX_PB_TEST2
+        {"Diagnostics", ACT_OPEN, LV_DIAG, AV_ALWAYS},
+        {"Trace Test 6", ACT_INFO, 0, AV_ALWAYS},
 #endif
     },
+#ifdef RAMFX_PB_TEST2
+    [LV_DIAG] = {
+        {"Last Error", ACT_INFO, 0, AV_ALWAYS},
+        {"Playback", ACT_INFO, 1, AV_ALWAYS},
+        {"Context", ACT_INFO, 2, AV_ALWAYS},
+        {"Start Trace", ACT_INFO, 3, AV_ALWAYS},
+        {"State", ACT_INFO, 4, AV_ALWAYS},
+        {"Speed", ACT_INFO, 5, AV_ALWAYS},
+    },
 #endif
+    [LV_RESET] = {
+        {"Cancel", ACT_CANCEL, 0, AV_ALWAYS},
+        {"Reset Effects", ACT_RESET, 0, AV_ALWAYS},
+    },
     [LV_OG] = {
-        {"OG: Stock", ACT_OG_MODE, 0, AV_ALWAYS},
-        {"4K OG", ACT_OG_MODE, 1, AV_ALWAYS},
-        {"OG: 5.7K 25p (test)", ACT_OG_MODE, 2, AV_ALWAYS},
-    },
-    [LV_OS] = {
-        {"HD OS: Stock", ACT_OS_MODE, 0, AV_ALWAYS},
-        {"1080 OS (test)", ACT_OS_MODE, 1, AV_ALWAYS},
+        {"Standard", ACT_OG_MODE, 0, AV_ALWAYS},
+        {"4K OG+PB", ACT_OG_MODE, 1, AV_ALWAYS},
+        {"5.7K OG Beta", ACT_OG_MODE, 2, AV_ALWAYS},
+        {"HD OS Beta", ACT_OS_MODE, 1, AV_ALWAYS},
     },
     [LV_REC] = {
-        {"TV System", ACT_INFO, 0, AV_ALWAYS},
         {"Resolution", ACT_OPEN, LV_REC_RES, AV_ALWAYS},
         {"Codec", ACT_OPEN, LV_REC_CODEC, AV_ALWAYS},
-        {"Rec Frame Rate", ACT_OPEN, LV_REC_RATE, AV_ALWAYS},
+        {"Frame Rate", ACT_OPEN, LV_REC_RATE, AV_ALWAYS},
+        {"Bitrate", ACT_OPEN, LV_QUALITY, AV_QUALITY},
+        {"TV System", ACT_INFO, 0, AV_ALWAYS},
     },
     [LV_REC_RES] = {
         {"", ACT_REC_PICK, 0, AV_ALWAYS},
@@ -140,53 +131,40 @@ static const struct rowdef {
         {"", ACT_QUALITY, 4, AV_ALWAYS},
     },
     [LV_RAW] = {
-        {"RAW: Lossless",     ACT_RAW, 1, AV_RAW},
-        {"RAW: Compressed",   ACT_RAW, 5, AV_RAW},
-        {"RAW: Uncompressed", ACT_RAW, 0, AV_RAW},
+        {"Uncompressed Beta", ACT_RAW, 0, AV_RAW},
+        {"Lossless", ACT_RAW, 1, AV_RAW},
+        {"Compressed", ACT_RAW, 5, AV_RAW},
     },
     [LV_BURST] = {
-        {"Burst: Hi+",    ACT_BURST, 0, AV_BURST},
-        {"Burst: Hi",     ACT_BURST, 1, AV_BURST},
-        {"Burst: Mid",    ACT_BURST, 2, AV_BURST},
-        {"Burst: Lo",     ACT_BURST, 3, AV_BURST},
-        {"Drive: Single", ACT_BURST, 4, AV_BURST},
+        {"Single", ACT_BURST, 4, AV_BURST},
+        {"Hi+", ACT_BURST, 0, AV_BURST},
+        {"Hi", ACT_BURST, 1, AV_BURST},
+        {"Mid", ACT_BURST, 2, AV_BURST},
+        {"Lo", ACT_BURST, 3, AV_BURST},
     },
     [LV_LOOKS] = {
-        {"Looks: Stock",    ACT_LOOK, 0, AV_ALWAYS},
-        {"FL2-FL3 Lmat", ACT_LOOK, 1, AV_ALWAYS},
-        {"Fujifilm Lmat", ACT_LOOK, 2, AV_ALWAYS},
-        {"Leica Lmat", ACT_LOOK, 3, AV_ALWAYS},
-#ifdef RAMFX_CL_RB_TEST
-        {"TEST: R/B Swap", ACT_LOOK, 4, AV_ALWAYS},
-#endif
+        {"Original", ACT_LOOK, 0, AV_ALWAYS},
+        {"FL2/FL3", ACT_LOOK, 1, AV_ALWAYS},
+        {"Fujifilm", ACT_LOOK, 2, AV_ALWAYS},
+        {"Leica", ACT_LOOK, 3, AV_ALWAYS},
     },
 };
 static const uint8_t level_count[LEVEL_COUNT] = {
-#if defined(RAMFX_CL_LMAT) && defined(RAMFX_QEMU_PLAYBACK)
+#ifdef RAMFX_CL_LMAT
     [LV_CAT] = 6,
-#elif defined(RAMFX_CL_LMAT) || defined(RAMFX_QEMU_PLAYBACK)
+#else
     [LV_CAT] = 5,
-#else
-    [LV_CAT] = 4,
 #endif
-    [LV_VERSION] = 3, [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2,
-    [LV_RAW] = 3, [LV_BURST] = 5,
-#ifdef RAMFX_CL_RB_TEST
-    [LV_LOOKS] = 5,
+    [LV_OG] = 4,
+#ifdef RAMFX_PB_TEST2
+    [LV_VERSION] = 4,
+    [LV_DIAG] = 6,
 #else
-    [LV_LOOKS] = 4,
+    [LV_VERSION] = 2,
 #endif
-#ifdef RAMFX_QEMU_PLAYBACK
-    [LV_VIDEO] = 5,
-#ifdef RAMFX_PB_EXACT
-    [LV_PLAYBACK] = 4,
-#else
-    [LV_PLAYBACK] = 2,
-#endif
-#else
-    [LV_VIDEO] = 4,
-#endif
-    [LV_OG] = 3, [LV_OS] = 2, [LV_REC] = 4
+    [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2, [LV_RESET] = 2,
+    [LV_RAW] = 3, [LV_BURST] = 5, [LV_LOOKS] = 4,
+    [LV_REC] = 5
 };
 /* Stock inline-table rid order at 0x43a8180, used for preimage verification and
    for the positional cursor-resolution mapping in set_text. */
@@ -231,7 +209,10 @@ static int cur_level;
 static unsigned quality_profile;
 static struct ramfx_record_state rec_start;
 static unsigned rec_items[SLOT_COUNT], rec_count, rec_next_format;
-static unsigned os_rows=1, og_rows=1;
+#ifdef RAMFX_PB_TEST2
+static char last_error[32] = "No Errors";
+#endif
+static unsigned selected_slot;
 
 /* Resolution -> Codec -> Frame Rate reuses rec_items. Keep each caller's
    options as well as its focused row so cancel really returns one level. */
@@ -245,8 +226,6 @@ static unsigned depth;
 static unsigned rows_at(int level)
 {
     if (level == LV_REC_RES || level == LV_REC_CODEC || level == LV_REC_RATE) return rec_count;
-    if (level == LV_OS) return os_rows;
-    if (level == LV_OG) return og_rows;
     return level == LV_QUALITY ? ramfx_quality_count(quality_profile) : level_count[level];
 }
 static uint32_t last_refresh_flags;
@@ -258,6 +237,7 @@ extern int ramfx_og4_init(uintptr_t);
 extern int ramfx_probe_playback(int requested);
 extern const char *ramfx_og_playback_detail(void);
 static int playback_state = -1;
+static int playback_uncertain;
 #endif
 
 
@@ -284,6 +264,52 @@ static void focus_row(void *ctrl, uint32_t slot)
 static uint32_t raw_available(void) { return ramfx_raw_available(app_base); }
 static uint32_t burst_available(void) { return ramfx_burst_available(app_base); }
 static uint32_t quality_available(void) { return ramfx_quality_current(app_base) != 0; }
+
+extern int ramfx_og57_selected(void);
+#ifdef RAMFX_QEMU_PLAYBACK
+#ifdef RAMFX_PB_EXACT
+/* 5.7K is recording-only. Treat an uncertain restore as incomplete. */
+static int playback_matches(int is57)
+{
+    return !playback_uncertain && (is57 ? playback_state<=0 : playback_state==1);
+}
+#endif
+static int playback_compatible(void)
+{
+    int mode=ramfx_og_mode();
+    /* -3 means the latched profile is prepared before switching to Movie.
+       Do not replace that profile: libmpr validates only its own OG size. */
+    return (mode==RAMFX_OG_S4K || mode==-3) && !ramfx_og57_selected();
+}
+
+static const char *set_og_playback(int enabled)
+{
+    if (enabled && !playback_compatible()) return "Check OG Mode";
+#ifdef RAMFX_PB_EXACT
+    const int target = enabled ? 2 : 0;
+#else
+    const int target = enabled;
+#endif
+    int state = ramfx_probe_playback(target);
+#ifdef RAMFX_PB_EXACT
+    /* The probe refuses direct 0 <-> 2 changes and returns the current
+       state. Only cross through decoder-only mode when actually needed. */
+    if (state == 2 - target) {
+        state = ramfx_probe_playback(1);
+        if (state == 1) state = ramfx_probe_playback(target);
+        else if (state >= 0) {
+            playback_uncertain = 1;
+            playback_state = -1;
+            return "Playback state mismatch";
+        }
+    }
+#endif
+    playback_state = state == target ? enabled : -1;
+    playback_uncertain = state != target;
+    if (state < 0) return ramfx_og_playback_detail();
+    return state == target ? NULL : "Playback state mismatch";
+}
+#endif
 
 static uint32_t always_available(void)
 {
@@ -349,15 +375,73 @@ static void force_repaint(void)
 {
     if (!view_owner || !original_refresh)
         return;
-    fprintf(stderr, "FX30_RAMFX_LIST REFRESH flags=%#x\n",
+    MENU_LOG("FX30_RAMFX_LIST REFRESH flags=%#x\n",
             have_refresh_flags ? last_refresh_flags : 0);
     refresh_list(view_owner, have_refresh_flags ? last_refresh_flags : 0);
 }
 
+static int supports_og57(const struct ramfx_record_state *v)
+{
+    return v->region == 1 && v->format == 7 && v->rate == 3;
+}
+
+/* Experiment changes the recording context only, never the clip rate. */
+static int playback_record_ok(const struct ramfx_record_state *v, int is57)
+{
+#ifdef RAMFX_PB_TEST2
+    if (!is57 && v->region==1 && v->format==7 && v->rate==1) return 1;
+#else
+    (void)is57;
+#endif
+    return supports_og57(v);
+}
+
+/* Read-only policy shared by display and confirmation. */
+static const char *mode_block(unsigned slot, int og, int os,
+                              const struct ramfx_record_state *v)
+{
+    if (os < 0) return "Restart Required";
+    if (!slot) return NULL;
+    if (og == -2) return "Restart Required";
+    if (!v) return "Read Failed";
+#if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)
+    if (og==-3 && (slot==1 || slot==2)) og=RAMFX_OG_STOCK;
+#endif
+    if (og != RAMFX_OG_STOCK || os) return "Use Standard";
+    if (slot == 1 || slot == 2) {
+        if (v->region != 1) return "PAL Only";
+        if (v->format != 7) return "Use XAVC S";
+        if (!playback_record_ok(v,slot==2)) return slot==2 ? "25p Only" : "Check Frame Rate";
+        return NULL;
+    }
+#ifdef RAMFX_HD_OS
+    if (slot == 3 && v->region <= 1 && v->format == 8 && v->rate == v->region)
+        return NULL;
+#endif
+    return "Unsupported";
+}
+
+static int mode_slot(int og, int os)
+{
+    if (os < 0 || og < 0 || (os && og)) return -1;
+    if (os) return 3;
+    if (og == RAMFX_OG_57K) return 2;
+    return og == RAMFX_OG_S4K ? 1 : og == RAMFX_OG_STOCK ? 0 : -1;
+}
+
+#ifdef RAMFX_PB_TEST2
+#include "pb-monitor.inc"
+#endif
 static void snapshot_labels(void)
 {
     unsigned fan = (cur_level == LV_VERSION || cur_level == LV_FAN) ? ramfx_fan_get(app_base) : 4;
-    const int og_snapshot=cur_level==LV_OG?ramfx_og_mode():0;
+    int video = cur_level == LV_OG || cur_level == LV_CAT || cur_level == LV_REC;
+    int og = video ? ramfx_og_mode() : 0, os = video ? ramfx_os_state() : 0;
+    int mode = mode_slot(og, os);
+    if (og == -3 && !os) mode = ramfx_og57_selected() ? 2 : 1;
+    struct ramfx_record_state current;
+    int valid = video && ramfx_record_read(app_base, &current);
+    selected_slot = 0;
     for (uint32_t i = 0; i < SLOT_COUNT; ++i) {
         if (i >= rows_at(cur_level)) {
             action_text[i][0] = 0;
@@ -367,147 +451,119 @@ static void snapshot_labels(void)
         int active = 0;
         const char *label = r->label;
         char rec_label[32];
-        if (cur_level==LV_REC) {
-            struct ramfx_record_state current;
-            if (ramfx_record_read(app_base,&current)) {
-                if (r->action==ACT_INFO)
-                    label=current.region ? "TV System: PAL" : "TV System: NTSC";
-                else if (r->value==LV_REC_RES)
-                    label=ramfx_record_resolution_label(ramfx_record_resolution(current.format));
-                else if (r->value==LV_REC_CODEC)
-                    label=ramfx_record_format_label(current.format);
-                else {
-                    snprintf(rec_label,sizeof(rec_label),"Frame Rate: %s",ramfx_record_rate_label(current.rate));
-                    label=rec_label;
+        if (cur_level == LV_CAT) {
+            if (r->value == LV_OG)
+                snprintf(rec_label,sizeof(rec_label),"Video Mode: %s", og == -3 ? "Ready" : mode < 0 ? "Check" :
+                         mode == 2 ? "5.7K" : mode == 1 ? "4K" : mode == 3 ? "OS" : "Standard");
+            else if (r->value == LV_REC)
+                snprintf(rec_label,sizeof(rec_label),"Recording: %s",valid ? ramfx_record_rate_label(current.rate) : "--");
+            else if (r->value == LV_RAW || r->value == LV_BURST || r->value == LV_LOOKS) {
+                const char *value = "--";
+                for (unsigned j=0; j<level_count[r->value]; ++j) {
+                    const struct rowdef *opt = &level_rows[r->value][j];
+                    if (r->value == LV_RAW ? ramfx_raw_selected(app_base,opt->value) :
+                        r->value == LV_BURST ? ramfx_burst_selected(app_base,opt->value) :
+                        ramfx_cl_current() == opt->value) { value=opt->action==ACT_RAW && !opt->value ? "Uncompressed" : opt->label; break; }
                 }
-            }
-        } else if (r->action==ACT_REC_PICK) {
-            unsigned val=rec_items[i];
-            if (cur_level==LV_REC_RES) {
-                label=(val==3 ? "5.7K 5760x3840" : ramfx_record_resolution_label(val));
-                active=ramfx_og_mode()==RAMFX_OG_57K ? val==3 : ramfx_record_resolution(rec_start.format)==val;
-            } else if (cur_level==LV_REC_CODEC) {
-                label=ramfx_record_format_label(val);
-                active=rec_start.format==val;
-            } else {
-                label=ramfx_record_rate_label(val);
-                active=rec_start.format==rec_next_format && rec_start.rate==val;
-            }
+                snprintf(rec_label,sizeof(rec_label),"%s: %.17s",label,value);
+            } else snprintf(rec_label,sizeof(rec_label),"%s",label);
+            label=rec_label;
         } else if (cur_level == LV_VERSION && r->action == ACT_OPEN && r->value == LV_FAN) {
             snprintf(rec_label,sizeof(rec_label),"Fan Control: %s",fan < 4 ? level_rows[LV_FAN][fan].label : "--");
             label = rec_label;
         } else if (cur_level == LV_FAN) {
             active = fan == i;
+#ifdef RAMFX_PB_TEST2
+        } else if (cur_level == LV_DIAG) {
+            label = i ? "Playback: --" : last_error;
+#ifdef RAMFX_QEMU_PLAYBACK
+#ifdef RAMFX_PB_TEST2
+            if (i==2) {
+                struct ramfx_record_state state;
+                int current_mode=ramfx_og_mode();
+                label="Check OG Mode";
+                if ((current_mode==-3 || current_mode==RAMFX_OG_57K || current_mode==RAMFX_OG_S4K) &&
+                    ramfx_record_read(app_base,&state) && playback_record_ok(&state,ramfx_og57_selected()))
+                    label=ramfx_og57_selected() ? "5.7K OG 25p" : state.rate==1 ? "4K OG 50p" : "4K OG 25p";
+            }
+#endif
+            if (i==1 && playback_state >= 0) label=playback_state ? "Playback: 4K" : "Playback: Off";
+#endif
+#endif
+        } else if (cur_level == LV_REC) {
+            if (!valid) label="Read Failed";
+            else if (r->action == ACT_INFO) label=current.region ? "TV System: PAL" : "TV System: NTSC";
+            else if (r->value == LV_REC_RES) {
+                unsigned res=ramfx_record_resolution(current.format);
+                label=mode==2 ? "Resolution: 5.7K" : res==0 ? "Resolution: HD" :
+                      res==1 ? "Resolution: 4K" : "Resolution: DCI";
+            } else if (r->value == LV_REC_CODEC) {
+                label=current.format==6 ? "Codec: XAVC HS" : current.format<=8 ? "Codec: XAVC S" : "Codec: XAVC S-I";
+            } else if (r->value == LV_REC_RATE) {
+                snprintf(rec_label,sizeof(rec_label),"Frame Rate: %s",ramfx_record_rate_label(current.rate));
+                label=rec_label;
+            }
+        } else if (r->action==ACT_REC_PICK) {
+            unsigned val=rec_items[i];
+            if (cur_level==LV_REC_RES) {
+                label=ramfx_record_resolution_label(val);
+                active=ramfx_record_resolution(rec_start.format)==val;
+            } else if (cur_level==LV_REC_CODEC) {
+                label=val==11 ? "XAVC S-I DCI" : ramfx_record_format_label(val);
+                active=rec_start.format==val;
+            } else {
+                label=ramfx_record_rate_label(val);
+                active=rec_start.format==rec_next_format && rec_start.rate==val;
+            }
         } else if (r->action == ACT_RAW)
             active = ramfx_raw_selected(app_base, r->value);
         else if (r->action == ACT_BURST)
             active = ramfx_burst_selected(app_base, r->value);
         else if (r->action == ACT_LOOK)
             active = ramfx_cl_current() == (int)r->value;
-#ifdef RAMFX_QEMU_PLAYBACK
-        else if (r->action == ACT_PLAYBACK)
-            active = playback_state == (int)r->value;
+        else if (cur_level == LV_OG) {
+            active = mode == (int)i;
+#if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)
+            if (active && (i==1 || i==2) && !playback_matches(i==2)) {
+                active=0;
+                label="Restore Standard";
+            }
 #endif
-        else if (r->action == ACT_OG_MODE) {
-            int mode=og_snapshot;
-            active = r->value==2 ? mode==RAMFX_OG_57K :
-                     r->value ? mode==RAMFX_OG_S4K : mode==RAMFX_OG_STOCK;
-            if (r->value==2) label="5.7K OG 25p";
-            else if (r->value) label="4K OG";
-            else if(mode==-2 || mode==-1){
-                snprintf(action_text[i],sizeof(action_text[i]),"Stock: %s %s",
-                    mode==-2?"RECOVERY":"check",ramfx_og4_issue());
-                continue;
+            if (!active && mode_block(i,og,os,valid ? &current : NULL)) {
+                snprintf(rec_label,sizeof(rec_label),"%s -",label);
+                label=rec_label;
             }
-            else if(mode==-3) label="Stock: restore in Still";
-        } else if (r->action == ACT_OS_MODE) {
-            if (r->value) {
-                int region=ramfx_og_region();
-                if (region==0) label="1080 OS 59.94p (test)";
-                if (region==1) label="1080 OS 50p (test)";
-            }
-            const int os_state = ramfx_os_state();
-            active = os_state == r->value;
-            if (os_state < 0 && r->value)
-                label = "HD OS: Cold boot required";
-        } else if (r->action == ACT_QUALITY) {
-            active = ramfx_quality_selected(app_base, quality_profile, r->value);
-            label = ramfx_quality_label(quality_profile, r->value);
-        } else if (r->action == ACT_OPEN && r->value == LV_OG) {
-            int mode = ramfx_og_mode();
-            if (mode == RAMFX_OG_57K) label = "Open Gate (OG): 5.7K 25p";
-            else if (mode == RAMFX_OG_S4K) label = "Open Gate (OG): 4K";
-            else if (mode == RAMFX_OG_HS_AP) label = "Open Gate (OG): HS AP";
-            else if (mode == -3) label = "OG ready: switch to Movie";
-            else label = "Open Gate (OG): Stock";
-        } else if (r->action == ACT_OPEN && r->value == LV_OS) {
-            label = ramfx_os_state() > 0 ? "Oversampling (OS): On" :
-                    ramfx_os_state() < 0 ? "Oversampling (OS): Cold boot" :
-                                           "Oversampling (OS): Stock";
-        } else if (cur_level == LV_VIDEO && r->action == ACT_INFO) {
-            int og = ramfx_og_mode();
-            if (og == -3) {
-                snprintf(action_text[i], sizeof(action_text[i]), "Status: %s -> Movie",
-                         ramfx_og_current_label(app_base));
-                continue;
-            }
-            const char *os = ramfx_os_state() > 0 ? " OS" : "";
-            if (og == RAMFX_OG_S4K) {
-                snprintf(action_text[i], sizeof(action_text[i]), "Status: 4K OG%s", os);
-                continue;
-            }
-            struct ramfx_record_state status_rec;
-            int valid = ramfx_record_read(app_base, &status_rec);
-            const char *rate = valid ?
-                               ramfx_record_rate_label(status_rec.rate) : "?p";
-            const char *size = og == RAMFX_OG_57K ? "5.7K" :
-                               !valid ? "?" :
-                               ramfx_record_resolution(status_rec.format) != 0 ? "4K" : "HD";
-            snprintf(action_text[i], sizeof(action_text[i]), "Status: %s %s%s%s",
-                     size, rate, og == RAMFX_OG_57K || og == RAMFX_OG_HS_AP ? " OG" : "", os);
-            continue;
-        } else if (r->action == ACT_OPEN && r->value == LV_QUALITY) {
-            label = ramfx_quality_title(ramfx_quality_current(app_base));
         }
+        if (cur_level==LV_REC && r->value==LV_QUALITY && valid) {
+            unsigned profile=ramfx_quality_current(app_base);
+            label="Bitrate: --";
+            for (unsigned j=0; j<ramfx_quality_count(profile); ++j) {
+                if (!ramfx_quality_selected(app_base,profile,j)) continue;
+                const char *q=ramfx_quality_label(profile,j);
+                snprintf(rec_label,sizeof(rec_label),"Bitrate: %.*s",(int)strcspn(q," "),q);
+                label=rec_label;
+                break;
+            }
+        }
+        if (active) selected_slot=i;
         snprintf(action_text[i], sizeof(action_text[i]), "%.29s%s",
                  label, active ? " *" : "");
     }
-}
-
-static int supports_og57(const struct ramfx_record_state *v)
-{
-    return v->region == 1 && v->format == 7 && v->rate == 3;
+#ifdef RAMFX_PB_TEST2
+    if (cur_level==LV_DIAG) pb_trace_labels(action_text);
+#endif
 }
 
 static void show_level(void *ctrl, int level, uint32_t slot, const char *why)
 {
-    if (level==LV_OS || level==LV_OG) {
-        struct ramfx_record_state v;
-        int valid=ramfx_record_read(app_base,&v);
-        if (level==LV_OS) {
-#ifdef RAMFX_HD_OS
-            os_rows=1+(valid && !ramfx_og_active() && v.format==8 && v.rate==v.region);
-#else
-            os_rows=1;
-#endif
-        } else {
-            int supported=valid && v.region==1 && ((v.format==7 && (v.rate==1 || v.rate==3)) || (v.format==6 && v.rate==1));
-#ifdef RAMFX_EXPERIMENTAL_HS_AP
-            supported |= valid && v.format==6 && v.region==0 && v.rate==4;
-#endif
-            int supported57=valid && supports_og57(&v);
-            og_rows=1+(supported && !ramfx_os_state())+(supported57 && !ramfx_os_state());
-        }
-        (void)valid;
-    }
     cur_level = level;
     for (uint32_t i = 0; i < SLOT_COUNT; ++i)
         if (i < rows_at(level))
             write_slot(i);
     snapshot_labels();
     if (rows_at(level))
-        focus_row(ctrl, slot < rows_at(level) ? slot : 0);
-    fprintf(stderr, "FX30_RAMFX_LIST LEVEL=%d why=%s count=%u\n",
+        focus_row(ctrl, slot < rows_at(level) ? slot : selected_slot);
+    MENU_LOG("FX30_RAMFX_LIST LEVEL=%d why=%s count=%u\n",
             level, why, rows_at(level));
     force_repaint();
 }
@@ -526,8 +582,7 @@ static void open_level(void *ctrl, const struct level_frame *caller,
     if (depth >= LEVEL_COUNT)
         return;
     history[depth++] = *caller;
-    unsigned slot = level == LV_FAN ? ramfx_fan_get(app_base) : 0;
-    show_level(ctrl, level, slot, why);
+    show_level(ctrl, level, SLOT_COUNT, why);
 }
 
 static void restore_level(void *ctrl, const char *why)
@@ -545,7 +600,7 @@ static void list_leave(void *ctrl, void *event)
     if (ctrl == list_owner) {
         list_owner = NULL;
         view_owner = NULL;
-        fprintf(stderr, "FX30_RAMFX_LIST RETURN phase=leave\n");
+        MENU_LOG("FX30_RAMFX_LIST RETURN phase=leave\n");
     }
 }
 
@@ -561,7 +616,7 @@ static void *list_ctrl(void *buf, void *a, void *b, void *c, uint32_t flags)
                 write_slot(i);
         snapshot_labels();
         select_row(0);
-        fprintf(stderr, "FX30_RAMFX_LIST ENTER group=%#x row=%#x screen=%#x\n",
+        MENU_LOG("FX30_RAMFX_LIST ENTER group=%#x row=%#x screen=%#x\n",
                 PREVIEW_GID, FIRST_GID, LIST_SCREEN);
     }
     int previous_build = building_list;
@@ -574,10 +629,10 @@ static void *list_ctrl(void *buf, void *a, void *b, void *c, uint32_t flags)
             list_owner = result;
             *(uintptr_t **)result = list_vtable + 2;
         } else
-            fprintf(stderr, "FX30_RAMFX_LIST warning=unexpected_vtable\n");
+            MENU_LOG("FX30_RAMFX_LIST warning=unexpected_vtable\n");
     }
     if (ours)
-        fprintf(stderr, "FX30_RAMFX_LIST CTRL_%s\n", result ? "READY" : "NULL");
+        MENU_LOG("FX30_RAMFX_LIST CTRL_%s\n", result ? "READY" : "NULL");
     return result;
 }
 
@@ -599,7 +654,7 @@ static void *list_view(void *buf, void *a, void *b, uint32_t pool, uint32_t scre
     }
     if (result && view_owner == result)
         force_repaint();
-    fprintf(stderr, "FX30_RAMFX_LIST VIEW_%s\n", result ? "READY" : "NULL");
+    MENU_LOG("FX30_RAMFX_LIST VIEW_%s\n", result ? "READY" : "NULL");
     return result;
 }
 
@@ -613,15 +668,35 @@ static void close_list(void *ctrl)
     close_fn *vtable = *(close_fn **)manager;
     if (vtable && vtable[4]) {
         list_closing = 1;
-        fprintf(stderr, "FX30_RAMFX_LIST RETURN phase=request\n");
+        MENU_LOG("FX30_RAMFX_LIST RETURN phase=request\n");
         vtable[4](manager, object + 0x10f48);
     }
 }
 
 static void record_notice(unsigned slot,const char *reason)
 {
-    snprintf(action_text[slot],sizeof(action_text[slot]),"%s",reason);
+    MENU_LOG("RAMFX R8: %s\n",reason);
+    if (strstr(reason,"cold boot") || strstr(reason,"Cold boot")) reason="Restart Required";
+    else if (strstr(reason,"proxy")) reason="Disable Proxy";
+    else if (strstr(reason,"Still")) reason="Switch to Still";
+    else if (strstr(reason,"Movie")) reason="Switch to Movie";
+    else {
+        unsigned spaces=0;
+        for (const char *c=reason; *c; ++c) spaces+=*c==' ';
+        if (spaces>2 || strlen(reason)>29) reason="Check Settings";
+    }
+#ifdef RAMFX_PB_TEST2
+    snprintf(last_error,sizeof(last_error),"%.29s",reason);
+#endif
+    snprintf(action_text[slot],sizeof(action_text[slot]),"%.29s",reason);
     force_repaint();
+}
+
+static void finish_action(void *ctrl, unsigned slot, const char *reason)
+{
+    if (reason) { snapshot_labels(); record_notice(slot,reason); }
+    else if (depth) restore_level(ctrl,"applied");
+    else { snapshot_labels(); force_repaint(); }
 }
 
 static void record_commit(void *ctrl, unsigned slot, unsigned format, unsigned rate)
@@ -645,7 +720,7 @@ static void record_choose_format(void *ctrl, const struct level_frame *caller, u
     unsigned items[SLOT_COUNT];
     unsigned count = ramfx_record_rates(format, rec_start.region, items);
     if (!count) {
-        record_notice(caller->slot, "No supported frame rate");
+        record_notice(caller->slot, "No Frame Rate");
         return;
     }
     memcpy(rec_items, items, count * sizeof(items[0]));
@@ -653,6 +728,74 @@ static void record_choose_format(void *ctrl, const struct level_frame *caller, u
     rec_next_format = format;
     open_level(ctrl, caller, LV_REC_RATE, "choose-explicit-rate");
 }
+
+static const char *reset_look(void)
+{
+    int current=ramfx_cl_current();
+    if (!current) return NULL;
+    if (current<0) return "Restart Required";
+    int rc=ramfx_cl_select(0);
+    current=ramfx_cl_current();
+    if (current<0) return "Restart Required";
+    return rc || current ? "Look Restore Failed" : NULL;
+}
+
+static const char *restore_video(void)
+{
+    /* Do not partially disable playback if the OG backend needs Still. */
+    if (ramfx_og_active()) {
+        const uint32_t *mode=((id_fn)(app_base+0x293c9e4u))();
+        if (!mode || *mode!=0) return "Switch to Still";
+    }
+#ifdef RAMFX_QEMU_PLAYBACK
+    if (playback_state>0 || playback_uncertain) {
+        const char *reason=set_og_playback(0);
+        if (reason) return reason;
+    }
+#endif
+    const char *reason=ramfx_og_select_profile(app_base,RAMFX_OG_STOCK);
+    if (!reason && ramfx_os_state()) reason=ramfx_os_select_current(app_base,0);
+    return reason;
+}
+
+#if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)
+static const char *prepare_pair(int is57)
+{
+    const char *reason=ramfx_og_select_profile(app_base,is57 ? RAMFX_OG_57K : RAMFX_OG_S4K);
+    if (reason && strcmp(reason,"OG ready: switch to Movie")) return reason;
+    struct ramfx_record_state live;
+    if (ramfx_og_mode()!=-3 || !!ramfx_og57_selected()!=is57 ||
+        !ramfx_record_read(app_base,&live) || !playback_record_ok(&live,is57))
+        return "Check Recording";
+    return is57 ? NULL : set_og_playback(1);
+}
+
+static const char *select_pair(int is57)
+{
+    int og=ramfx_og_mode();
+    int previous=og==-3 ? !!ramfx_og57_selected() : -1;
+    if (playback_uncertain) return "Restore Standard";
+    if (previous==is57 && playback_matches(is57)) return NULL;
+    if (og==-2 || og==-1) return "Restore Standard";
+    if (og!=RAMFX_OG_STOCK && previous<0) return "Switch to Still";
+    struct ramfx_record_state live;
+    const char *reason=mode_block(is57?2:1,og,ramfx_os_state(),
+                                  ramfx_record_read(app_base,&live)?&live:NULL);
+    if (reason) return reason;
+    if (previous>=0 && (reason=restore_video())) return reason;
+    if (previous<0 && playback_state==1) return "Restore Standard";
+    reason=prepare_pair(is57);
+    if (!reason) return NULL;
+    MENU_LOG("RAMFX_PAIR failed: %s\n",reason);
+    if (previous<0 && !ramfx_og_active() && !playback_uncertain && playback_state!=1) return reason;
+    if (restore_video()) return "Restore Standard";
+    if (previous>=0) {
+        if (!prepare_pair(previous)) return "Previous Restored";
+        if (restore_video()) return "Restart Required";
+    }
+    return "Standard Restored";
+}
+#endif
 
 static uint32_t confirm(void *ctrl, void *event)
 {
@@ -662,7 +805,7 @@ static uint32_t confirm(void *ctrl, void *event)
         return 1;
     uint32_t slot = *confirm_row_id() - FIRST_GID;
     if (slot >= rows_at(cur_level)) {
-        fprintf(stderr, "FX30_RAMFX_LIST CONFIRM ignored=stale-slot slot=%u level=%d\n",
+        MENU_LOG("FX30_RAMFX_LIST CONFIRM ignored=stale-slot slot=%u level=%d\n",
                 slot, cur_level);
         if (rows_at(cur_level)) {
             focus_row(ctrl, 0);
@@ -672,69 +815,40 @@ static uint32_t confirm(void *ctrl, void *event)
     }
     const struct level_frame caller = capture_level(slot);
     const struct rowdef *r = &level_rows[cur_level][slot];
-    fprintf(stderr, "FX30_RAMFX_LIST CONFIRM slot=%u level=%d action=%u value=%u\n",
+    MENU_LOG("FX30_RAMFX_LIST CONFIRM slot=%u level=%d action=%u value=%u\n",
             slot, cur_level, r->action, r->value);
     switch (r->action) {
     case ACT_INFO:
-        return 1;
-#ifdef RAMFX_QEMU_PLAYBACK
-    case ACT_PREPARE: {
-        const char *reason = NULL;
-        if (ramfx_og_mode() != RAMFX_OG_S4K)
-            reason = ramfx_og_select_profile(app_base, RAMFX_OG_S4K);
-        if (!reason && ramfx_probe_playback(1) < 0)
-            reason = ramfx_og_playback_detail();
-#ifdef RAMFX_PB_EXACT
-        if (!reason && ramfx_probe_playback(2) < 0)
-            reason = ramfx_og_playback_detail();
+#ifdef RAMFX_PB_TEST2
+        if (cur_level==LV_DIAG && slot>=3) {
+            const char *notice=slot==3 ? pb_toggle_trace() : NULL;
+            snapshot_labels();
+            if (notice) snprintf(action_text[3],sizeof(action_text[3]),"%s",notice);
+            force_repaint();
+        }
 #endif
-        record_notice(slot, reason ? reason : "OG playback prepared");
-        snapshot_labels();
         return 1;
-    }
-#endif
     case ACT_CANCEL:
         if (depth) restore_level(ctrl,"cancel");
         return 1;
-    case ACT_FAN: {
-        const char *reason = ramfx_fan_select(app_base, r->value);
-        if (reason) { snapshot_labels(); record_notice(slot,reason); }
-        else if (depth) restore_level(ctrl,"applied");
+    case ACT_FAN:
+        finish_action(ctrl,slot,ramfx_fan_select(app_base,r->value));
         return 1;
-    }
     case ACT_RESET: {
-        const char *reason = ramfx_fan_restore(app_base);
-        /* Restore the most stateful layer first, then the recording layers. */
-#ifdef RAMFX_QEMU_PLAYBACK
-        if (!reason && ramfx_probe_playback(0) < 0) reason = ramfx_og_playback_detail();
-#endif
-        if (!reason) reason = ramfx_og_select_profile(app_base, RAMFX_OG_STOCK);
-        if (!reason) reason = ramfx_os_select_current(app_base, 0);
-        if (!reason && ramfx_cl_select(0) < 0) reason = "CL reset failed";
-        if (!reason && ramfx_raw_select(app_base, 0) == 0) reason = "RAW reset failed";
-        if (!reason && ramfx_burst_select(app_base, 4) == 0) reason = "Burst reset failed";
-        record_notice(slot, reason ? reason : "RAMFX reset complete");
-        snapshot_labels();
+        const char *reason=restore_video();
+        if (!reason) reason=ramfx_fan_restore(app_base);
+        if (!reason) reason=reset_look();
+        /* Native photo preferences belong to the user. */
+        finish_action(ctrl,slot,reason);
         return 1;
     }
     case ACT_REC_PICK:
+        if (ramfx_og_mode()!=RAMFX_OG_STOCK || ramfx_os_state()) {
+            record_notice(slot,"Use Standard");
+            return 1;
+        }
         if (cur_level==LV_REC_RES) {
             unsigned resolution=rec_items[slot];
-            /* 5.7K is an OG profile, never a native codec family. */
-            if (resolution == 3) {
-                struct ramfx_record_state live;
-                if (!ramfx_record_read(app_base, &live))
-                    record_notice(slot, "Recording settings unavailable");
-                else if (ramfx_og_active() || ramfx_os_state())
-                    record_notice(slot, "Set OG and OS to Stock first");
-                else if (!supports_og57(&live))
-                    record_notice(slot, "Use PAL XAVC S 4K 25p first");
-                else if (depth < LEVEL_COUNT) {
-                    history[depth++] = caller;
-                    show_level(ctrl, LV_OG, 2, "choose-og57");
-                }
-                return 1;
-            }
             unsigned format=ramfx_record_equivalent(rec_start.format,resolution);
             if (format) record_choose_format(ctrl, &caller, format);
             else {
@@ -754,8 +868,8 @@ static uint32_t confirm(void *ctrl, void *event)
         return 1;
     case ACT_OPEN:
         if (r->value==LV_REC_RES || r->value==LV_REC_CODEC || r->value==LV_REC_RATE) {
-            if (ramfx_og_active() || ramfx_os_state()) {
-                record_notice(slot,"Set OG and OS to Stock first");
+            if (ramfx_og_mode()!=RAMFX_OG_STOCK || ramfx_os_state()) {
+                record_notice(slot,"Use Standard");
                 return 1;
             }
             if (!ramfx_record_read(app_base,&rec_start)) {
@@ -764,7 +878,7 @@ static uint32_t confirm(void *ctrl, void *event)
             }
             rec_next_format=rec_start.format;
             if (r->value==LV_REC_RES) {
-                rec_items[0]=0; rec_items[1]=1; rec_items[2]=2; rec_items[3]=3; rec_count=4;
+                rec_items[0]=0; rec_items[1]=1; rec_items[2]=2; rec_count=3;
             } else if (r->value==LV_REC_CODEC) {
                 rec_count=ramfx_record_formats(ramfx_record_resolution(rec_start.format),rec_items);
             } else {
@@ -775,7 +889,7 @@ static uint32_t confirm(void *ctrl, void *event)
         if (r->value == LV_QUALITY) {
             quality_profile = ramfx_quality_current(app_base);
             if (!quality_profile) {
-                snprintf(action_text[slot], sizeof(action_text[slot]), "%s", "No verified Quality profile");
+                snprintf(action_text[slot], sizeof(action_text[slot]), "%s", "Unavailable");
                 force_repaint();
                 return 1;
             }
@@ -783,63 +897,80 @@ static uint32_t confirm(void *ctrl, void *event)
         open_level(ctrl, &caller, r->value, "open");
         return 1;
     case ACT_LOOK:
-#ifdef RAMFX_CL_RB_TEST
-        ramfx_cl_reset_failure();
-#endif
-        if (ramfx_cl_select(r->value)) {
-#ifdef RAMFX_CL_RB_TEST
-            record_notice(slot, ramfx_cl_current() < 0 ? "CL: cold boot required" : ramfx_cl_failure());
-#else
-            record_notice(slot, ramfx_cl_current() < 0 ? "CL: cold boot required" : "CL: verify failed");
-#endif
-            return 1;
-        }
-        close_list(ctrl);
+        finish_action(ctrl,slot,ramfx_cl_current()==r->value || !ramfx_cl_select(r->value)
+                      ? NULL : ramfx_cl_current()<0 ? "Restart Required" : "Look Failed");
         return 1;
-#ifdef RAMFX_QEMU_PLAYBACK
-    case ACT_PLAYBACK: {
-        /* Playback scaler requires the 4K OG pipeline first. */
-        if (r->value && ramfx_og_mode() != RAMFX_OG_S4K) {
-            record_notice(slot, "Enable 4K OG first");
-            return 1;
-        }
-        playback_state = ramfx_probe_playback(r->value);
-        snapshot_labels();
-        record_notice(slot, ramfx_og_playback_detail());
-        return 1;
-    }
-#endif
     case ACT_OG_MODE:
     case ACT_OS_MODE: {
-        const char *reason = r->action == ACT_OG_MODE ?
-            (r->value==2 ? ramfx_og_select_profile(app_base, RAMFX_OG_57K) :
-             r->value ? ramfx_og_select_current(app_base) :
-             ramfx_og_select_profile(app_base, RAMFX_OG_STOCK)) :
-            ramfx_os_select_current(app_base, r->value != 0);
-        if (reason && r->action==ACT_OG_MODE) snapshot_labels();
-        if (reason)
-            snprintf(action_text[slot], sizeof(action_text[slot]), "%s", reason);
-        else
+        int og=ramfx_og_mode(), os=ramfx_os_state();
+        if (!slot) {
+            finish_action(ctrl,slot,restore_video());
+            return 1;
+        }
+#if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)
+        if (slot==1 || slot==2) {
+            if (mode_slot(og,os)==(int)slot && playback_matches(slot==2)) {
+                finish_action(ctrl,slot,NULL);
+                return 1;
+            }
+            snprintf(action_text[slot],sizeof(action_text[slot]),"Preparing...");
+            force_repaint();
+            const char *problem=select_pair(slot==2);
+            finish_action(ctrl,slot,problem);
+            if (!problem) {
+                snprintf(action_text[0],sizeof(action_text[0]),"Switch to Movie");
+                force_repaint();
+            }
+            return 1;
+        }
+#endif
+        if (og==-3 && slot==(ramfx_og57_selected()?2u:1u)) {
+            snprintf(action_text[slot],sizeof(action_text[slot]),"Switch to Movie");
+            force_repaint();
+            return 1;
+        }
+        if (mode_slot(og,os)==(int)slot) {
+            finish_action(ctrl,slot,NULL);
+            return 1;
+        }
+        struct ramfx_record_state live;
+        const char *reason=mode_block(slot,og,os,ramfx_record_read(app_base,&live)?&live:NULL);
+#ifdef RAMFX_QEMU_PLAYBACK
+        if (!reason && (playback_state>0 || playback_uncertain)) reason="Restore Standard";
+#endif
+        if (!reason) {
+            if (slot==3) reason=ramfx_os_select_current(app_base,1);
+            else reason=ramfx_og_select_profile(app_base,slot==2 ? RAMFX_OG_57K :
+                                               slot ? RAMFX_OG_S4K : RAMFX_OG_STOCK);
+        }
+        if (reason && !strcmp(reason,"OG ready: switch to Movie")) {
             snapshot_labels();
-        force_repaint();
+
+            snprintf(action_text[slot],sizeof(action_text[slot]),"Switch to Movie");
+            force_repaint();
+        } else finish_action(ctrl,slot,reason);
         return 1;
     }
-    case ACT_QUALITY: {
-        const char *reason = ramfx_quality_apply(app_base, quality_profile, r->value);
-        if (reason)
-            snprintf(action_text[slot], sizeof(action_text[slot]), "%s", reason);
-        else
-            snapshot_labels();
-        force_repaint();
+    case ACT_QUALITY:
+        finish_action(ctrl,slot,ramfx_quality_apply(app_base,quality_profile,r->value));
         return 1;
-    }
     case ACT_RAW:
-        if (ramfx_raw_select(app_base, r->value))
-            close_list(ctrl);
+        if (!r->value && !ramfx_burst_selected(app_base,4)) {
+            record_notice(slot,"Use Single");
+            return 1;
+        }
+        finish_action(ctrl,slot,ramfx_raw_available(app_base) &&
+            (ramfx_raw_selected(app_base,r->value) || ramfx_raw_select(app_base,r->value))
+            ? NULL : "RAW Unavailable");
         return 1;
     case ACT_BURST:
-        if (ramfx_burst_select(app_base, r->value))
-            close_list(ctrl);
+        if (r->value!=4 && ramfx_raw_selected(app_base,0)) {
+            record_notice(slot,"Use Compressed");
+            return 1;
+        }
+        finish_action(ctrl,slot,ramfx_burst_available(app_base) &&
+            (ramfx_burst_selected(app_base,r->value) || ramfx_burst_select(app_base,r->value))
+            ? NULL : "Drive Unavailable");
         return 1;
     }
     return 1;
@@ -871,7 +1002,7 @@ static uint32_t shortcut2(void *ctrl, void *event)
 static uint32_t event_diag(void *ctrl, void *event)
 {
     if (ctrl == list_owner)
-        fprintf(stderr, "FX30_RAMFX_LIST EVENT type=%#x\n",
+        MENU_LOG("FX30_RAMFX_LIST EVENT type=%#x\n",
                 event ? *(const uint32_t *)event : 0);
     return original_event(ctrl, event);
 }
@@ -1144,7 +1275,7 @@ static const char *install(uintptr_t base, lookup_fn lookup, void *handle)
     *pages_got = (uintptr_t)pages;
     for (size_t i = 0; i < 5; i++)
         if (mprotect((void *)got_pages[i], page_size, PROT_READ) != 0)
-            fprintf(stderr, "FX30_RAMFX_MENU warning=got_protection_restore_failed\n");
+            MENU_LOG("FX30_RAMFX_MENU warning=got_protection_restore_failed\n");
 #endif
     /* Publish the count only after initializing every RAM descriptor. */
     *text = (uintptr_t)set_text;
@@ -1153,7 +1284,7 @@ static const char *install(uintptr_t base, lookup_fn lookup, void *handle)
     row[2] = (uintptr_t)descriptor;
     __atomic_store_n(&group[2], 13, __ATOMIC_RELEASE);
     if (mprotect((void *)page, (size_t)page_size, PROT_READ) != 0)
-        fprintf(stderr, "FX30_RAMFX_MENU warning=relro_restore_failed\n");
+        MENU_LOG("FX30_RAMFX_MENU warning=relro_restore_failed\n");
     return NULL;
 }
 
@@ -1308,7 +1439,7 @@ static void write_service_result(const char *outcome, const char *reason,
         close(fd);
         result_fd=-1;
     }
-    fprintf(stderr, "FX30_RAMFX_SERVICE install=%s reason=%s pin=%s result=%s\n",
+    MENU_LOG("FX30_RAMFX_SERVICE install=%s reason=%s pin=%s result=%s\n",
             outcome, reason ? reason : "none", pin_state ? pin_state : "none",
             fd >= 0 ? "written" : "not-written");
 }
@@ -1348,7 +1479,7 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
     memset(&init_info, 0, sizeof(init_info));
     if (!dladdr(init, &init_info) || !init_info.dli_fbase ||
         (uintptr_t)init_info.dli_fbase != base) {
-        fprintf(stderr, "FX30_RAMFX_SERVICE_DEBUG init=%p fbase=%p base=0x%lx app=%p path=%s\n",
+        MENU_LOG("FX30_RAMFX_SERVICE_DEBUG init=%p fbase=%p base=0x%lx app=%p path=%s\n",
                 init, init_info.dli_fbase, (unsigned long)base, app_handle, appfw_path);
         write_service_result("REJECTED", "appfw_init_preimage", base, appfw_path, NULL,
                              pin_state, puremem_rc);
@@ -1435,7 +1566,7 @@ static void *late_install_main(void *arg)
     struct late_install_request *request = arg;
     sleep(RAMFX_LATE_INSTALL_SECONDS);
     const char *why = install(request->base, request->lookup, request->handle);
-    fprintf(stderr, "FX30_RAMFX_MENU %s reason=%s gid=0x4b7 submenu=actions mode=late%d\n",
+    MENU_LOG("FX30_RAMFX_MENU %s reason=%s gid=0x4b7 submenu=actions mode=late%d\n",
             why ? "REJECTED" : "PUBLISHED", why ? why : "none", RAMFX_LATE_INSTALL_SECONDS);
     return NULL;
 }
@@ -1450,9 +1581,9 @@ static int start_late_install(uintptr_t base, lookup_fn lookup, void *handle)
     if (!rc)
         rc = pthread_detach(thread);
     if (!rc)
-        fprintf(stderr, "FX30_RAMFX_MENU LATE_ARMED seconds=%d\n", RAMFX_LATE_INSTALL_SECONDS);
+        MENU_LOG("FX30_RAMFX_MENU LATE_ARMED seconds=%d\n", RAMFX_LATE_INSTALL_SECONDS);
     else
-        fprintf(stderr, "FX30_RAMFX_MENU REJECTED reason=late_thread rc=%d\n", rc);
+        MENU_LOG("FX30_RAMFX_MENU REJECTED reason=late_thread rc=%d\n", rc);
     return rc;
 }
 #endif
@@ -1480,7 +1611,7 @@ __attribute__((visibility("default"))) void *dlsym(void *handle, const char *nam
         (void)start_late_install((uintptr_t)info.dli_fbase, libc_lookup, handle);
 #else
         const char *why = install((uintptr_t)info.dli_fbase, libc_lookup, handle);
-        fprintf(stderr, "FX30_RAMFX_MENU %s reason=%s gid=0x4b7 submenu=%s\n",
+        MENU_LOG("FX30_RAMFX_MENU %s reason=%s gid=0x4b7 submenu=%s\n",
                 why ? "REJECTED" : "PUBLISHED", why ? why : "none",
 #ifdef RAMFX_SUBMENU
                 "actions"

@@ -1,0 +1,9 @@
+{
+  "name": "fwverify",
+  "description": "FX30 CP/AP runtime firmware identity and memory guard",
+  "version": "0.1.0",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_fwverify.so"],
+  "requires": []
+}

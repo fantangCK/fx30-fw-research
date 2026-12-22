@@ -1,6 +1,19 @@
 # FX30 RAMFX
 
-> 当前版本见 [RAMFX 6.01 整合测试版](OGPLAY-601.md)。默认包含 Still 预启用、AVDEC8K 和独立 OG geometry 实验选项，手动确认会改写 RAM。旧版只读说明请见 [诊断版记录](playback-601-diagnostic.md)。5.7K 机内回放仍待真机验证。
+> R8 分块发布包，适用 FX30 6.01。[已知问题和验收记录](R8-PB4.md)。已通过宿主测试和离线传输模拟，本包尚未在 QEMU 或真机上验收。
+
+| 一级入口 | 操作 |
+|---|---|
+| Video Mode | Standard、4K OG+PB、5.7K OG Beta、HD OS Beta。星号标记当前值，减号标记受限项。 |
+| Recording | 分辨率、编码、帧率、码率、制式。制式只读，前三项需 Standard。 |
+| Looks | Original、FL2/FL3、Fujifilm、Leica。 |
+| RAW Type | Uncompressed Beta 仅允许 Single，另有 Lossless、Compressed。 |
+| Drive | Single、Hi+、Hi、Mid、Lo。检测到无压缩 RAW 时阻止连拍。 |
+| System | Fan Control、Reset。Reset 默认 Cancel，确认后先恢复本次会话首次调整前的风扇策略，再检查静态拍摄条件、关闭回放、OG、OS，恢复 Original、Single、Uncompressed。失败时停止，前面已成功的步骤可能保留。 |
+
+源码构建的菜单在 System → Fan Control 提供 Auto、Minimum、Off in Rec、Always Off。选择 Always Off 后默认停在 Cancel，需另选 Overheat Risk: Confirm。关闭风扇可能导致过热。星号仅表示原厂设置读回值，不能证明风扇停转。跨重启持久性未验证，退出前可手动选回 Auto。旧预编译包和旧 QEMU 快照不包含此改动。
+
+OG 入口要求 PAL、XAVC S 4K、25p。在 Still 准备好后手动切 Movie。播放辅助随 4K OG 自动启停。5.7K 仅录制。HD OS 需要 Movie、XAVC S HD 及 PAL 50p 或 NTSC 59.94p。菜单检查不能替代实际录制验证，请停止录制后操作。
 
 RAMFX 是独立的 FX30 6.01 QEMU 运行时菜单实验：借鉴 Wildcard 的原生菜单思路，不依赖外部模块框架或固件补丁。菜单安装和 hook 只存在于进程内存；RAW/Burst 功能项调用原厂 setter，因此设置本身按原厂路径处理，不能简单等同为“拔电即恢复”。
 
@@ -32,12 +45,11 @@ ramfx/
 
 ## 预编译包与真机服务载荷
 
-运行 `python fx30.py export-ramfx <输出目录>` 可导出 FX30 6.01 菜单模块；`python fx30.py load-ramfx --dry-run` 只做离线 SHA-256 校验。真机服务加载入口为：
+默认目录为 `ramfx/prebuilt/fx30-6.01-r8-pb4`。完整模块用于比对分片重组结果，传输只走分块路径。先冷启动确认旧菜单已退出，再选择其他版本。清理中断残留时必须指定当次使用的包。
 
 ```powershell
-python fx30.py load-ramfx --go --firmware-shown 6.01
-python fx30.py remove-ramfx --go --firmware-shown 6.01  # 只清理中断残留
-# 或直接：python tools/fx30_ramfx_menu.py load --go --firmware-shown 6.01
+python fx30.py load-ramfx-chunked --dry-run
+python fx30.py export-ramfx R8-export
 ```
 
 FX30 6.01 PAL 的 HS 4K 50p OG 可单独准备。使用仓库 `.venv` 的 Python：
@@ -58,14 +70,14 @@ PAL / XAVC HS 4K / 50p / 4:2:0 10-bit。该主机流程与 RAMFX 菜单运行时
 格式、帧率、码率；先执行 `putback` 或彻底断电复位。当前菜单载荷尚不能
 识别外部四步补丁，不能把它的 Stock 标记作为外部补丁已撤销的证据。
 
-runner 会先做完整模拟自检，再经 CT1/CT6 服务通道认证、上传一次 SHA-256 固定载荷、同会话删除 `/tmp/jiritsu/libJit.so` 并读取 `/tmp_wbshd/readcheck_result.txt`。通过结果必须包含 `install PUBLISHED` 与 `pin self-reference+nodelete`。交互入口为 `python fx30.py` 主菜单第 8 项“RAMFX 真机菜单导入”，其中包含机制说明、离线校验、正式导入、残留清理和导出。`remove-ramfx` / runner `remove` 只清理中断会话留下的同一载荷。
+主菜单第 8 项提供分块校验、导入及残留清理。每片写入后读回，最后传输触发库，同一会话清除临时文件。清理残留不会卸载运行中的菜单。
 
 边界：载荷文件会短暂写入服务分区 flash；菜单结构、hook 与 puremem 监视线程在 RAM。RAW/Burst/OG/OS 行被选中时会调用原厂 setter 或 puremem 路径，设置本身可能按索尼正常路径持久化。
 
 ## 维护者构建
 
 ```bash
-bash ramfx/build-camera.sh CAMERA_LIB_ROOT OUTPUT_DIR
+bash ramfx/build-r8-chunked.sh CAMERA_LIB_ROOT OUTPUT_DIR
 ```
 
 只编译 `camera: true` 的模块，产物按模块命名（`ramfx-menu.so`），

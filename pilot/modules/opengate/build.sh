@@ -38,5 +38,9 @@ if readelf -d "$OUT" | grep '(TEXTREL)' >/dev/null; then
     echo "text relocation found" >&2
     exit 1
 fi
+if readelf -VW "$OUT" | grep -Eo 'GLIBC_[0-9.]+' | grep -vFx GLIBC_2.17 >/dev/null; then
+    echo "Unsupported GLIBC requirement" >&2
+    exit 1
+fi
 sha256sum "$OUT"
 stat -c '%n %s bytes' "$OUT"

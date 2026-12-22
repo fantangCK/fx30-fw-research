@@ -5,7 +5,7 @@
 #include <errno.h>
 #define _POSIX_C_SOURCE 200809L
 #include <fcntl.h>
-#include <stdio.h>
+#include "menu-log.h"
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -33,14 +33,24 @@ struct pb_ctx {
     u8 do_code[PB_NPAGES][PB_CAP], do_data[PB_ND];
 };
 
+#ifdef RAMFX_RELEASE
+#define PB_RESTART(detail) "Cold Boot Required"
+#else
+#define PB_RESTART(detail) detail
+#endif
 static char pb_reason[32];
 const char *ramfx_og_playback_detail(void) { return pb_reason; }
 
 static int fail_at(int code, const char *stage, u32 off, long expected, long actual)
 {
     int err = errno;
+#ifdef RAMFX_RELEASE
+    (void)code;
+    snprintf(pb_reason, sizeof(pb_reason), "Playback Failed");
+#else
     snprintf(pb_reason, sizeof(pb_reason), "PB-E%02d @%X", code, off);
-    fprintf(stderr, "RAMFX_PB %s stage=%s page=%x off=%x expected=%lx actual=%lx rc=-1 errno=%d\n",
+#endif
+    MENU_LOG("RAMFX_PB %s stage=%s page=%x off=%x expected=%lx actual=%lx rc=-1 errno=%d\n",
             pb_reason, stage, off & ~4095u, off, (unsigned long)expected,
             (unsigned long)actual, actual < 0 ? err : 0);
     return 0;
@@ -56,7 +66,7 @@ static int pb_eq(const u8 *a, const volatile u8 *b, u32 n)
 
 static int pb_kview(const struct pb_ctx *ctx, u64 off, u8 *out, u32 len)
 {
-    fprintf(stderr, "RAMFX_PB begin read off=%lx len=%u\n", (unsigned long)off, len);
+    MENU_LOG("RAMFX_PB begin read off=%lx len=%u\n", (unsigned long)off, len);
     ssize_t n = pread(ctx->fd, out, len, (off_t)(AVCAM_PHYS + off));
     return n == len || fail_at(2, "pread", off, len, n);
 }
@@ -194,7 +204,7 @@ static int pb_state(struct pb_ctx *ctx)
 #endif
     if (changed && changed != total) {
         fail_at(7, "mixed", 0, total, changed);
-        strcpy(pb_reason, "PB-E07 Mixed state");
+        strcpy(pb_reason, PB_RESTART("PB-E07 Mixed state"));
         return -1;
     }
     return !!changed;
@@ -322,12 +332,12 @@ static int pb_session(int requested, int write_enabled)
 {
     struct pb_ctx ctx = {.fd = -1};
     int rc = -1;
-    fprintf(stderr, "RAMFX_PB begin requested=%d write=%d\n", requested, write_enabled);
+    MENU_LOG("RAMFX_PB begin requested=%d write=%d\n", requested, write_enabled);
     ctx.fd = open("/dev/mem", write_enabled ? O_RDWR : O_RDONLY);
     if (ctx.fd < 0) return fail_at(1, "open", 0, 0, -1) - 1;
     for (u32 p = 0; p < PB_NPAGES; p++) {
         u32 page = pb_pages[p];
-        fprintf(stderr, "RAMFX_PB begin map page=%x\n", page);
+        MENU_LOG("RAMFX_PB begin map page=%x\n", page);
         void *res = mmap(NULL, PB_ALIGN + AD_PAGE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (res == MAP_FAILED) {
             fail_at(3, "reserve", page, 0, -1);
@@ -342,7 +352,7 @@ static int pb_session(int requested, int write_enabled)
             goto done;
         }
     }
-    fprintf(stderr, "RAMFX_PB begin data map page=%lx\n", PB_DATA_PAGE);
+    MENU_LOG("RAMFX_PB begin data map page=%lx\n", PB_DATA_PAGE);
     ctx.data = mmap(NULL, AD_PAGE, PROT_READ | (write_enabled == 1 ? PROT_WRITE : 0), MAP_SHARED, ctx.fd, AVCAM_PHYS + PB_DATA_PAGE);
     if (ctx.data == MAP_FAILED) {
         fail_at(3, "data-map", PB_DATA_PAGE, 0, -1);
@@ -360,7 +370,7 @@ static int pb_session(int requested, int write_enabled)
     if (rc >= 0)
         snprintf(pb_reason, sizeof(pb_reason), "PB read-only: %s", rc ? "On" : "Off");
 done:
-    fprintf(stderr, "RAMFX_PB cleanup state=%d detail=%s\n", rc, pb_reason);
+    MENU_LOG("RAMFX_PB cleanup state=%d detail=%s\n", rc, pb_reason);
     if (ctx.data && ctx.data != MAP_FAILED)
         munmap((void *)ctx.data, AD_PAGE);
     for (u32 p = 0; p < PB_NPAGES; p++)
@@ -381,7 +391,7 @@ int ramfx_probe_playback(int requested)
 #ifdef RAMFX_AVDEC8K_TEST
     static int poisoned;
     if (poisoned) {
-        strcpy(pb_reason,"PB-E11 Cold boot required");
+        strcpy(pb_reason,PB_RESTART("PB-E11 Cold boot required"));
         return -1;
     }
     int state = pb_session(requested, 0);
@@ -389,7 +399,7 @@ int ramfx_probe_playback(int requested)
     if (state != requested) {
 #ifndef RAMFX_DEC_FIXTURE
         u64 ctr;
-        fprintf(stderr,"RAMFX_PB begin cache policy check\n");
+        MENU_LOG("RAMFX_PB begin cache policy check\n");
         __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
         if (((ctr >> 14) & 3) < 2) return fail_at(8,"cache",0,2,(ctr>>14)&3)-1;
 #endif
@@ -406,10 +416,12 @@ int ramfx_probe_playback(int requested)
         if (state < 0) return -1;
     }
 #ifdef RAMFX_PB_EXACT
-    if (state==2) strcpy(pb_reason,"OG geometry *");
-    else
+    if (state==2) {
+        /* Preserve the geometry state in the user-visible diagnostic. */
+        strcpy(pb_reason,"OG geometry *");
+    } else
 #endif
-    snprintf(pb_reason,sizeof(pb_reason),"AVDEC8K: %s *",state ? "On" : "Off");
+        snprintf(pb_reason,sizeof(pb_reason),"AVDEC8K: %s *",state ? "On" : "Off");
     return state;
 #else
     return pb_session(requested, 0);

@@ -1,0 +1,107 @@
+#include "pilot_ui.h"
+#include <assert.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include "../fx30_abi.h"
+/* Mock only the camera boundary, exercise the production option callbacks. */
+static unsigned mode=1, expo=1, region=1, proxy=1, fmt=7, fps=3, quality=18, writes, blocked;
+static int g_busy, g_mode, corrupt, reject;
+static pthread_mutex_t g_state_lock=PTHREAD_MUTEX_INITIALIZER;
+enum { VM_STOCK, VM_OG4K, VM_HDOS, FX_REGION_PTR, FX_EXPO_SMS_PTR, FX_PROXY_GET, FX_FMT_GET=0x1de69f4 };
+static uintptr_t g_appfw=1;
+static uintptr_t find_so_base(const char *name) { (void)name; return 1; }
+static const PilotApi *g_api;
+static unsigned fx_region(void) { return region; }
+static const unsigned *read_mode(void) { return &mode; }
+static const unsigned *read_expo(void) { return &expo; }
+typedef const unsigned *(*cell_fn)(void);
+static cell_fn fx_ptr(unsigned id) { return id==FX_EXPO_SMS_PTR ? read_expo : read_mode; }
+typedef unsigned (*get_fn)(void);
+typedef void (*set_fn)(unsigned);
+static get_fn fx_get(unsigned id);
+static set_fn fx_set(unsigned id);
+static void toast(const char *msg) { assert(msg); }
+#define fx_check_anchors(api, base, anchors, n) ((void)(anchors), !corrupt)
+#include "../opengate/recording.inc"
+static unsigned get_fmt(void) { return fmt; }
+static unsigned get_fps(void) { return fps; }
+static unsigned get_quality(void) { return quality; }
+static unsigned get_proxy(void) { return proxy; }
+static unsigned show(void) { return 1; }
+static unsigned inhibit(void) { return blocked; }
+static get_fn fx_get(unsigned id)
+{
+    if (id == FX_FMT_GET) return get_fmt;
+    if (id == FX_PROXY_GET) return get_proxy;
+    if (id == bank_fps_s.get || id == bank_fps_hd.get) return get_fps;
+    if (id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get) return get_quality;
+    if (id == 0x1e34708 || id == 0x1e33954) return show;
+    return inhibit;
+}
+static void write_quality(unsigned v) { ++writes; if (!reject) quality=v; }
+static void write_fps(unsigned v) { ++writes; fps=v; quality=13; }
+static set_fn fx_set(unsigned id)
+{
+    if (id == bank_fps_s.set) return write_fps;
+    assert(id == bank_s25.set || id == bank_hd50.set);
+    return write_quality;
+}
+static PilotStatus mock_read(uintptr_t a, void *out, size_t len)
+{
+    const struct bank *banks[] = {&bank_format,&bank_fps_s,&bank_fps_hd,&bank_s25,&bank_hd50,&bank_s50};
+    a -= g_appfw;
+    for (size_t j=0;j<REC_LEN(banks);++j) {
+        const struct bank *b=banks[j];
+#define FIELD(addr,val) if (a==(addr)) { uint64_t x=(val); memcpy(out,&x,len); return PILOT_STATUS_OK; }
+        FIELD(b->parent+0x64,b->pid); FIELD(b->parent+0x54,b->count);
+        FIELD(b->parent+0x58,g_appfw+b->rows); FIELD(b->parent+0x78,g_appfw+b->get);
+        FIELD(b->parent+0x80,g_appfw+b->set); FIELD(b->parent+0xa8,g_appfw+b->inhibit);
+        for (size_t i=0;i<7 && b->row[i].va;++i) {
+            const struct bank_row *r=b->row+i;
+            FIELD(r->va+0x40,r->value); FIELD(r->va+0x44,b->pid); FIELD(r->va+0x22,1);
+            FIELD(r->va+0x38,g_appfw+r->show); FIELD(r->va+0x78,g_appfw+r->inhibit);
+        }
+#undef FIELD
+    }
+    return PILOT_STATUS_RANGE;
+}
+static void pick(int i,int index)
+{
+    rec_options[i].value=index;
+    rec_options[i].on_change(rec_options+i,NULL);
+}
+int main(void)
+{
+    const PilotApi api={.memory_read=mock_read}; g_api=&api;
+    unsigned profiles=0;
+    for (unsigned f=6;f<=11;++f) for(unsigned pal=0;pal<=1;++pal) for(unsigned r=0;r<8;++r) {
+        struct rec_state state={pal,f,r,0};
+        if (!region_rate(pal,r) || !bank_item(rec_bank(&state,1),r)) continue;
+        const struct bank *b=rec_bank(&state,2);
+        if (b) { ++profiles; state.quality=b->row[0].value; }
+        populate_record(&state,VM_STOCK);
+        for (int i=0;i<3;++i) {
+            assert(rec_options[i].choice_count<=8);
+            for(size_t j=0;j<rec_options[i].choice_count;++j) assert(rec_names[i][j]);
+        }
+        assert(rec_options[0].value && rec_options[1].value);
+        assert(!!rec_options[2].value==!!b);
+    }
+    assert(profiles==30);
+    pick(3,1); assert(rec_ready && !writes && rec_options[2].value==2);
+    pick(2,1); assert(writes==1 && quality==14);
+    quality=18; pick(2,1); assert(writes==1 && rec_options[2].value==2);
+    blocked=1; pick(2,1); assert(writes==1); blocked=0;
+    reject=1; pick(2,1); assert(writes==2 && rec_options[2].value==2); reject=0;
+    pick(1,1); assert(writes==3 && fps==1 && rec_options[2].value==2);
+    g_mode=VM_OG4K; pick(2,1); assert(!rec_ready && writes==3);
+    g_mode=VM_HDOS; fmt=8; quality=25; pick(3,1);
+    assert(rec_ready && rec_options[0].choice_count==1 && rec_options[1].choice_count==1);
+    pick(2,1); assert(writes==4 && quality==23);
+    proxy=0; pick(2,2); assert(!rec_ready); proxy=1;
+    expo=2; pick(3,1); assert(!rec_ready); expo=1;
+    mode=0; pick(3,1); assert(!rec_ready); mode=1;
+    corrupt=1; pick(3,1); assert(!rec_ready && writes==4);
+    puts("OK: 30 quality profiles, stale picker, stock fps, guard failures, OG exclusion and HD OS quality");
+}

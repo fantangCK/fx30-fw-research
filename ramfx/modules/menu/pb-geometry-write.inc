@@ -32,7 +32,7 @@ static int geometry_change(struct pb_ctx *c,int source,int target)
     int ok=1;
     if (!((source==1 && target==2) || (source==2 && target==1)) ||
         pb_state(c)!=source) return fail_at(7,"geometry-state",0,source,target)-1;
-    fprintf(stderr,"RAMFX_PB geometry begin source=%d target=%d words=%u\n",source,target,n);
+    MENU_LOG("RAMFX_PB geometry begin source=%d target=%d words=%u\n",source,target,n);
     /* Install the entry last and restore it first. Never touch decoder/data. */
     while (done<n) {
         unsigned i=target==2 ? n-1-done : done;
@@ -54,7 +54,7 @@ static int geometry_change(struct pb_ctx *c,int source,int target)
     if (result==target) return result;
     if (result>=0) fail_at(9,"geometry-final",0,target,result);
 undo:
-    fprintf(stderr,"RAMFX_PB geometry rollback count=%u\n",done);
+    MENU_LOG("RAMFX_PB geometry rollback count=%u\n",done);
     while (done) {
         --done;
         unsigned i=target==2 ? n-1-done : done;
@@ -68,7 +68,7 @@ undo:
     }
     geometry_sync(c);
     if (pb_state(c)!=source || !ok) {
-        strcpy(pb_reason,"PB-E10 Cold boot required");
+        strcpy(pb_reason,PB_RESTART("PB-E10 Cold boot required"));
         return -2;
     }
     return -1;

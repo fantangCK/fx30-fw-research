@@ -243,11 +243,12 @@ def descriptor(blob, width, height):
     return (*struct.unpack('<HH',cpu.mem_read(dst+0x32,4)),cpu.mem_read(dst+0x26,1)[0])
 
 
-def decoder_rows(blob):
+def decoder_rows(blob, wh=(3840,2560)):
     cpu = machine(bytes(blob))
     src, obj = 0xd00000,0xc00000
-    cpu.mem_write(src+0x48,struct.pack('<HH',3840,2560))
-    for clip in (10,11,12,13,17):
+    cpu.mem_write(src+0x48,struct.pack('<HH',*wh))
+    # +0x10 is an input to the caller, *not* the generated type at +0x54.
+    for clip in (10,11,12,13,17,23):
         cpu.mem_write(src+0x10,struct.pack('<I',clip))
         run(cpu,0x2174ac,0x217508,{19:obj,20:src})
         slot = cpu.reg_read(X+23)
@@ -263,4 +264,39 @@ for wh in [(3840,2160),(3840,2560),(5760,3840),(4096,2160)]:
 for stock,active in zip(decoder_rows(av),decoder_rows(compact)):
     assert stock[1:]==(int(stock[0]==17),4096,2160)
     assert active[1:]==((1,4096,2160) if stock[0]==17 else (0,7690,4320))
-    print('clip/slot/width/height', stock, '->', active)
+    print('input10/slot/width/height', stock, '->', active)
+
+# Use the actual two libmpr profiles and compact av-cam code, not the
+# combined scratch dispatcher. The validator is distinct from the preview.
+for wh, slot in (((3840, 2560), 1), ((5760, 3840), 2)):
+    for candidate in (1, 2):
+        classes, value, flag, _, _ = decisions(libs[candidate], cams[0], *wh)
+        if candidate == slot:
+            assert (classes, value, flag) == ([2], 1, 0)
+        else:
+            assert value == 0xdead
+    assert av_result(exact, *wh) == (23, 2)
+    assert list(decoder_rows(compact, wh)) == list(decoder_rows(compact))
+    print("PASS matched validator and format", wh, "profile", slot)
+
+# Follow the actual type selection before the create-channel call.
+# The caller stores w22 at sp+0xf4, descriptor base sp+0xa0. The original
+# +0x10 survives the copy. No association between a frame rate and a field
+# value is assumed. We stop before setup and do not simulate its result.
+caller_cpu = machine(bytes(compact))
+src = 0xd00000
+for kind, field, flag, expected in [(15, 17, 1, 11), (0, 17, 0, 12),
+                                    (0, 17, 1, 13), (0, 23, 1, 10),
+                                    (15, 23, 0, 11)]:
+    caller_cpu.mem_write(src, bytes(0x70))
+    caller_cpu.mem_write(src+12, struct.pack("<II", kind, field))
+    run(caller_cpu, 0x2286a8, 0x2286f4, {21:src, 20:flag})
+    generated = caller_cpu.reg_read(X+22)
+    assert generated == expected
+    for wh in ((3840,2560), (5760,3840)):
+        caller_cpu.mem_write(src+0x48, struct.pack("<HH", *wh))
+        caller_cpu.mem_write(src+0x54, struct.pack("<I", generated))
+        run(caller_cpu, 0x2174ac, 0x217508, {19:0xc00000, 20:src})
+        slot = caller_cpu.reg_read(X+23)
+        assert slot == int(field == 17)
+    print("input0c/input10/flag -> generated54/slot", kind, field, flag, generated, slot)

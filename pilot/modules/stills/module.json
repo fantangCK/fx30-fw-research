@@ -1,0 +1,9 @@
+{
+  "name": "stills",
+  "description": "FX30 6.01 RAW file type, drive speed and session restore",
+  "version": "0.1.0-test.1",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_stills.so"],
+  "requires": ["pilot_menu_ui.so"]
+}

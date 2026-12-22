@@ -1,7 +1,7 @@
 {
   "name": "opengate",
-  "description": "FX30 video modes: 4K Open Gate 3:2 and HD oversampling, RAM-only manual apply",
-  "version": "0.1.0",
+  "description": "FX30 video modes: recording settings, 4K Open Gate 3:2 and HD oversampling, RAM-only manual apply",
+  "version": "0.2.0-test.1",
   "abi": 2,
   "devices": [
     "fx30"
@@ -9,5 +9,5 @@
   "modules": [
     "pilot_opengate.so"
   ],
-  "requires": []
+  "requires": ["pilot_menu_ui.so"]
 }

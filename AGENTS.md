@@ -99,7 +99,7 @@ tools/patch_appfw_rawmenu.py: patch_bytes(source, expected_sha256) -> (patched, 
 ## QEMU 运行架构要点
 
 - 交互链：浏览器按键/触控 → `web_console.py` → navdriver.py → 串口 shell 写 `/tmp/fx30-key.request` 或 `/tmp/fx30-touch.request` → guest fx30-input 注入原厂回调；keypad.py 仍可按原路径写 `/tmp/navq/` 队列文件（纳秒时间戳命名）
-- 显示：默认 `-display none`，QMP screendump → 本地浏览器工作台；不再依赖 WSLg/GTK 窗口。GTK 仅保留为诊断路径，窗口键鼠对相机**永远无意义**（相机无键盘驱动），操控只走注入链
+- 所有 QEMU 启动默认使用 Web（`-display none`，默认端口 8765），不使用 WSLg/GTK。启动后核对实际进程参数和 Web 服务，不能只看启动脚本提示。操控只走注入链。
 - `-m 24576` 是覆盖固定高位物理地址布局的虚拟内存尺寸，不是宿主常驻需求；2026-12-10 实测启动后 RSS 约 4.35GB。`.wslconfig` 建议 `memory=16GB`，不要再按 27GB 放大宿主压力
 - 速度优化已应用：loglevel=3、去 initcall_debug、tb-size=1024（在 overlay 的 fx30_qemu.py）
 
