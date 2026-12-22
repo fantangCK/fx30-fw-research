@@ -116,7 +116,7 @@ static int sensor_site(struct dma *d,int i,int from,int put,int undo){
     barrier();
     return !err && lines(d,a,n,again) && !memcmp(line,again,n);
 }
-static int sensor(struct dma *d,int op){
+int sensor(struct dma *d,int op){
     int from=op>=2?op-2:!op;
     if(!unpack() || !layout(d))return -1;
     u32 saved[5];
@@ -327,7 +327,7 @@ const char *ramfx_check_looks(void)
 }
 #endif
 
-static int select_matrix(struct dma *d, int pack)
+int select_matrix(struct dma *d, int pack)
 {
 #ifdef RAMFX_LOOK_TONE
     return ramfx_tone_transaction(d, pack, read_matrix, replace_matrix);

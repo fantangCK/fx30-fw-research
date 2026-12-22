@@ -88,6 +88,7 @@ invalid:
     return 0;
 }
 
+#include <string.h>
 #include "og-l16.inc"
 #include "og-l57.inc"
 static u8 before[4][PAGE], expected[4][PAGE];
@@ -173,8 +174,8 @@ undo:;
 
 /* Called only from the native menu UI thread. No constructor, flash or
    service result file. Use the camera's already loaded DMA implementation. */
-static int sensor(struct dma *,int);
-static int select_matrix(struct dma *d, int pack);
+int sensor(struct dma *,int);
+int select_matrix(struct dma *d, int pack);
 static int cp_session_body(int apply,const struct plan *plan, int (*probe)(struct dma *))
 {
     struct output o = {plan};
