@@ -276,7 +276,10 @@ static int adc_force_selector(struct dma *d) {
     static const unsigned char to[]={0x4f,0xf4,0x20,0x45,0x4f,0xf4,0x20,0x46};
     unsigned char line[8];
     for(unsigned i=0;i<2;++i) {
-        if(!lines(d,a[i],4,line)||memcmp(line,from+i*4,4)) return -2;
+        if(!lines(d,a[i],4,line)) return -2;
+        /* Idempotent: Uncompressed and Lossless both request A000. */
+        if(!memcmp(line,to+i*4,4)) continue;
+        if(memcmp(line,from+i*4,4)) return -2;
         for(unsigned j=0;j<4;++j) { d->buf[j]=to[i*4+j]; }
         barrier();
         if(transfer(1,d->phys,a[i],4)||!lines(d,a[i],4,line)||memcmp(line,to+i*4,4)) return -3;
