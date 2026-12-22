@@ -1,0 +1,796 @@
+# RAMFX 历史设计与测试记录
+
+以下内容为历史记录，正式构建以 `../build-camera.sh` 和 `../build-package.sh` 为准。
+
+
+## Looks-Test4.md
+
+# FX30 6.01 Looks Test 4
+
+Test 3 真机反馈为 Look Applied，切换 ST、VV 后用户仍未看到画面或名称变化。该提示只确认矩阵事务成功。Test 4 保留该事务，新增只读 Check Looks。发布版默认关闭。
+
+## 机内操作
+
+1. 在 RAMFX 的 Looks 选 Fujifilm，退出到原厂 Creative Look 列表，浏览 ST、VV，再退出。
+2. 打开 RAMFX → System → Diagnostics，按一次 Check Looks，拍下前三行。无需 Start Trace。
+3. 记录完成后，回到 Looks 选 Original。
+
+第一行 Names 和 Help 是本次加载后，选择扩展滤镜期间，经过文本接口的原厂名称与帮助资源位图。低位到高位为 ST、PT、VV、VV2、FL、IN、SH。0 表示未命中该组资源，不能由此判断图像处理效果。
+
+第三行 MDCUG 分别检查模式表、描述符、Chroma 索引、Chroma 槽、Gamma 候选区。+ 表示符合本机离线样本，X 表示内容不同，! 表示读取失败。右侧是第一个差异或读取失败的地址。全部通过仍不能证明候选空间独占、运行时选用该表或出片效果。
+
+## 离线核对
+
+参照 [Wildcard 切换顺序](../reference/wildcard/src/a6700_looks_pack_ram.c#L641) 和 [参数表](../reference/wildcard/src/a6700_fuji_spec.h)。FX30 原厂 CP 镜像里的 Gamma 描述符与静态、视频曲线分开校验。ST、VV 使用辅助描述符，SE 保留原厂 BW 曲线副本。BW 的 Acros 和 Mono HC 依赖 Gamma，Test 4 未启用这两项。FX30 采样的 Chroma 28、29 槽非空，离线模型保留两槽，使用 30 作为候选替代。矩阵索引不随 Chroma 改号。
+
+以下命令使用本地原厂 CP 镜像和含 CP Chroma 页的采样目录。输出目录需为空。离线模型使用已知的原厂矩阵索引和空辅助槽，不能代替对相机实时状态的检查。
+
+```bash
+python3 ramfx/tools/looks601.py "$CP" "$CAPTURE"
+RAMFX_LOOK_CHECK=1 RAMFX_STOCK_CP="$CP" RAMFX_CL_CAPTURE="$CAPTURE" \
+  bash ramfx/build-package.sh --diagnostics "$CAMERA_ROOT" "$OUT"
+```
+
+
+## Looks-Test5.md
+
+# FX30 6.01 Looks Test 5
+
+Test 4 真机返回 `Names 7F Help 0` 和 `MDCUG +++++ 00000000`。七项名称资源经过文字接口，五组采样符合预期。尚未验证名称实际显示、候选区独占性、录制或出片。
+
+Test 5 在诊断构建中启用 Gamma、Chroma、矩阵及 Still/Movie 映射。保留 FX30 原有的 Chroma 28、29 槽，使用 30 作为第七个扩展槽。FL2/FL3 对应 IN、SH。Fujifilm 和 Leica 增加 BW 的 Acros 和 Mono HC。NT、SE 保留原效果。原厂图标不会随文本资源自动变化。
+
+停止录制，先通过 System → Diagnostics → Check Looks 读取原状态。Stock 为原厂表，Matrix 为旧版矩阵，Full 为完整表。仅当表内容匹配已知组合才允许切换。菜单加载不会自动写入色彩表。
+
+1. 选择 Original。固定曝光与白平衡，在原厂 VV 下拍一张彩色场景的 JPEG 作对照。
+2. 选择 Fujifilm，重新选择 VV，拍相同场景。查看 Check Looks 是否为 Full Fujifilm。
+3. 切回 Original，再次检查应为 Stock。记录失败提示时保留原状态，不要连续重试。
+
+切换先逆序撤销上一套配置，再写入目标。每次写入前检查完整对齐窗口，写后读回，最终复核整套表。未知组合拒绝写入。回滚失败后禁止继续切换。内存写入仍有相机异常风险，不能用读回结果代替 JPEG 或视频对照。
+
+## Still 对照记录
+
+机身读回 Full Fujifilm，Names FF、Help 0，用户确认名称已变。DSC04337 和 DSC04338 的相机记录均为 Vivid、1/100 s、f/4、ISO 3200、21 mm，间隔 19 秒。按约定顺序推测前者 Original、后者 Fujifilm，文件本身没有确认扩展包的标记。自动白平衡的红、蓝增益分别下降约 0.34%、0.20%。
+
+将 ARW 可见区从 (26,20) 裁至 6192×4128，RGGB 各减黑电平 512，按 48×48 对应 JPEG 分块。保留首张四通道均值均大于 80 且第二张每通道相对变化小于 2% 的 3606 块。在首张 JPEG 蓝减红大于 60 的 610 块中，第二张减第一张 RGB 均值差的逐通道中位数为 (+5.60,+5.31,−9.61)。近中性块取 RGB 极差小于 18，暗部均值低于 80，亮部高于 150。暗部 736 块绿通道变化中位数 +2.99，亮部 944 块 −5.28。
+
+支持 JPEG 已发生系统性色调和颜色变化。尚无固定白平衡的回切对照，不能单独归因到某张表，也不能据此外推预览、BW 或视频。
+
+## 构建和离线验证
+
+沿用 [Test 4](Looks-Test4.md) 的本机数据源。默认发布包不启用新引擎。
+
+```bash
+RAMFX_LOOK_TONE=1 RAMFX_STOCK_CP="$CP" RAMFX_CL_CAPTURE="$CAPTURE" \
+  bash ramfx/build-package.sh --diagnostics "$CAMERA_ROOT" "$OUT"
+tmp=$(mktemp -d)
+python3 ramfx/tools/looks601.py "$CP" "$CAPTURE" --engine "$tmp/look-engine-data.h"
+gcc -I"$tmp" -O2 -fsanitize=undefined,bounds -fno-sanitize-recover=all \
+  ramfx/tools/test-look-engine.c -o "$tmp/test"
+"$tmp/test"
+```
+
+
+## menu-investigation.md
+
+# RAMFX 菜单移植笔记
+
+本文只保留 FX30 6.01 原生菜单移植所需的稳定事实和当前边界。逐轮实验过程不作为文档保存；可复核证据保存在 `evidence/`。
+
+## 1. FX30 与 a6700 的核心差异
+
+a6700 Wildcard 使用红黑树注册非设置描述符；FX30 使用扁平 `gid` 描述符指针数组。不能把 a6700 的树节点、插入函数、高位虚拟 ID 或 GOT 发布方式直接搬到 FX30。
+
+FX30 离线核验结果：
+
+- 非设置描述符查找路径在 `appFw+0x1dbcec0`，通过 `0x47543b0` 加载数组 `0x48123d0`，按 `gid * 8` 取指针。
+- `0x1dd13a8` 使用同一数组，并更新 `gid * 0x18` 的并行状态记录。
+- 原厂状态初始化 `0x1dd15f0` 扫描 `0x25c0 / 8 = 0x4b8` 个表项；状态记录从 `0x78a7ee0` 开始，到 `0x78af020` 前结束。
+- `0x1dd13a8` 查到描述符后无边界检查地写状态记录。高位 ID 会落到状态表外，因此 RAMFX 不扩容描述符表，也不使用未验证的高位 ID。
+- `0x4706f30` 指向 `0x277` 控制器的 vtable 组，不是 `gid` 查找表指针。
+
+复核命令：
+
+```bash
+python3 ramfx/inspect-menu.py /path/to/original/appFw.so
+```
+
+脚本只读并拒绝非原厂哈希。
+
+## 2. 当前 RAMFX 菜单结构
+
+当前实现使用：
+
+- 父项：`0x4b7` 的非设置槽，不改同 ID 的原厂设置槽。
+- 行 token：复用原厂 `0x277` 列表使用的 `0x1fc`；不重写其原厂查找槽。
+- 展示：当前构建改用普通列表 `0x276`，列表区域为 `x=55 y=46 w=585 h=378`，每页 7 行；不再使用只留四行的 Wi-Fi 列表 `0x277`。
+- 描述符：只复制展示字段和可见性条件，不复制原厂选项表、getter 或 setter。
+- 发布顺序：先准备查找、工厂调用上下文和生命周期依赖，最后发布菜单行及计数。进程存活期间保留引用对象；不能安全撤销时不发布。
+
+`0x276` 显示调整已交叉编译通过，依赖符号版本为 `GLIBC_2.17`；首屏行数/颜色、第二页和完整按键链仍需帧验收。
+
+## 3. 按键和返回
+
+FX30 按键经独立 GOT 槽分发：
+
+| GOT | 目标 | 功能 |
+|---|---|---|
+| `0x4799dc0` | `0x259b274` | CONFIRM，激活/打开行目标屏 |
+| `0x473e4a8` | `0x259b438` | BTN_RIGHT，打开 `0x2e0` |
+| `0x4706080` | `0x2478260` | BTN_LEFT，列表内光标移动 |
+| `0x477aaa0` | `0x259b328` | BTN_BACK |
+| `0x47c1f28` | `0x259b3b0` | BTN_BACK2 |
+
+实测 MENU 与 LEFT 在 RAMFX 子页内都会归一化到事件 `0xd878`。当前实现把 `0xd878` 定义为取消操作：不调用 setter，并使用 FX30 原件 `0x25d5c18` 的同形 manager/handle ABI 关闭子页。原厂组仍走原 handler。
+
+不要根据共享 hook 的名称推断物理键身份；物理键到 `0xd878` 的归一化发生在更上层。
+
+## 4. 原厂 setter
+
+完整证据表见 [R3 原厂 setter 证据](evidence/r3-static-setters.md)。当前使用的主槽接口：
+
+| 功能 | param | getter | setter | BKID / PDT |
+|---|---:|---:|---:|---|
+| RAW 主槽 | `0x387` | `0x1e312a0` | `0x1e48e90` | `0x2cf01d3` / `0x913a2` |
+| Drive | `0x421` | `0x1e231fc` | `0x1e36a9c` | `0x2cf02ae` / `0x91690` |
+| Continuous 速度 | `0x666` | `0x1e25684` | `0x1e36b28` | 见证据表 |
+
+重要边界：
+
+- RAW `0x387` 才是 oracle 写入集对应的 singleton；`0x38d` / `0x393` 是不同 BKID，不能误用。
+- 三个 setter 都没有支持表前置检查和值域检查；RAMFX 必须自行白名单值并检查静态照片模式。
+- `0x1100 → BKID 0x2cf013b → PDT 0x8ef80` 不在静态 setter/command 直接链内。它是否由后续通知或规则引擎联动，是 setter-only 连拍方案的动态证伪点。
+- RAW 直选不更改 File Format，不在双槽上下文写入。
+- Burst 只在 Single/Continuous 间切换 Drive；`Drive: Single` 不覆盖已保存的速度档。
+
+## 5. 已验证行为
+
+QEMU 按键、帧和 `FX30_RAMFX` 日志已验证：
+
+- 入口、子页、返回和重进可用。
+- RAW 读回链：`5 → 1 → 0 → 5`。
+- Burst 读回链：Hi+ `0/0 → 1/0`、Hi `1/0 → 1/1`；另一轮验证过 `0/0 → 1/3 → 0/3`。
+- `IMLOG` 提取链可读取 guest `/tmp/im.log` 中的 `FX30_RAMFX` 行。
+
+代表证据：
+
+- `evidence/i1-r1-r2-Cpi9-imlog.txt`
+- `evidence/i1-r1-r2-QEgw-imlog.txt`
+- `evidence/i1-lshJ-imlog-*.txt`
+
+## 6. 未关闭问题
+
+- Mid 档位一次提交前遇到 QEMU 基线 `mm/slab.c:2984`，不能计为通过。
+- `mm/slab.c:2984` 在无 RAMFX 的原厂对照中也出现过，属于 QEMU/索尼内核组合下的环境性问题；出现时应保留日志并重试，不把它归因于某个菜单操作。
+- setter 是否导致跨重启持久化、`0x1100` 是否联动、真机 ARW 编码和连拍帧率均需独立验收。
+- QEMU 菜单可见、getter 读回或内存写入成功都不等于真机出片/录制验证。
+
+## 7. IMLOG 采集
+
+`navdriver.py` 的 `IMLOG` 命令经串口读取 guest `/tmp/im.log`，要求收到完整定界后才生成正文，并保留原始回包。等待 `NAVLOOP_START` 并在帧中确认 RAMFX 高亮后：
+
+```bash
+bash ramfx/menu-back-probe.sh "$RUN"
+bash ramfx/menu-back-collect.sh "$RUN"
+```
+
+两个脚本必须显式指定同一个 run，不自动选择最新目录。异常监视器、缺失按键边沿、空日志或超时都会中止采集。
+
+
+## menu-next-plan.md
+
+# RAMFX 菜单 v2（两级 pseudo-三级）实施记录与测试预案
+
+## ✅ v2 测试通过（2026-12-11，run ramfx-native-20261211-093347-5a1M）
+
+**全部主假设成立**，lazy visibility / 位置槽位 / 状态机 一次通过：
+
+- CAT 页正好 4 行（frame-005），DOWN 光标正常移动（frame-006）
+- ENTER Burst Settings → BURST 6 行，`Drive: Single *` 正确标记当前值（frame-007）
+- 叶级 MENU → 回 CAT 4 行（frame-008），why=shortcut2
+- ENTER Creative Looks → LOOKS 5 行，`Looks: Stock *` 初始正确（frame-010）
+- ENTER FL2-FL3 → imlog `FX30_RAMFX_LOOK pack=1 engine=stub`，列表关闭回父页（frame-012）
+- 重进后 `*` 已移到 FL2-FL3（frame-016）——状态持久 + 标签快照正确
+- 再选 Stock → `pack=0 engine=stub`，全程零崩溃零异常
+
+imlog 关键序列：`CONFIRM slot/level/action/value` → `LEVEL=N why=open count=N` →
+`REFRESH flags=0x1` → `RETURN phase=request/leave` 全部符合设计。
+注意：count 日志值是 level_count（CAT 曾 4/BURST 6/LOOKS 5），与枚举槽位数 6 无关。
+
+## v3 变更（2026-12-11，用户反馈）
+
+- **去掉全部 Back 行**——MENU/LEFT 已逐级返回，Back 行冗余。新行数 CAT=3 RAW=3 BURST=5 LOOKS=4
+- **artifact 改名 `ramfx.so`**（原 wildcard-fx30.so 是模仿 wildcard 加载方式的历史遗留）
+- 构建哈希 b2a6a19df6ed0d0a6f716cd040413b5af57fcce9f561f72aa31afe44f783289d
+
+## 已实现（native-menu.c，构建哈希见交付时日志）
+
+**位置槽位制状态机**：6 个固定槽位（索引 0-5，全落在 stock 表覆盖位内），
+4 个 level（CAT/RAW/BURST/LOOKS）。行枚举永远 6 槽静态，level 切换重写：
+- 每槽 paint_rows 可用性谓词（raw_available/burst_available/always）
+- action_text 标签快照（含 * 当前值标记：RAW/Burst 读原厂 getter，Looks 读 RAM cur_pack）
+- descriptor+0x44 count 恒为 6
+
+**行集**（v3 起无 Back 行）：
+```
+CAT:   RAW Settings / Burst Settings / Creative Looks
+RAW:   Lossless / Compressed / Uncompressed
+BURST: Hi+ / Hi / Mid / Lo / Single
+LOOKS: Stock / FL2-FL3 / Fujifilm / Leica  —— CP 引擎为 weak 桩
+```
+
+**语义**：ENTER 分类行→进 leaf；叶级 MENU/LEFT→回 CAT；CAT 级 MENU/LEFT→
+关列表；叶行 ENTER→原厂 setter（Looks 调 ramfx_apply_look_pack 弱符号桩）→关列表。
+
+**关键机制与假设**：
+1. 可见性 trampoline：slot_visible_N 读 level_count[cur_level]——若原厂在 paint 时
+   lazy 求值（大概率，亮灰 availability 已实证 lazy），隐藏槽不占位、切换即正确
+2. 文本位置映射：set_text 对 ACTION_RID+i 与 stock_rids[0..5] 都按槽位查 action_text——
+   光标解析线程（绕过线程局部替换）走到 stock rid 时位置语义仍正确
+3. force_repaint：捕获原厂 refresh 末次 flags，切换后主动调一次（若崩溃/无效则靠
+   事件后自然重绘，日志可分辨）
+4. 未回归项：memset(+0x2b,1,9) 亮行、SCREEN_NONE、preimage 九项、GOT 钩子原样
+
+**已知风险与退路**：
+- 若枚举与可见性都是构造时缓存 → 切换无效（画面不动）。退路=close+重进：
+  ENTER 分类行时设 pending_level 后 close_list，list_ctrl 重进时消费 pending_level
+  代替复位 CAT。实现量小，测试证伪后再上
+- 隐藏行可能仍占光标位（原厂谓词语义未知）——表现为 DOWN 键「卡住」，同样待测试
+
+## v3 回归要点（下次开机验证）
+1. 进 RAMFX 应见 **3 行**分类页（无 Back）
+2. 叶级 MENU 逐级返回语义不变
+3. RAW 路径实测（v2 测试未覆盖 RAW Settings 内部）
+
+
+## Quick3.md
+
+# Quick Test 3
+
+Test 2 真机反馈：50p 两帧报错、5.7K 定格均未改善。Reset 出现 CL reset failed，未记录当时的滤镜状态。Quick Test 3 只改操作和恢复路径，未修改解码器。
+
+打开 RAMFX-Menu.cmd，4 校验、5 导入、6 清理 Quick Test 3。旧包保留，旧残留必须指定原包清理。切换包前冷启动，不叠加。
+
+在 Still 选 Video Mode 下的 OG 规格，焦点跳到回放开关。需要回放时按一次确认，再切 Movie。同规格开关回放无需切 Still。退出 OG 时在 Still 选 Standard，同时关闭回放。System 下的 Reset Effects 还恢复风扇和滤镜，保留 RAW 和 Drive 偏好。恢复失败按提示处理，已恢复的步骤不会自动重做。
+
+模块 cec7d5ebe18dbadf47ee790aa1d357738a72a5708b2ec1b69d12eef9880594fe
+触发器 6481aac2fc1c6619c72298ea6ace68303012e23f1789bb1ccb74173b1ed0dcf6
+
+
+## RAMFX-CONTINUATION-PROMPT.md
+
+# FX30 RAMFX 项目续接提示词（2026-12-21）
+
+你正在继续维护 `E:\ProgramProject\Builder\fx30-fw-search` 中的 Sony ILME-FX30 6.01 RAMFX 项目。先阅读仓库 `AGENTS.md`。当前只处理 `ramfx/`，不得修改、构建或验证 `pilot/`，除非用户明确切换线路。
+
+## 项目目标
+
+RAMFX 是内存运行时菜单和补丁实验。USB 服务投递会临时写入服务分区，不能宣称整个导入过程零 Flash 写入。菜单、hook 和补丁驻留在 `im.elf` 运行内存。真机冷启动会清除 RAMFX。
+
+保持以下菜单功能完整。
+
+- RAW Settings
+- Burst Settings
+- Creative Looks
+- OG Playback
+- Video Settings
+- Version
+- Reset RAMFX
+
+## 已确认真机事实
+
+- FX30 固件 6.01，RAMFX 真机导入成功。
+- 4K OG 25p 完整录制和机内回放正常。
+- 5.7K OG 录制曾经成功，不能把它当作没有成功记录。
+- 4K OG 50p 回放目前表现为点击后显示两帧，然后报告文件错误。
+- 5.7K 回放可显示预览图，但随后画面定格。机身仍有响应，尚未证明是整机死机。
+- 机内回放前必须先启用 4K OG。若从 Stock 直接进入回放，会出现上下黑边和内容压缩。
+- 真机已确认 `AVDEC8K: On *` 和 `OG geometry *` 可以写入并读回。
+- PAL 4K OG 25p 正常。NTSC 4K OG 和 NTSC 5.7K 尚未真机验证。
+- 不能把 PAL 结果外推到 NTSC。
+
+## 当前重要判断
+
+- 4K OG 25p 是稳定基线，后续不能破坏。
+- 当前 AVDEC8K 是 A7 IV 8K 解码通道移植，只证明了 4K OG 兼容路径。
+- A6700 参考资料明确记录其 5.7K 片段不能机内回放，不能直接套用为 FX30 5.7K 解码方案。
+- 5.7K 需要独立的解码缓冲区、分配器、片型选择和退出路径研究。
+- 当前 pbaspect 将 3:2 素材归入普通 UHD 比例类别。必须先启用 4K OG 才能避免压缩，不能声称已经彻底修复显示几何。
+- 仓库中的 `50p_relink` 仅适用于 FX30 6.00，不能移植到 6.01。6.01 应使用自身 L19 设计。
+- 50p 两帧后文件错误应独立研究 50p 片型、解码缓冲和持续帧状态机。
+
+## 当前菜单行为
+
+- Still 下可预设 Movie 的 File Format、Resolution、Codec、Frame Rate 和 Quality。调用原厂 setter，并进行读回和失败恢复。
+- Still 下启用 OG 后切换 Movie，原厂 Movie pipeline 才会接管。不要在回调里强制切换 Movie。
+- `Prepare OG Playback` 会在 Still 下依次准备 4K OG、AVDEC8K 和 OG geometry，显示 `OG playback prepared`。用户随后手动切到 Movie。
+- `Reset RAMFX` 会按顺序关闭回放补丁、恢复 OG Stock、关闭 OS、恢复 CL Stock、RAW Uncompressed 和 Burst Single。
+- Playback 菜单在非 4K OG 状态下应提示 `Enable 4K OG first`。
+
+## 当前源码重点
+
+- `ramfx/modules/menu/native-menu.c`
+- `ramfx/modules/menu/og4-playback.c`
+- `ramfx/modules/menu/avdec8k-test.inc`
+- `ramfx/modules/menu/pb-geometry.inc`
+- `ramfx/modules/menu/pb-geometry-write.inc`
+- `ramfx/modules/menu/pb-data.h`
+- `ramfx/modules/menu/pb-exact.h`
+- `ramfx/modules/menu/og4-profile.c`
+- `ramfx/modules/features/record-setup.c`
+- `ramfx/modules/features/og.c`
+- `ramfx/tools/playback601.py`
+- `ramfx/tools/test-playback.c`
+- `ramfx/tools/test-full-package.py`
+- `ramfx/OGPLAY-601.md`
+
+## 已完成的静态验证
+
+- Playback 数组容量从固定 4 修复为按最长站点表容量，覆盖 5、4、10 个站点。
+- AVDEC8K 逐字写入、读回、故障注入和回滚测试通过。
+- Geometry 62 个字、124 次故障回滚测试通过。
+- FX30 6.01 原始 av-cam 二进制的 270 组尺寸分类测试通过。
+- `python ramfx/tools/test-full-package.py` 通过。
+- GLIBC 最高版本为 2.17。
+- QEMU 曾在首个原厂 guard 字节处返回 `PB-E04 @115000`，用户要求停止继续 QEMU，因此后续以静态和真机测试为主。
+
+## 当前完整真机包
+
+目录为 `ramfx/real-camera-package-ogplay-still-601/`。
+
+- 主模块 SHA-256 `c96418aced2f444fb779e57619609a85bb1728fc14a0ebf06603646cd8f75876`
+- 触发库 SHA-256 `29a2aba8205032c6c85b189c83710614ccb511b3bad0340cbe3df5bca210ad39`
+- 分片大小 61440 和 59864 字节
+- `fx30.py` 默认指向此包
+- 已成功投递真机，分片读回、触发器加载和清理均通过
+
+## 构建命令
+
+在 WSL Ubuntu、原生 ext4 路径中执行。构建前按用户要求完整重启 WSL。
+
+```bash
+wsl --shutdown
+sleep 10
+RAMFX_CL_RB_TEST=1 RAMFX_PB_EXACT=1 bash ramfx/build-r7-chunked.sh /path/to/qemu/output/dbg7 /tmp/ramfx-package
+python fx30.py load-ramfx-chunked --dry-run
+python ramfx/tools/test-full-package.py
+```
+
+真机投递前必须确认相机为 ILME-FX30、固件 6.01、MSC 模式，并先冷启动清除旧 RAMFX。不要自动上传，除非用户明确授权。
+
+## 下一步优先级
+
+1. 保持 4K OG 25p 回放不变。
+2. 定位 4K OG 50p 两帧后文件错误的片型和解码状态。
+3. 研究 FX30 6.01 的独立 50p 回放路径，不能使用 6.00 relink。
+4. 研究 5.7K 独立解码分配和退出路径，不能继续扩大 4K AVDEC8K 补丁。
+5. 分别验证 PAL 和 NTSC，不能互相推断。
+6. 继续保留 Reset RAMFX 和 Still 预设 Movie 参数。
+7. 每次真机修改前保存当前可回退包，记录模块和触发器 SHA-256。
+
+## 交付纪律
+
+每轮汇报实际发现、是否证实根因、修改文件、静态测试结果、真机结果、包 SHA-256、分片数量、尚未验证功能和恢复方式。不要把菜单显示、补丁读回或预览图显示宣称为完整解码成功。
+
+
+## RAMFX-HANDOFF.md
+
+# RAMFX 交接提示词（2026-12-11 末定稿）
+
+本文是 ramfx 工作线的唯一权威交接入口。新会话开场把「开场提示词」整段贴给 AI 即可；
+细节不复制进本文，只给索引——读索引指向的文件，不要凭记忆重建。
+
+---
+
+## 开场提示词（整段可复制）
+
+```
+你在 E:\ProgramProject\Builder\fx30-fw-search 仓库继续 FX30 6.01 的 ramfx 工作线。
+先读 ramfx/RAMFX-HANDOFF.md 全文，再读它索引到的当前任务文件，然后告诉我你理解
+的当前状态和下一步。红线：GLIBC≤2.17、单 QEMU 实例、启动前完整重启 WSL、
+真机纪律按 reference/fx30-open-gate-test/AGENTS.md。默认启动=纯原厂零启动序列，
+不许恢复任何 bootseq 自动按键，不许往 /root 或 / 丢散文件。
+```
+
+---
+
+## 1. 定位
+
+ramfx = FX30 6.01 的 QEMU 运行时菜单实验（RAM-only、LD_PRELOAD 载荷、
+借鉴 wildcard 原生菜单思路）。不是真机部署方案。OG/超采移植归 **pilot 线**
+（外部参考文档 `pilot/FX30-OG-HANDOFF.md`），CL 滤镜引擎归本线。
+
+**分离纪律**：ramfx 会话不修改、不构建、不验证 `pilot/` 实现；pilot 只作为
+外部参考。除非用户明确要求切到 pilot 线，所有工作成果写入 `ramfx/` 或共享
+`qemu/`/`tools/`，不得写入 `pilot/`。反过来，pilot 会话也不把 ramfx 当作
+实现依赖；两边只允许引用对方已冻结的证据。
+
+## 2. 状态快照（2026-12-11 末）
+
+### 已验证（QEMU）
+
+- RAMFX 原生菜单两级 pseudo-三级结构：入口/子页/返回/重进/`*` 当前值标记全通过
+  （v2 run ramfx-native-20261211-093347-5a1M；v3 去掉 Back 行后未回归）
+- RAW getter/setter 读回链 `5→1→0→5`；Burst 部分档位读回链
+- IMLOG 串口提取链、按键两边沿回执
+- 按键防丢包重试逻辑已修（bytes/str 类型 bug，9500fd5），实战中观察 imlog
+
+### 本日整改（18281c8 起，全部已提交）
+
+- **默认启动 = 纯原厂**：`bash ramfx/start.sh` 裸调用即 stock-control；
+  mod 需显式旗标（`--native-menu`/`--runtime`/`--entry-preview`/`--layout-probe`/`--cp-probe`）
+- **零启动序列**：bootseq 默认 0；navdriver 的 `/root/bootseq.txt` 隐藏回退已废——
+  那是「每次开机自动进菜单设置页」事故的真凶
+- EXPOSURE_MODE（0x71c7）在 fx30-input key_mask 中无条件放行
+  （原为 FX30_PIXEL_SHIFT_OBSERVE 门控）——**已构建未实测**
+- `/root` 与 `/` 散文件全部归档（`/root/archive/`）；navdriver 运行时输出改道 `/tmp`
+
+### 重大发现：相机每次开机落在出厂首次向导（语言选择页）
+
+- 原因：Backup 不持久——`/setting/Backup.bin`（2.25MB）运行时真被写入，
+  但 rootfs 在 RAM，关机即蒸发；`backup.ko` 以 `Backup_save=0` 加载
+- **后果**：开机必须手动完成向导（语言→日期时间）才能进拍摄界面；
+  向导态下 EXPOSURE_MODE/MENU 等键语义全都不对——之前大量「按键无效」
+  现象需重新归因
+- **已设计的低成本修复**（未实施）：完成一次向导 → dd|gzip|串口提取链捞回
+  Backup.bin → 重打包进 initrd → 以后开机直进拍摄界面。
+  风险点：Backup_save=0 是否拦截运行时保存，需先对照实验
+
+### 未验证/未通过
+
+- Mid 档位曾遇 QEMU 基线 `mm/slab.c:2984`（原厂对照也会崩，不算 ramfx 失败）
+- EXPOSURE_MODE 修复后从未在「拍摄界面」状态实测过——下次开机首要验证项
+- QEMU 无 CMOS：ARW 编码/位深/连拍帧率/缓冲/写卡永远验不了
+
+## 3. 操作规程
+
+### 启动（默认即正确）
+
+```bash
+# WSL 完整重启后，以 root：
+bash ramfx/start.sh                    # 纯原厂（默认）——日常验证用这个
+bash ramfx/start.sh --native-menu      # RAMFX 菜单实验
+bash ramfx/start.sh --prepare-only     # 只打包不启动
+```
+
+- 启动后无按键自动序列。相机在向导页——keypad 手动完成（`sudo python3 /root/qemu/kit/keypad.py`）
+- 已有 QEMU 运行时脚本拒绝启动；杀实例用 `pkill -f 'navdriv[e]r'` + 按 pid kill qemu
+  （**命令行里禁止出现裸 qemu-system-aarch64 字样**——pkill 会自杀，AGENTS.md 教训 9）
+- `bash -c` 嵌套里 `$变量` 会被 PowerShell 吞掉——复杂脚本一律 base64 通道
+  （PowerShell 侧 `[Convert]::ToBase64String` → WSL 侧 `base64 -d | bash`）
+
+### 验证取证
+
+- 帧：`menu-runs/<run>/frame-*.ppm` → `python3 ../../ppm2png.py .`
+- SHX 投递：文件写入 `/tmp/navq/<纳秒时间戳>`，内容 `SHX:` + hex(命令)；
+  输出在 `/tmp/sh-out.txt`（**已不在 /root**）
+- guest busybox 无 wc/tail/head；探针只用 cat/grep/ls/echo；`$变量` 和反引号会被 SHX 吃掉
+
+### menu-observe.so 修改链（fx30-input 等按键桥）
+
+```
+编辑 qemu/kit/overlay/guest/ui/*.c（canonical，同步 clone 副本）
+→ cd /root/fx30/fx30-qemu && bash tools/build-ui.sh
+→ cp runtime/analysis/ui/menu-observe.so runtime/analysis/menu-root/simulation/
+→ 下次 start.sh 打包自动带上
+```
+
+## 4. 硬边界（已实证，不要再试）
+
+- **QEMU 不执行 CP**：sen_dma 在 QEMU 不通（cp-probe 9 轮结案）；
+  CP 运行时结构（描述符/pmap）在 QEMU 物理上不存在——CL/OG 效果只能真机验收
+- **FX30 无静态描述符数组**：a6700 式 28 字节描述符是 CP 运行时构建在
+  cpapp-b.bin 末尾之后的 RAM（17.7MB > 文件全长 17.1MB）。锚定扫描+密度扫描双结案
+- QEMU 可验：菜单 UI、AP 侧逻辑、getter/setter 读回、内存扫描
+- GLIBC ≤2.17 是真机载荷红线（.symver 绑老版本）
+- WSL 变量展开陷阱、pkill 自杀、/mnt 拷贝静默失败——见仓库 AGENTS.md 血泪教训全表
+
+## 5. 工作主线
+
+### CL 滤镜线（本线主攻）
+
+当前在 **C1/C3 之间**。已完成的关键侦察：
+
+- FX30 libsencore.so **未 strip**：`dmm_alloc`@0xecd0 / `dmm_free`@0xeed4 /
+  `sen_dma_transfer`@0x13c24 可直接 dlsym，与 a6700 签名一致（41cac83）
+- wildcard CL 是纯数据表写入（无 CP 代码补丁）——sen_dma 就是生产通道
+- DMA 模拟评估结论（f8e8746）：走 **memcpy shim（Path B）**——接口形状与
+  wildcard 完全一致，CL 引擎不换逻辑只换实现；`ramfx/cp-test.c` 已编译注入过
+  但实验未跑完，是下次开机的待办
+- 描述符获取只剩两条路：**A. 静态反汇编 cpapp-b.bin 代码区**（offline 主线）/
+  **B. 真机 gamma 锚定扫描**（一次性投资，同机两冷启+跨机验证协议）
+
+待办顺序：cp-test 跑通（QEMU 内 shim 验证）→ EXPMODE 实测 → Backup 持久化 →
+静态反汇编挖描述符构建代码。
+
+### 菜单线
+
+v3（无 Back 行）已构建未回归；文件格式字段动态覆写（wildcard 式）未做——
+需要 Movie File Format 菜单 RID 定位；pilot_menu_ui 只作外部机制参考，不作为 ramfx 依赖。
+细节：`menu-investigation.md`（移植稳定事实）、`menu-next-plan.md`（v2/v3 实施记录）、
+`test-plan.md`（验收标准）。
+
+### a6700 风格快门音效（待办）
+
+排在 CL 首轮滤镜包验证之后。先在 FX30 QEMU 中确认快门事件、现有音频服务和可观察的播放状态，再确定音效接入点。音效使用自制或已获授权的素材，以 a6700 的快门听感为参考。
+
+QEMU 验收检查按快门是否触发一次播放、连拍时播放是否积压，以及静音时是否保持安静。启动日志中的 `FULL_SOUND_OWNER_READY` 只证明音频服务就绪；播放输出和实际听感分别记录，真机听感另行验收。
+
+### OG / OS 录制规格（待办）
+
+| 项目 | 当前证据 | 下一步与通过条件 |
+|---|---|---|
+| HD OS 50p / 59.94p 码率选择 | FX30 6.01 参考补丁只切换传感器读出，1920×1080 的编码参数沿用原厂 XAVC S HD。RAMFX 目前列出两档参考模式。 | 核对 PAL / NTSC 各自的原厂录制质量档位和读回。逐档拍摄，通过文件尺寸、平均码率、帧率和解码验证。 |
+| 2K OS 2048×1080 | RAMFX 有信息条目，输出待验证。 | 核对传感器读出、缩放、编码和封装尺寸，取得可独立解码的样片。 |
+| 5.7K OG 5760×3840（3:2） | 参考项目完成离线仿真，100M 及以上设置约 300 Mbps。尚无 FX30 真机验收。 | 先复核独立的 5.7K 缓冲、缩放、编码和封装链，再验真实帧尺寸、帧率、码率、连续录制和恢复。 |
+| HD / 2K 级 OG | 现有参考项目尚无 FX30 实拍记录。 | 先确认可用的 3:2 读出与输出组合，并测量画幅。1920×1080 和 2048×1080 的 OS 验证结果单独记录。 |
+
+RAMFX 负责菜单入口与参数读回。传感器、编码器引擎与真机录制验证按独立 Pilot 线的记录推进。
+
+## 6. 文档/工具地图
+
+[版本交接与快速验收](../docs/version-validation.md)
+
+| 文件 | 内容 |
+|---|---|
+| `ramfx/evidence/dev-plan-cl-og.md` | CL+OG 联合侦察时期历史档案（已冻结；CL 证据仍必读，OG 所有权归 pilot） |
+| `ramfx/menu-investigation.md` | FX30 vs a6700 菜单结构差异、gid 数组、键路由 |
+| `ramfx/test-plan.md` | 验收基线与放行标准 |
+| `ramfx/evidence/r3-static-setters.md` | 原厂 setter 静态分析 |
+| `ramfx/tools/` | cl-anchor-scan.py、gamma-bridge3.py、scan-cp-matrices 等宿主工具 |
+| `pilot/FX30-OG-HANDOFF.md` | 外部 pilot 线交接（OG/超采/帧率限制规格；只读参考） |
+| 仓库 `AGENTS.md` | 12+ 条血泪教训，任何会话开始前必读 |
+
+## 7. 真机红线（摘要）
+
+USB RAM-only、拔电池复原、先只读 dump 再写入、旧值校验、
+同型同固件（6.01）布局一致已由 OG kit 跨机实证。
+Loader 类（持久化开机自启）一律按 `reference/fx30-open-gate-test/AGENTS.md`——
+那是另一套更严的标准，普通 kit 不适用但绝不能混淆。
+
+
+## service-chunked-upload.md
+
+# RAMFX 服务通道分段上传研究（静态，2026-12-13）
+
+## 结论
+
+现有 `SET_FILE2` 一次写一个完整文件；`/tmp/jiritsu/libJit.so` 写完即触发
+`dlopen()`。因此不能把大 `.so` 切片后反复写到这个路径，期望相机自动追加。
+可行的候选架构是**先上传数据分片，最后上传小型触发库**。这仍需在 FX30 6.01
+上验证普通文件的写入和读回；当前没有真机分段上传成功证据。
+
+## 已知链路与限制
+
+- 当前 RAMFX runner 在 `tools/fx30_ramfx_menu.py` 拒绝超过 65,520 字节的
+  `ramfx-menu.so`；该阈值取自 CT6 的单次 Erlla 上传包上限。63,520 字节
+  是 R6 的构建大小，距离上限还有 2,000 字节。
+- CT6 发出的写请求是 `SET_FILE_PATH` (`0x400f`) 选路径，接着
+  `SET_FILE2` (`0x4010`) 发送 `00 ff 00 + 全部文件内容`。现有 guard
+  只允许一次写入、唯一预置 SHA-256 和固定的 `libJit.so` 路径。
+- CT6 模拟器把 `SET_FILE2` 建模成整文件替换；仅写入 `libJit.so` 时
+  才执行加载。这是模型行为，不能替代 FX30 6.01 实机验证。
+- 已有 A6700 Jiritsu 客户端先写 `stage.so`，读回 SHA-256，再写
+  `libJit.so` 触发执行；它证明相近通道存在多文件流程，但仍不是 FX30
+  的实测结论。
+- `/tmp/jiritsu` 在服务 flash 分区。分段方案会增加临时 flash 写入量；
+  `/tmp_wbshd` 是用于组装模块的易失 RAM 盘。
+
+## 候选协议
+
+1. 主机预检相机型号、固件版本、当前 `libJit.so`、结果文件和所有预定分片名。
+   遇到未知残留时停止；每个分片名、长度和 SHA-256 都固定在本次清单中。
+2. 将完整 `.so` 分成不超过 60 KiB 的分片，按序写入
+   `/tmp/jiritsu/ramfx-00.part` 等固定名字。每片写后用 `GET_FILE2`
+   读回并比较长度和 SHA-256；任一失败，不发送触发库。
+3. 发送不超过 65,520 字节的小型 `libJit.so`。其构造函数只在
+   `im.elf` 中运行：按清单读取全部分片，在 `/tmp_wbshd` 组装完整
+   ELF，校验总长度及嵌入的完整 SHA-256，再 `dlopen()` 组装文件。
+4. 完整模块沿用当前构造函数的 appFw preimage 校验、安装与自引用 pin；
+   小加载器读取完整模块写出的 `install PUBLISHED` 结果后，才报告成功。
+   `dlopen()` 同步返回后，可删除组装文件；完整模块已经完成自引用。
+5. 主机读取结果，随后先删除所有分片并逐个确认，再删除
+   `libJit.so` 并确认。任何异常都尝试清理所有本次已知文件；中断后的
+   下一次运行按 SHA-256 检查残留，绝不覆盖未知文件。
+
+## 实现边界
+
+- 修改 RAMFX 自己的 runner 和 guard：允许清单内的多次 `SET_FILE2`、
+  对每次写入绑定路径、长度与摘要；继续拒绝其他路径和未列出的请求。
+  不修改 `pilot/` 或上游 CT6 权威文件。
+- 小加载器只负责组装、SHA-256、`dlopen()` 和结果报告。完整模块自身
+  仍负责原有菜单安装与 pin。必须确认两级 `dlopen()`/`dlclose()` 下
+  已安装菜单在外层返回后继续存活。
+- `GET_FILE2` 每片读回需验证相机实测返回长度；60 KiB 只是预留
+  包头空间的候选分片大小。相机端分片数量、总大小、服务分区剩余空间
+  也要设置上限，防止清单或路径异常造成无界写入。
+- 删除 `libJit.so` 后是否导致服务分区卸载，现有同族调查有过记录；
+  因此先删分片，再删触发库，并在实测时确认 FX30 6.01 的挂载行为。
+
+## 验证顺序
+
+1. 纯 Python 模型验证：多片正常传输、片段丢失/篡改、短读短写、重复
+   和乱序、已有未知文件、中断恢复、删除失败均不能触发安装或覆盖。
+2. QEMU 服务生命周期验证：小加载器组装后的完整 `.so` 报
+   `install PUBLISHED`、`pin self-reference+nodelete`，外层 `dlclose()`
+   后菜单仍可用；失败时无菜单发布且 RAM 盘组装文件被清理。
+3. FX30 6.01 真机先做普通分片文件的写入、读回和删除验证；确认
+   `libJit.so` 未写入时不会触发执行，且清理后无残留。之后才试完整
+   加载流程。真机验证需单独安排，不能由模拟结果替代。
+
+## 暂不采用的捷径
+
+- 提高 `LIB_MAX`：这里只是客户端限制；相机服务缓冲和 USB 处理上限
+  没有实测，不能据此断言大包可用。
+- 对 `libJit.so` 连续写片：现有命令按整文件写，且每次写完即尝试加载。
+- 把几个独立 `.so` 逐个触发：适合真正独立的功能模块，不能自动解决
+  一个大 ELF 的段、重定位和初始化依赖。
+
+## 静态来源
+
+- `tools/fx30_ramfx_menu.py`：`verified_lib()` 的 65,520 字节检查。
+- `reference/fx30-open-gate-test/windows/tools/camera_tests/CT6_memory_read_check/ct6_level1_run.py`：
+  `LIB_MAX`、`rules()`、`Guard`、`body_run()`、`SimCamera._handle()`。
+- `reference/wildcard/runner/third_party/firehydrant/jiritsu.py`：
+  `Channel.run_module()` 的 stage 写入、读回、触发顺序（A6700）。
+- `reference/fx30-senser-map/docs/07-jiritsu-breakthrough.md`：
+  服务分区 flash 与删除后卸载的同族记录。
+- `ramfx/modules/menu/native-menu.c`：当前服务构造函数的自引用 pin。
+
+
+## Test4-50p.md
+
+# Test 4 回放与 5.7K 50p 离线验证
+
+真机反馈为 4K OG 50p 正常速度播放约一两秒后失败，加速播放看起来正常。尚无快放实际解码帧数或设备错误日志。不得把快放直接等同于只解 I 帧。
+
+| 文件 | 总帧数 | I / P / B | 关键帧显示间隔 |
+|---|---:|---|---|
+| C0576，4K 25p | 144 | 12 / 36 / 96 | 0.48 s |
+| C0577，4K 50p | 72 | 3 / 21 / 48 | 0.48 s |
+| C0578，4K 50p | 144 | 6 / 42 / 96 | 0.48 s |
+| C0580，5.7K 25p | 144 | 12 / 132 / 0 | 0.48 s |
+
+按显示顺序检查全部帧时间戳，六段均连续。C0578 的关键帧位于 0.04、0.52、1.00、1.48、1.96 和 2.44 秒。C0577 仅长 1.44 秒，不适合区分接近片尾和持续解码故障。5.7K 样片没有 B 帧，单一 B 帧故障无法解释两种现象。
+
+下一组对照建议固定机位、PAL XAVC S 4K 50p、相同场景，分别录制至少 10 秒 Standard 200M、OG 200M 和 OG 150M。150M 同时改变色度、位深和码率，结果不能单独归因于带宽。保存首个错误、能否退出、音频、复现时间。不要在录制中切换模式。
+
+## 5.7K 50p
+
+运行 python ramfx/tools/test-og57-50p.py。FX30 6.01 av-cam 的匹配循环从 0x224578 到 0x2246e0。输入为从表构造的普通请求，不代表传感器已发出这种请求。验证原厂 UHD 50p、现有 5.7K 25p 对照、50p 拒绝、仅尺寸修改、再模拟 25p 描述符的双核和预测字段。测试在独立 Unicorn 内存运行，无可部署输出。原 50p 的 profile key 保留，尚未适配其对应的编码配置。
+
+目标每秒 1,105,920,000 像素，比表中 3840×2160 119.88p 或 7680×4320 29.97p 的约 994,333,000 高约 11.2%。这些条目可能休眠，不能当作硬件上限或能力证明。完整读出时间需满足 20 ms 帧周期，仍需确认传感器行时序、缩放输出、双核吞吐、参考帧和码流缓冲、文件时间基。保留真机 25p 限制。
+
+## 用户补充和固件回调验证
+
+用户确认 50p 正常速度时出现文件错误，可以退出。尚未确认是否为 C0577 或 C0578。运行 python ramfx/tools/test-pb-error601.py，在 6.01 libmpr 镜像中对两个独立入口各执行 7 个状态，外部调用由夹具记录。
+
+- RecvCallbackDecodeError 记录 0x2313/0x160，通知参数为 2，再记录 0x2313/0x16f。
+- PlayingMovieErrorCb 记录 0x2313/0x4a0，状态 1 调用准备阶段停止，2 至 5 调用播放中停止，最后记录 0x2313/0x4af。两个回调是否在同一次故障中发生，仍需真机事件记录。禁止吞掉错误回调继续解码。
+
+5.7K 50p 的第二轮离线测试已覆盖全部 7 个 AVC 配置的三处尺寸、双核布局字段和 M=1 一致性，保留 50p 的 GOP 24/48 与码率。Level 仍为原 4K 50p 的 5.2，不能据此部署。尚未生成真机载荷。
+
+
+## test-plan.md
+
+# FX30 RAMFX 验收方案
+
+范围：FX30 6.01 QEMU 中的独立 RAMFX 原生菜单、RAW 主槽和 Burst 设置链。QEMU 只验证导航、按键、getter/setter 读回和副作用；真机出片、连拍帧率和持久化必须单独验收。
+
+## 1. 固定基线
+
+- 固定 QEMU 构建、原厂 `appFw.so` / `cpapp-b.bin` SHA-256、内核、DTB、命令行、测试卡内容、preload 和环境变量。
+- 每轮使用独立 initrd 和测试卡副本，保留原件；记录实际装载内容，不只记录脚本参数。
+- 每个新实验完整重启 WSL、单实例运行。保存 `console.log`、`navdriver.log`、关键帧及哈希、`imlog` 和主机时间线。
+- 一次只改一个变量。可疑差异做 A/B/A 复验；候选配置至少三次独立冷启动。
+- 不把 guest `/proc` 扫描放在正常路径。出现异常监视器、按键未消费或超时即停止重放并保留现场。
+
+## 2. 启动和原厂对照
+
+启动通过必须同时满足：
+
+- shell 发出的唯一 nonce 命令返回完成标记。
+- 帧不是 QEMU 占位图。
+- 输入桥消费按下和释放两个边沿。
+- 能打开、关闭并重开原厂菜单。
+
+`FX30_GUEST_READY`、`FX30_SESSION_APP_STARTED`、`NAVLOOP_START` 和 QEMU PID 都不单独算通过。
+
+原厂对照用于区分环境崩溃和菜单问题。`mm/slab.c:2984` 已在无 RAMFX 的对照中出现；同类失败不能直接记为 RAMFX 失败，但也不能把幸存运行当成稳定性证明。
+
+## 3. 原生菜单验收
+
+`--native-menu` 至少需要验证：
+
+1. RAMFX 入口只出现一次，且在 `44/56 操作カスタマイズ` 中可见。
+2. ENTER 进入正确子页；行数、颜色、帮助和底部按键提示符合 `0x276` 普通列表。
+3. 上下键移动，`*` 正确表示进入时的当前值。
+4. MENU、LEFT 和 `Back` 行只返回，不调用 setter。
+5. 返回后父页焦点正确；重复进出至少十次，相邻原厂条目行为不变。
+6. 三次独立冷启动复验。
+
+只有入口可见但工厂未返回、返回不写日志或帧无变化，均判失败。
+
+## 4. 功能项验收
+
+| 功能 | QEMU 验收 | 仍需真机验证 |
+|---|---|---|
+| RAW | Lossless/Compressed/Uncompressed 逐项 ENTER；检查静态照片模式和主槽上下文；getter 读回等于请求值；取消不写 | ARW 编码、位深、可解码性、文件体积和跨重启状态 |
+| Burst | Hi+/Hi/Mid/Lo 与 Single 逐项验证；Drive 只在 Single/Continuous 间切换；读回不一致时恢复先前值 | 实际帧率、缓冲、写卡影响、`0x1100` 联动和跨重启状态 |
+| Creative Look | 未启用；先只读确认活动 CP 记录和刷新点 | 固定曝光/白平衡/光源下的色卡对比 |
+
+当前缺口：Mid 尚未完成无崩溃提交复验；`0x1100` 联动未动态确认。
+
+## 5. 持久化和回滚
+
+RAMFX 菜单和 hook 是 RAM-only，但 RAW/Burst 功能项调用原厂 setter，设置本身可能按原厂路径持久化。验收时必须：
+
+- 记录进入前 getter 值。
+- 测试后改回进入前的值并读回确认。
+- 检查是否发生非预期的固件、PDT/BK4 或 SD 配置写入。
+- 不把“进程重启后 RAMFX 消失”当作设置已经恢复。
+
+## 6. 放行标准
+
+明确区分：
+
+- `boot_verified`
+- `native_menu_verified`
+- `runtime_state_verified`
+- `device_output_verified`
+
+前三项可由 QEMU 证据支持；`device_output_verified` 必须来自真机样片/录制和独立解析工具。没有稳定 UI 基线时不做功能验收；无法证明安全回滚的功能不得标记为可用。
+
+
+## wildcard-native-port.md
+
+# Project Wildcard 原生菜单与 FX30 6.01 移植
+
+上游对照为仓库内的 Project Wildcard a6700 v2.00，提交 `87605a3ab6db1147ef328107d0e9024d75d9814d`。FX30 对照为现有 RAMFX。菜单显示、功能生效和载荷装入是三个独立验收点。
+
+## Wildcard 如何使用索尼原生菜单
+
+1. **复用模板。** `install_og_menu_ui()` 校验原厂 GOT 指针、各目标组的行数及空行。它复制菜单表、页面表、访问器虚表和几种描述符，构造 Wild Shooting、Wild Looks、Wild Setup 的父项与子项。
+2. **注册和发布。** 使用固件自己的插入函数把描述符注册进非设置项红黑树。按钮和文字处理先就位，然后发布克隆的页面表，最后替换菜单表指针。GOT 写入有旧指针检查和写后读回，发生在相机应用的进程映射中。
+3. **继续使用原厂渲染和控制器。** 自定义 RID 经 `TextSprite::setString` 转为字符串，名单外的 RID 交回原处理。确认与返回由原厂列表控制器发起，钩子按当前页面和行处理 Wildcard 的动作；文字也可随功能状态更新。
+
+源码见 [菜单安装与发布](../reference/wildcard/src/a6700_og_menu_ram.c#L2376) 和 [RID 文本分派](../reference/wildcard/src/a6700_og_menu_ram.c#L2052)。
+
+## FX30 已有对应实现
+
+| 环节 | FX30 6.01 的实现 |
+| --- | --- |
+| 描述符查找 | FX30 使用 `gid` 索引的指针数组，另有并行状态表，只覆盖 `0x4b8` 个槽。RAMFX 用原厂范围内的空非设置槽 `0x4b7`，复用列表的行 token。a6700 的 `0x535/0x537/0x539` 超出 FX30 状态表范围。 |
+| 原生页面 | 复用原厂 `0x276` 列表工厂，并包装视图、控制器和设置展示逻辑。列表在分类与行页间切换时按位置更新内容。 |
+| 发布 | 校验组头、空行、页面工厂、虚表、GOT 和原厂 RID。初始化描述符和依赖后，填入 `Operation Customize` 的空行，最后用原子存储把可见行数从 12 改为 13。 |
+| 安装时机 | 预加载模块在 `im.elf` 解析 `Application_System_Init` 时执行安装。服务模块不再依赖该事件：在运行中的 `im.elf` 内从 `/proc/self/maps` 定位 appFw，按固定偏移验证锚点并直接安装。 |
+
+当前实现见 [native-menu.c](modules/menu/native-menu.c#L621) 和 [FX30 菜单结构](menu-investigation.md)。
+
+## 菜单内存与功能状态
+
+- **菜单本身在 AP 进程内存。** 标签、描述符、页面工厂和按键分派随该进程的生命周期结束。FX30 的 RAW/Burst 动作调用原厂 setter，设置可能走原厂保存路径，需要单独归位并验证。
+- **Creative Look 实际成像在 CP。** Wildcard 的切包通过 DMA 改写并读回 CP 的描述符、Gamma、Chroma、Lmat 和稀疏索引。FX30 已有 Lmat 和索引证据，切包的上机验证还需要 FX30 自身活动槽、数据及刷新时机。QEMU 中显示新标签或读回系数只覆盖各自的验证点。[Wildcard 色彩引擎](../reference/wildcard/src/a6700_looks_pack_ram.c#L641) · [FX30 色彩取证](evidence/cl1-cpapp-recon.md)
+- **OG/超采分别验收。** RAMFX 的菜单和 AP 参数读回属于本线，录制引擎和样片按独立 Pilot 记录验收。[RAMFX 交接](RAMFX-HANDOFF.md)
+
+## 真机入口查证
+
+- **同机型、同固件已有一次性 USB 服务载荷实证。** 上游记录核对了 FX30 6.01 的固件版本和历史实机执行。公开 Open Gate 套件另有 6.01 实拍记录。服务会话会暂存文件，完成后清理，记录中的功能补丁作用于 RAM。[FX30 上游取证](../reference/fx30-qemu/report/2026-11-04-fx30-libjit-wbi/README.md) · [6.01 真机测试](https://github.com/ArcaneLantern/fx30-open-gate-test/issues/24)
+- **服务载荷已实现晚期装入与驻留。** 构造器校验进程名、appFw 映射和固定锚点；安装前先对自身路径再次 `dlopen`，成功安装后再取得 `RTLD_NODELETE` 引用。外层服务加载器随后的一次 `dlclose` 不再决定菜单回调寿命。
+- **暖启动是独立变量。** FX30 上游记录显示 WBI 中包含旧 AP 页面。即使进程或设备重启，也要用实际映射和模块自身日志确认新模块已被消费。ZV-E10 已有因暖启动恢复而跳过预加载的公开个案，该机的结论只作旁证。[ZV-E10 暖启动个案](https://github.com/nolan2628/ZVE10-Plugin/issues/5)
+
+## 真机首轮验证
+
+**当前交付状态。** [ramfx-menu.so](prebuilt/fx30-6.01/ramfx-menu.so) 已是服务模式载荷，SHA-256 `5688d31cabc6f41e9521326eb39bb1db777afad2c0c078fcd19140f7fcb1936e`，38024 字节，所需 GLIBC 符号版本最高为 2.17。`tools/fx30_ramfx_menu.py` 复用 CT1/CT6 认证、guard、单次写入、同会话删除和结果回读；`python fx30.py load-ramfx --dry-run` 只做离线校验，真机执行必须显式 `--go --firmware-shown 6.01`。
+
+严格零 flash 写入仍不可能：服务通道必须把载荷临时写成 `/tmp/jiritsu/libJit.so`，该路径在服务分区 flash 上；runner 会在同会话删除并识别中断残留，但不能改变这次临时写入的事实。菜单、hook 和 puremem 监视线程本身都在 `im.elf` RAM 中。
+
+| 步骤 | 通过条件 |
+| --- | --- |
+| 固件和会话身份 | 确认 ILME-FX30 6.01。对原厂 `appFw.so` 运行 `python ramfx/tools/inspect-menu.py PATH_TO_APPFW`，接受原厂哈希和菜单锚点。 |
+| 首次安装 | 服务结果文件报告 `install PUBLISHED`、`pin self-reference+nodelete`、`process im.elf`。遇到 `REJECTED` 保留完整 reason。 |
+| 菜单导航 | Setup → Operation Customize 中出现 RAMFX。进入 RAW Settings 和 Burst Settings，用上下键、MENU 和 LEFT 导航，检查退出、重进及相邻原厂菜单。首轮只打开子页和移动高亮。 |
+| 恢复对照 | 结束临时加载会话并冷启动，确认 RAMFX 入口消失，原厂菜单正常，基线设置一致。 |
+| 后续功能 | 菜单通过后，RAW/Burst 每次仅验一项。记录切换前和读回值，恢复原值，再以 ARW 样片或实测连拍验收。 |
+
+既有 QEMU 证据覆盖入口、进入、返回、重进，以及 RAW `5→1→0→5` 和部分 Burst 档位读回。2026-12-13 新增两项决定性 QEMU 证据：`--native-menu-late` 在 `Application_System_Init` 20 秒后发布，菜单仍可进入并处理事件；`--service-qemu` 对真实服务载荷执行 `dlopen`→constructor→外层 `dlclose`，结果 `install=PUBLISHED pin=self-reference+nodelete`，外层关闭后仍能进入列表并到达 `VIEW_READY`。这验证了晚期发布和 `dlclose` 后回调存续。日志见 [晚期发布](evidence/native-menu-late-imlog.txt) 与 [服务生命周期](evidence/service-qemu-dlclose-imlog.txt)。用户随后报告一次真机 USB 服务导入成功；该报告尚未以仓库内 manifest、画面照片或逐项功能验收独立复核。
