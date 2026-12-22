@@ -27,7 +27,7 @@ bash ramfx/build-package.sh --diagnostics CAMERA_LIB_ROOT OUTPUT_DIR
 
 ## 当前保留产物
 
-- `ramfx/prebuilt/fx30-6.01-latest-adc14/`：当前 ADC14 相机测试包。
+- `ramfx/release/fx30-6.01-ramfx-formal/`：当前 ADC14 相机测试包。
 - `ramfx/test/adc14-v94/`：已真机验证的回归测试包。
 - `ramfx/tests/`：ADC14、selector、shadow、trace 的离线测试。
 
