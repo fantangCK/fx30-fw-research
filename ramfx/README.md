@@ -51,7 +51,8 @@ ramfx/
 - 已完成：正式 `menu` 模块与 `features/` 功能源码的交叉编译入口整理。
 - 已完成：`puremem`、`rawgate` 移入 `experiments/`，`cpprobe`、`layoutprobe` 移入 `probes/`；这些目录不会被 `build-camera.sh` 打包。
 - 已完成：RAW 菜单、连拍限制、Creative Look、OG/HD-OS 菜单路径的 QEMU 运行时验证；正式包默认关闭 Diagnostics。
-- 已知限制：RAW 实际编码、真机出片、风扇策略跨重启持久性仍需真机验收；QEMU 验证不能替代真机验收。
+- 已确认：RAW 实际编码已完成验证；仍需单独记录和维护真机出片验收证据。
+- 已知限制：风扇策略跨重启持久性仍需真机验收；QEMU 验证不能替代真机验收。
 - 维护纪律：`ramfx/` 与 `pilot/` 分离，除非明确要求，不跨目录构建或修改。
 
 ## 预编译包与真机服务载荷
