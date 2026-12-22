@@ -97,7 +97,7 @@ for m in "${MODULES[@]}"; do
     "$CC" "${defines[@]}" -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
         -DRAMFX_SUBMENU -DRAMFX_CL_LMAT -DRAMFX_QEMU_PLAYBACK -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
         -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--gc-sections,--no-undefined,-z,max-page-size=0x1000 \
-        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$src/og4-profile.c" "$src/og4-live.c" "$src/og4-menu-transaction.c" "$src/og4-cp-adapter.c" "$src/og4-native-guard.c" "$src/og4-playback.c" "$src/hd-os.c" "$HERE"/modules/features/*.c \
+        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$src/og4-profile.c" "$src/og4-live.c" "$src/og4-menu-transaction.c" "$src/og4-cp-adapter.c" "$src/og4-native-guard.c" "$src/og4-playback.c" "$src/hd-os.c" "$HERE"/modules/features/*.c "$HERE"/modules/features/*/*.c \
         -L "$LIB" -l:libdl.so.2 -l:libpthread.so.0 -l:libc.so.6
     # Check the ELF version table with the target tool before publishing.
     versions="$("$READELF" --version-info --wide "$out")"

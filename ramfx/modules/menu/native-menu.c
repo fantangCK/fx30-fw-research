@@ -28,7 +28,7 @@ static text_cstr_fn original_cstr;
 #ifdef RAMFX_SUBMENU
 #include "../features/features.h"
 #ifdef RAMFX_SELECT_V7
-#include "../features/raw-target.h"
+#include "../features/raw/raw-target.h"
 #endif
 #define FIRST_GID 0x1fcu
 #define STATE_COUNT 0x4b8u

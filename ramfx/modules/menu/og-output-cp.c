@@ -175,7 +175,7 @@ undo:;
    service result file. Use the camera's already loaded DMA implementation. */
 static int sensor(struct dma *,int);
 static int select_matrix(struct dma *d, int pack);
-static int run_cp(int apply,const struct plan *plan)
+static int cp_session_body(int apply,const struct plan *plan, int (*probe)(struct dma *))
 {
     struct output o = {plan};
     int rc = -1;
@@ -201,7 +201,8 @@ static int run_cp(int apply,const struct plan *plan)
             void *map = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)(phys - lead));
             if (map != MAP_FAILED) {
                 struct dma d = {phys, (volatile u8 *)map + lead};
-                if (!plan) rc = select_matrix(&d, apply);
+                if (probe) rc = probe(&d);
+                else if (!plan) rc = select_matrix(&d, apply);
                 else if (apply >= 4) rc = sensor(&d, apply-4);
                 else rc = transact(&o, &d, plan->sites, apply);
                 munmap(map, len);
@@ -214,6 +215,25 @@ done:
     if (lib)
         dlclose(lib);
     return rc;
+}
+
+static int run_cp_session(int apply,const struct plan *plan, int (*probe)(struct dma *))
+{
+#ifdef RAMFX_SENSOR_TRACE
+    /* transfer is shared. Never block a menu callback behind the sampler. */
+    static unsigned char busy;
+    if (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) return -1;
+#endif
+    int rc = cp_session_body(apply, plan, probe);
+#ifdef RAMFX_SENSOR_TRACE
+    __atomic_clear(&busy, __ATOMIC_RELEASE);
+#endif
+    return rc;
+}
+
+static int run_cp(int apply,const struct plan *plan)
+{
+    return run_cp_session(apply, plan, NULL);
 }
 
 int ramfx_og_output_cp(int op){if(op<4)l16_detail="L16 setup";return run_cp(op,&output_plan);}

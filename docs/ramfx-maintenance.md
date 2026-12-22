@@ -32,3 +32,11 @@ bash ramfx/build-package.sh --diagnostics CAMERA_LIB_ROOT OUTPUT_DIR
 - `ramfx/tests/`：ADC14、selector、shadow、trace 的离线测试。
 
 历史包和临时取证已删除；需要重建时使用上述唯一入口，不要再复制生成带随机后缀的版本目录。
+
+## 目录约定
+
+- `ramfx/modules/menu/`：唯一正式菜单入口。
+- `ramfx/modules/features/`：共享声明；功能源码按 `adc14/`、`raw/`、`capture/`、`camera/`、`creative-look/` 分组。
+- `ramfx/release/fx30-6.01-ramfx-formal/`：当前正式相机测试包。
+- `ramfx/docs/playback.md`：合并后的 R8/PB/OG 播放记录。
+- `r7-candidate` 与 `package-20261221-5.7k-cl` 是旧候选和旧打包快照，已移除；正式源码以 `modules/` 和统一构建脚本为准。
