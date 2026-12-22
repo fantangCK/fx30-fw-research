@@ -188,3 +188,4 @@ gcc -std=c11 -Wall -Wextra -Werror '-DFX30_LOOK_PROFILE="test-look-profile.h"' \
     ramfx/test-ramfx.c -o /tmp/fx30-test-ramfx
 /tmp/fx30-test-ramfx
 ```
+
