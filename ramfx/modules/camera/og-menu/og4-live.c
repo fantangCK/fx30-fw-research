@@ -269,7 +269,26 @@ static int replace_matrix(void *ctx, unsigned address, const u8 *expected,
 
 static int adc_control(struct dma *d) { return ramfx_adc14_transaction(d, 1, read_matrix, replace_matrix); }
 static int adc_candidate(struct dma *d) { return ramfx_adc14_transaction(d, 2, read_matrix, replace_matrix); }
-static int adc_restore(struct dma *d) { return ramfx_adc14_transaction(d, 3, read_matrix, replace_matrix); }
+static int adc_restore_selector(struct dma *d) {
+    static const unsigned a[]={0x457314u,0x4aaa9cu};
+    static const unsigned char from[]={0x4f,0xf4,0x20,0x45,0x4f,0xf4,0x20,0x46};
+    static const unsigned char to[]={0x4f,0xf4,0x21,0x45,0x4f,0xf4,0x21,0x46};
+    unsigned char line[4];
+    for (unsigned i=0; i<2; ++i) {
+        if (!lines(d, a[i], 4, line)) return -2;
+        if (!memcmp(line, to+i*4, 4)) continue;
+        if (memcmp(line, from+i*4, 4)) return -2;
+        memcpy(d->buf, to+i*4, 4);
+        barrier();
+        if (transfer(1, d->phys, a[i], 4) || !lines(d, a[i], 4, line) || memcmp(line, to+i*4, 4)) return -3;
+    }
+    return 1;
+}
+static int adc_restore(struct dma *d) {
+    int rc = ramfx_adc14_transaction(d, 3, read_matrix, replace_matrix);
+    if (rc < 0) return rc;
+    return adc_restore_selector(d);
+}
 static int adc_force_selector(struct dma *d) {
     static const unsigned a[]={0x457314u,0x4aaa9cu};
     static const unsigned char from[]={0x4f,0xf4,0x21,0x45,0x4f,0xf4,0x21,0x46};
