@@ -26,7 +26,7 @@ Test 5 在诊断构建中启用 Gamma、Chroma、矩阵及 Still/Movie 映射。
 
 ```bash
 RAMFX_LOOK_TONE=1 RAMFX_STOCK_CP="$CP" RAMFX_CL_CAPTURE="$CAPTURE" \
-  bash ramfx/build-r8-chunked.sh --diagnostics "$CAMERA_ROOT" "$OUT"
+  bash ramfx/build-package.sh --diagnostics "$CAMERA_ROOT" "$OUT"
 tmp=$(mktemp -d)
 python3 ramfx/tools/looks601.py "$CP" "$CAPTURE" --engine "$tmp/look-engine-data.h"
 gcc -I"$tmp" -O2 -fsanitize=undefined,bounds -fno-sanitize-recover=all \

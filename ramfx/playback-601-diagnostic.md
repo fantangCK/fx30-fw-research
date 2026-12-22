@@ -18,7 +18,7 @@
 
 ## 构建
 
-WSL 使用 LF 脚本。RAMFX_PB_DIAG=1 RAMFX_CL_RB_TEST=1 bash ramfx/build-r7-chunked.sh qemu/output/dbg7 新空目录。保留历史 R7 哈希校验。fx30.py 默认包 real-camera-package-pbdiag-601，主模块 121304 字节，SHA-256 b3c66fc36484a67b1e93446dded1b490afeda8db49a863c4917b3fc39c32d3ad，触发库 0f90728fe85c7c7d1c961cd83273be5521472a1cf8572e82b60992680908431f。GLIBC 最高 2.17。分块 61440 + 59864。dry-run 模拟加载一次，服务文件残留零。原 latest 主模块 SHA-256 30c7ff65af85d3b01d0e0395243502e1a41c72190181f9b79e77e83f4514ac97，保留不覆盖。
+WSL 使用 LF 脚本。RAMFX_PB_DIAG=1 RAMFX_CL_RB_TEST=1 bash ramfx/build-package.sh qemu/output/dbg7 新空目录。保留历史 R7 哈希校验。fx30.py 默认包 real-camera-package-pbdiag-601，主模块 121304 字节，SHA-256 b3c66fc36484a67b1e93446dded1b490afeda8db49a863c4917b3fc39c32d3ad，触发库 0f90728fe85c7c7d1c961cd83273be5521472a1cf8572e82b60992680908431f。GLIBC 最高 2.17。分块 61440 + 59864。dry-run 模拟加载一次，服务文件残留零。原 latest 主模块 SHA-256 30c7ff65af85d3b01d0e0395243502e1a41c72190181f9b79e77e83f4514ac97，保留不覆盖。
 
 ## QEMU 实测
 
@@ -33,7 +33,7 @@ Playback 共确认 On 四次、Off 两次，包含重复及 LEFT/MENU 返回再�
 playback601-lab.S 在 Unicorn 独立测试区执行，四处分支同一套代码覆盖 120 种尺寸，两个 OG 尺寸走 UHD 分类，其余 118 个保持原厂判定。测试依赖 WSL Ubuntu 的 AArch64 binutils。此区域不是相机可用地址。未部署到相机，不代表实际解码。
 ## AVDEC8K 通道独立真机测试版
 
-独立包 real-camera-package-avdec8k-601，默认 fx30.py 仍指向只读包。构建参数 RAMFX_AVDEC8K_TEST=1 RAMFX_CL_RB_TEST=1 bash ramfx/build-r7-chunked.sh qemu/output/dbg7 新空目录。主模块 121304 字节，SHA-256 53fc74841ae1c2e34da1f72049220ea436d209e700aec46a59ae6c6156a8352c，触发库 25a62a9d63af7199a1c6b3a92517b232be9567ae1a09dce32c5c16e8705d83b2。GLIBC 2.17。分片 61440、59864。离线模拟加载一次、无残留。
+独立包 real-camera-package-avdec8k-601，默认 fx30.py 仍指向只读包。构建参数 RAMFX_AVDEC8K_TEST=1 RAMFX_CL_RB_TEST=1 bash ramfx/build-package.sh qemu/output/dbg7 新空目录。主模块 121304 字节，SHA-256 53fc74841ae1c2e34da1f72049220ea436d209e700aec46a59ae6c6156a8352c，触发库 25a62a9d63af7199a1c6b3a92517b232be9567ae1a09dce32c5c16e8705d83b2。GLIBC 2.17。分片 61440、59864。离线模拟加载一次、无残留。
 
 加载本身不执行 AVDEC8K。只在机身 OG Playback 手动选择 AVDEC8K: On (test) 后尝试切换。先只读检查三页和数据，再按需检查缓存策略并重开映射，仅解码页和数据页可写。On 先切四个代码字，缓存同步后切换尺寸字。Off 反向操作。每字写前复核、写后读回，最后复核全表。拒绝未知及混合状态。测试不写 pbformat、pbaspect、libmpr；不包含 Unicorn 临时区代码。星号仅表示五个字读回一致，不能证明解码缓冲区可用。
 

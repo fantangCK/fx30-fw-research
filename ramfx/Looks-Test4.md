@@ -21,5 +21,5 @@ Test 3 真机反馈为 Look Applied，切换 ST、VV 后用户仍未看到画面
 ```bash
 python3 ramfx/tools/looks601.py "$CP" "$CAPTURE"
 RAMFX_LOOK_CHECK=1 RAMFX_STOCK_CP="$CP" RAMFX_CL_CAPTURE="$CAPTURE" \
-  bash ramfx/build-r8-chunked.sh --diagnostics "$CAMERA_ROOT" "$OUT"
+  bash ramfx/build-package.sh --diagnostics "$CAMERA_ROOT" "$OUT"
 ```

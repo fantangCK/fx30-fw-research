@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the R8 stripped module, its exact service parts and the bound trigger.
+# Build the camera module package, its exact service parts and the bound trigger.
 set -euo pipefail
 export RAMFX_DIAGNOSTICS=0
 if [[ ${1:-} == --diagnostics ]]; then
@@ -44,7 +44,7 @@ module = (out / "ramfx-menu.so").read_bytes()
 trigger = (out / "ramfx-trigger.so").read_bytes()
 if hashlib.sha256(module).digest() not in trigger:
     raise SystemExit("trigger does not contain the module SHA-256")
-print("R8 chunked package:", out)
+print("Camera package:", out)
 print("module:", len(module), hashlib.sha256(module).hexdigest())
 print("trigger:", len(trigger), hashlib.sha256(trigger).hexdigest())
 PY

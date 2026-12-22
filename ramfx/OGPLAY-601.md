@@ -28,7 +28,7 @@ RAW、连拍、Creative Looks（含 R/B 诊断）、OG Playback、Video Settings
 
 按 RAMFX 现役项目范围归档。含模块、主机构建及分片工具、USB 依赖源码、QEMU 交互脚本、测试、说明、最终真机包。排除 Pilot、历史构建、私有会话、原厂固件、相机运行库和个人素材。运行环境及固件样本需自备。Windows 使用 fx30.py，从项目根目录运行。WSL 中使用 LF 脚本，需 AArch64 GNU 工具链，原厂运行库根目录下须有 lib/libc.so.6 等。
 
-    RAMFX_CL_RB_TEST=1 RAMFX_PB_EXACT=1 bash ramfx/build-r7-chunked.sh /path/to/camera-root /tmp/ramfx-new-package
+    RAMFX_CL_RB_TEST=1 RAMFX_PB_EXACT=1 bash ramfx/build-package.sh /path/to/camera-root /tmp/ramfx-new-package
     gcc -DRAMFX_AVDEC8K_TEST -DRAMFX_PB_EXACT -fsanitize=undefined,bounds -fno-sanitize-recover=all ramfx/tools/test-playback.c -o /tmp/pb-test
     /tmp/pb-test ramfx/evidence/local/record-setup/a6700-playback-601/av.bin
     python3 ramfx/tools/gen-pb-exact.py

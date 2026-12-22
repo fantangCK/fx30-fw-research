@@ -36,7 +36,7 @@ ramfx/
     layoutprobe/  probe-menu.c       QEMU-only 菜单布局探针
   tools/          宿主侧分析脚本（内存扫描/gamma 桥梁/矩阵验证/菜单调查）
   evidence/       扫描样本、imlog、帧截图、侦察文档
-  build-ramfx.sh  交叉编译（GLIBC ≤2.17 红线）
+  build-camera.sh  交叉编译（GLIBC ≤2.17 红线）
   start.sh        QEMU 实验启动器
 ```
 
@@ -77,13 +77,13 @@ PAL / XAVC HS 4K / 50p / 4:2:0 10-bit。该主机流程与 RAMFX 菜单运行时
 ## 维护者构建
 
 ```bash
-bash ramfx/build-r8-chunked.sh CAMERA_LIB_ROOT OUTPUT_DIR
+bash ramfx/build-package.sh CAMERA_LIB_ROOT OUTPUT_DIR
 ```
 
 默认构建不包含 Diagnostics。需要排查 Looks 时，指定单独的空输出目录，使用以下命令。
 
 ```bash
-bash ramfx/build-r8-chunked.sh --diagnostics CAMERA_LIB_ROOT DIAG_OUTPUT_DIR
+bash ramfx/build-package.sh --diagnostics CAMERA_LIB_ROOT DIAG_OUTPUT_DIR
 ```
 
 在 System → Diagnostics 查看第二行。它显示最近一次实际应用或恢复 Looks 的结果，失败时保留出错阶段，无需启动回放跟踪。此参数不开放 50p、5.7K 回放或测试滤镜。直接调用 build-camera.sh 时可设置 RAMFX_DIAGNOSTICS=1。
