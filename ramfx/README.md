@@ -7,7 +7,7 @@
 | Video Mode | Standard、4K OG+PB、5.7K OG Beta、HD OS Beta。星号标记当前值，减号标记受限项。 |
 | Recording | 分辨率、编码、帧率、码率、制式。制式只读，前三项需 Standard。 |
 | Looks | Original、FL2/FL3、Fujifilm、Leica。 |
-| RAW Type | Uncompressed Beta 仅允许 Single，另有 Lossless、Compressed。 |
+| RAW Type | Uncompressed 仅允许 Single，另有 Lossless、Compressed。 |
 | Drive | Single、Hi+、Hi、Mid、Lo。检测到无压缩 RAW 时阻止连拍。 |
 | System | Fan Control、Reset。Reset 默认 Cancel，确认后先恢复本次会话首次调整前的风扇策略，再检查静态拍摄条件、关闭回放、OG、OS，恢复 Original、Single、Uncompressed。失败时停止，前面已成功的步骤可能保留。 |
 

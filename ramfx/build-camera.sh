@@ -16,6 +16,45 @@ test -f "$LIB/libc.so.6" || { echo "missing camera libc under $1/lib" >&2; exit 
 # camera-eligible modules (mirrors module.json "camera": true; keep in sync)
 MODULES=(menu)
 defines=()
+if [[ "${RAMFX_WATCH_V8:-0}" == 1 ]]; then
+    RAMFX_SELECT_V7=1
+    defines+=(-DRAMFX_WATCH_V8)
+fi
+if [[ "${RAMFX_SELECT_V7:-0}" == 1 ]]; then
+    RAMFX_PARAMS_V6=1
+    defines+=(-DRAMFX_SELECT_V7)
+fi
+if [[ "${RAMFX_PARAMS_V6:-0}" == 1 ]]; then
+    RAMFX_PARAMS_V5=1
+    defines+=(-DRAMFX_PARAMS_V6)
+fi
+if [[ "${RAMFX_PARAMS_V5:-0}" == 1 ]]; then
+    RAMFX_TRACE_V4=1
+    defines+=(-DRAMFX_PARAMS_V5)
+fi
+if [[ "${RAMFX_TRACE_V4:-0}" == 1 ]]; then
+    RAMFX_TRACE_V3=1
+    defines+=(-DRAMFX_TRACE_V4)
+fi
+if [[ "${RAMFX_TRACE_V3:-0}" == 1 ]]; then
+    [[ "${RAMFX_ADC14_LAB:-0}" == 0 || "${RAMFX_ADC_TRACE_PAIR:-0}" == 1 ]] || exit 2
+    RAMFX_SENSOR_TRACE=1
+    defines+=(-DRAMFX_TRACE_V3)
+fi
+if [[ "${RAMFX_SENSOR_TRACE:-0}" == 1 ]]; then
+    # Combined menu only by explicit opt-in; trace and writes serialize via run_cp_session.
+    [[ "${RAMFX_ADC14_LAB:-0}" == 0 || "${RAMFX_ADC_TRACE_PAIR:-0}" == 1 ]] || exit 2
+    RAMFX_SENSOR_LAB=1
+    defines+=(-DRAMFX_SENSOR_TRACE)
+fi
+if [[ "${RAMFX_SENSOR_LAB:-0}" == 1 ]]; then
+    [[ "${RAMFX_DIAGNOSTICS:-0}" == 1 ]] || exit 2
+    defines+=(-DRAMFX_SENSOR_LAB)
+fi
+if [[ "${RAMFX_ADC14_LAB:-0}" == 1 ]]; then
+    [[ "${RAMFX_DIAGNOSTICS:-0}" == 1 ]] || exit 2
+    defines+=(-DRAMFX_ADC14_LAB)
+fi
 if [[ "${RAMFX_LOOK_SWAP:-0}" == 1 ]]; then
     [[ "${RAMFX_LOOK_TONE:-0}" == 1 && "${RAMFX_DIAGNOSTICS:-0}" == 1 ]] || exit 2
     defines+=(-DRAMFX_LOOK_SWAP -DRAMFX_CL_RB_TEST)

@@ -61,5 +61,7 @@ const char *ramfx_record_rate_label(unsigned rate);
 const char *ramfx_record_apply(uintptr_t base,const struct ramfx_record_state *start,unsigned format,unsigned rate);
 const char *ramfx_adc14_select(unsigned mode);
 const char *ramfx_adc14_status(void);
+int ramfx_adc14_force(unsigned mode);
+int ramfx_adc14_change(unsigned mode);
 #endif
 

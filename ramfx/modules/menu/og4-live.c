@@ -218,9 +218,40 @@ int ramfx_og_encoder(int op){
 }
 
 #include "../features/features.h"
+#include "../features/adc14.h"
 static int read_matrix(void *ctx, unsigned address, u8 *out, unsigned size)
 {
     return lines(ctx, address, size, out);
+}
+
+#ifdef RAMFX_SENSOR_LAB
+#include "sensor-shadow.inc"
+#ifdef RAMFX_SENSOR_TRACE
+#include "sensor-trace.inc"
+#ifdef RAMFX_PARAMS_V5
+#include "sensor-params.inc"
+#endif
+#endif
+static unsigned char sensor_result[7];
+static int read_sensor_shadow(struct dma *d)
+{
+    return sensor_shadow(d, read_matrix, sensor_result);
+}
+int ramfx_sensor_snapshot(unsigned char out[7])
+{
+    int rc = run_cp_session(0, NULL, read_sensor_shadow);
+    if (rc >= 0) memcpy(out, sensor_result, 7);
+    return rc;
+}
+#endif
+static int adc14_read(struct dma *d)
+{
+    return ramfx_adc14_bridge(d, read_matrix);
+}
+
+int ramfx_adc14_probe(void)
+{
+    return run_cp_session(0, NULL, adc14_read);
 }
 
 static int replace_matrix(void *ctx, unsigned address, const u8 *expected,
@@ -235,6 +266,31 @@ static int replace_matrix(void *ctx, unsigned address, const u8 *expected,
     barrier();
     return !error && lines(d, address, size, line) && !memcmp(line, desired, size);
 }
+
+#ifdef RAMFX_ADC14_LAB
+static int adc_control(struct dma *d) { return ramfx_adc14_transaction(d, 1, read_matrix, replace_matrix); }
+static int adc_candidate(struct dma *d) { return ramfx_adc14_transaction(d, 2, read_matrix, replace_matrix); }
+static int adc_restore(struct dma *d) { return ramfx_adc14_transaction(d, 3, read_matrix, replace_matrix); }
+static int adc_force_selector(struct dma *d) {
+    static const unsigned a[]={0x457314u,0x4aaa9cu};
+    static const unsigned char from[]={0x4f,0xf4,0x21,0x45,0x4f,0xf4,0x21,0x46};
+    static const unsigned char to[]={0x4f,0xf4,0x20,0x45,0x4f,0xf4,0x20,0x46};
+    unsigned char line[8];
+    for(unsigned i=0;i<2;++i) {
+        if(!lines(d,a[i],4,line)||memcmp(line,from+i*4,4)) return -2;
+        for(unsigned j=0;j<4;++j) { d->buf[j]=to[i*4+j]; }
+        barrier();
+        if(transfer(1,d->phys,a[i],4)||!lines(d,a[i],4,line)||memcmp(line,to+i*4,4)) return -3;
+    }
+    return 1;
+}
+int ramfx_adc14_change(unsigned mode)
+{
+    if (mode < 1 || mode > 4) return -1;
+    if (mode==4) return run_cp_session(0,NULL,adc_force_selector);
+    return run_cp_session(0, NULL, mode == 1 ? adc_control : mode == 2 ? adc_candidate : adc_restore);
+}
+#endif
 
 #ifdef RAMFX_LOOK_TONE
 const char *ramfx_check_looks(void)
