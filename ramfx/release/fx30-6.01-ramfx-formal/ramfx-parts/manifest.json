@@ -3,17 +3,17 @@
   "firmware": "6.01",
   "lab_only": true,
   "bytes": 121320,
-  "sha256": "db3b6f66bf743b9ece149903868e3d0fa7846dc722f06f8826d5504b89a56757",
+  "sha256": "ec6b4b90640d8dee770eb2cb53577ec9d598990446f800dad246400b96c8df03",
   "parts": [
     {
       "name": "ramfx-00.part",
       "bytes": 61440,
-      "sha256": "b638dd787d00702993c04fdb30dd361892b9e3231b9c21d61c253d0cd9cd5648"
+      "sha256": "2ca1c886e73124b9e0ce965adb3a950ae8e60d5fa54bddc6755dd38704d14c9b"
     },
     {
       "name": "ramfx-01.part",
       "bytes": 59880,
-      "sha256": "eed1937ed514d13a7efe4cda17f36627a39ff35df6557b0d270f9c887bfebf75"
+      "sha256": "cb91b48336867bd1faa394ed4156e225f82e9a9f2dd988b8ad13191125c8af02"
     }
   ]
 }
