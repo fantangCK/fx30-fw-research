@@ -1777,7 +1777,15 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
      * a transient CP read is not yet stable. */
     if (!puremem_rc && ramfx_raw_available(app_base)) {
         unsigned raw = ramfx_raw_selected(app_base, 0) || ramfx_raw_selected(app_base, 1) ? 4 : 3;
-        int adc_rc = ramfx_adc14_change(raw);
+        int adc_rc = -1;
+        /* appFw can expose the RAW selection before the CP table becomes
+         * stable. Retry briefly instead of requiring a second menu click. */
+        for (unsigned attempt = 0; attempt < 3; ++attempt) {
+            adc_rc = ramfx_adc14_change(raw);
+            if (adc_rc == 1 || adc_rc == 0 || adc_rc == 3)
+                break;
+            usleep(250000);
+        }
         MENU_LOG("FX30_RAMFX_ADC14 reconcile raw=%u rc=%d\n", raw, adc_rc);
     }
     write_service_result("PUBLISHED", puremem_rc ? "profile_failed" : "profile_ready", base, appfw_path, self_path, pin_state, puremem_rc);
