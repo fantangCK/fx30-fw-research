@@ -36,8 +36,8 @@ static text_cstr_fn original_cstr;
    (which bypasses the paint substitution via a thread-local) always resolves
    text positionally -- the label it finds is whatever the slot currently means,
    which is correct by construction regardless of the logical row. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_PLAYBACK, LEVEL_COUNT };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_PLAYBACK, ACT_RESET, ACT_PREPARE };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_VIDEO, LV_OG, LV_OS, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_PLAYBACK, LV_FAN, LV_FAN_CONFIRM, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_PLAYBACK, ACT_RESET, ACT_PREPARE, ACT_FAN, ACT_CANCEL };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_QUALITY };
 #define SLOT_COUNT 6
 static const struct rowdef {
@@ -54,9 +54,20 @@ static const struct rowdef {
         {"OG Playback", ACT_OPEN, LV_PLAYBACK, AV_ALWAYS},
 #endif
         {"Video Settings", ACT_OPEN, LV_VIDEO, AV_ALWAYS},
-        {"Version", ACT_OPEN, LV_VERSION, AV_ALWAYS},
+        {"System", ACT_OPEN, LV_VERSION, AV_ALWAYS},
+    },
+    [LV_FAN] = {
+        {"Auto", ACT_FAN, 0, AV_ALWAYS},
+        {"Minimum", ACT_FAN, 1, AV_ALWAYS},
+        {"Off in Rec", ACT_FAN, 2, AV_ALWAYS},
+        {"Always Off", ACT_OPEN, LV_FAN_CONFIRM, AV_ALWAYS},
+    },
+    [LV_FAN_CONFIRM] = {
+        {"Cancel", ACT_CANCEL, 0, AV_ALWAYS},
+        {"Overheat Risk: Confirm", ACT_FAN, 3, AV_ALWAYS},
     },
     [LV_VERSION] = {
+        {"Fan Control", ACT_OPEN, LV_FAN, AV_ALWAYS},
         {"RAMFX R7 OG57 Test", ACT_INFO, 0, AV_ALWAYS},
         {"Reset RAMFX", ACT_RESET, 0, AV_ALWAYS},
     },
@@ -158,7 +169,7 @@ static const uint8_t level_count[LEVEL_COUNT] = {
 #else
     [LV_CAT] = 4,
 #endif
-    [LV_VERSION] = 2,
+    [LV_VERSION] = 3, [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2,
     [LV_RAW] = 3, [LV_BURST] = 5,
 #ifdef RAMFX_CL_RB_TEST
     [LV_LOOKS] = 5,
@@ -345,6 +356,7 @@ static void force_repaint(void)
 
 static void snapshot_labels(void)
 {
+    unsigned fan = (cur_level == LV_VERSION || cur_level == LV_FAN) ? ramfx_fan_get(app_base) : 4;
     const int og_snapshot=cur_level==LV_OG?ramfx_og_mode():0;
     for (uint32_t i = 0; i < SLOT_COUNT; ++i) {
         if (i >= rows_at(cur_level)) {
@@ -381,6 +393,11 @@ static void snapshot_labels(void)
                 label=ramfx_record_rate_label(val);
                 active=rec_start.format==rec_next_format && rec_start.rate==val;
             }
+        } else if (cur_level == LV_VERSION && r->action == ACT_OPEN && r->value == LV_FAN) {
+            snprintf(rec_label,sizeof(rec_label),"Fan Control: %s",fan < 4 ? level_rows[LV_FAN][fan].label : "--");
+            label = rec_label;
+        } else if (cur_level == LV_FAN) {
+            active = fan == i;
         } else if (r->action == ACT_RAW)
             active = ramfx_raw_selected(app_base, r->value);
         else if (r->action == ACT_BURST)
@@ -509,7 +526,8 @@ static void open_level(void *ctrl, const struct level_frame *caller,
     if (depth >= LEVEL_COUNT)
         return;
     history[depth++] = *caller;
-    show_level(ctrl, level, 0, why);
+    unsigned slot = level == LV_FAN ? ramfx_fan_get(app_base) : 0;
+    show_level(ctrl, level, slot, why);
 }
 
 static void restore_level(void *ctrl, const char *why)
@@ -659,6 +677,7 @@ static uint32_t confirm(void *ctrl, void *event)
     switch (r->action) {
     case ACT_INFO:
         return 1;
+#ifdef RAMFX_QEMU_PLAYBACK
     case ACT_PREPARE: {
         const char *reason = NULL;
         if (ramfx_og_mode() != RAMFX_OG_S4K)
@@ -673,10 +692,22 @@ static uint32_t confirm(void *ctrl, void *event)
         snapshot_labels();
         return 1;
     }
+#endif
+    case ACT_CANCEL:
+        if (depth) restore_level(ctrl,"cancel");
+        return 1;
+    case ACT_FAN: {
+        const char *reason = ramfx_fan_select(app_base, r->value);
+        if (reason) { snapshot_labels(); record_notice(slot,reason); }
+        else if (depth) restore_level(ctrl,"applied");
+        return 1;
+    }
     case ACT_RESET: {
-        const char *reason = NULL;
+        const char *reason = ramfx_fan_restore(app_base);
         /* Restore the most stateful layer first, then the recording layers. */
+#ifdef RAMFX_QEMU_PLAYBACK
         if (!reason && ramfx_probe_playback(0) < 0) reason = ramfx_og_playback_detail();
+#endif
         if (!reason) reason = ramfx_og_select_profile(app_base, RAMFX_OG_STOCK);
         if (!reason) reason = ramfx_os_select_current(app_base, 0);
         if (!reason && ramfx_cl_select(0) < 0) reason = "CL reset failed";

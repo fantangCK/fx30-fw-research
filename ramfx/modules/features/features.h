@@ -1,6 +1,9 @@
 #ifndef RAMFX_FEATURES_H
 #define RAMFX_FEATURES_H
 #include <stdint.h>
+unsigned ramfx_fan_get(uintptr_t base);
+const char *ramfx_fan_select(uintptr_t base, unsigned value);
+const char *ramfx_fan_restore(uintptr_t base);
 uint32_t ramfx_raw_available(uintptr_t base);
 int ramfx_raw_selected(uintptr_t base, uint32_t value);
 int ramfx_raw_select(uintptr_t base, uint32_t value);

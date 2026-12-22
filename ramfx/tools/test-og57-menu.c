@@ -13,6 +13,17 @@ int main(void)
     assert(level_rows[LV_OG][1].value == 1);
     assert(level_rows[LV_OG][2].action == ACT_OG_MODE);
     assert(level_rows[LV_OG][2].value == 2);
+    assert(level_rows[LV_VERSION][0].value == LV_FAN);
+    assert(level_count[LV_FAN] == 4 && level_count[LV_FAN_CONFIRM] == 2);
+    for (unsigned i=0; i<3; ++i) {
+        assert(level_rows[LV_FAN][i].action == ACT_FAN);
+        assert(level_rows[LV_FAN][i].value == i);
+    }
+    assert(level_rows[LV_FAN][3].action == ACT_OPEN);
+    assert(level_rows[LV_FAN][3].value == LV_FAN_CONFIRM);
+    assert(level_rows[LV_FAN_CONFIRM][0].action == ACT_CANCEL);
+    assert(level_rows[LV_FAN_CONFIRM][1].action == ACT_FAN);
+    assert(level_rows[LV_FAN_CONFIRM][1].value == 3);
     unsigned count = 0;
     for (unsigned region=0; region<2; region++)
         for (unsigned format=6; format<=11; format++)

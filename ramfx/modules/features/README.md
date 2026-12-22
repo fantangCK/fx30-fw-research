@@ -2,6 +2,7 @@
 
 - `raw.c`: RAW guards, getters, setters and read-back.
 - `burst.c`: drive / burst setters, read-back and rollback.
+- `fan.c`: FX30 6.01 native fan policy, read-back and session restore. Menu IDs 0x9fd through 0xa00 map to model values 0 through 3. The getter reads policy only, without RPM feedback.
 - `og.c`: OG UI-facing mode policy; `../puremem/puremem.c` owns the existing AP engine and recording quality.
 - `os.c`: HD OS mode policy and restart latch; `../menu/hd-os.c` owns the camera-only CP transaction.
 - `cl.c`: Creative Look selection and QEMU label preview. The camera engine hook is still a stub.

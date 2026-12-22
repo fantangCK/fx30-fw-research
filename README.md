@@ -1,98 +1,26 @@
-# fx30-fw-search
+# Sony FX30 固件研究与验证工具
 
-[English README](README.en.md)
+[English](README.en.md) · [文档索引](docs/README.md) · [版本验收记录](docs/version-validation.md)
 
-索尼 ILME-FX30 6.00/6.01 固件逆向与功能验证工具链，覆盖：
+这套工具用来研究 Sony ILME-FX30 的菜单和拍摄设置。我们主要测试 6.00 和 6.01，涉及固定地址的 RAMFX 实验只适用于 **6.01**。
 
-- Windows/Python 主机工具：USB 环境检测、PDT/BK4 快照与设置注入
-- 真机功能实验：无损压缩 RAW、隐藏连拍、Open Gate
-- 离线固件分析：appFw 产品门控、菜单显隐和等长补丁生成
-- WSL2/QEMU 全系统验证：官方固件启动、菜单导航、运行时状态与补丁验证
-- ARW 本地解码核验：确认样片的 RAW 编码和像素量化证据
-- RAMFX：FX30 6.01 下的 QEMU 原生运行时菜单实验
+如果你想知道 FX30 能不能拍无损压缩 RAW，可以直接看[真机设置流程](docs/pdt.md)和 [ARW 样片验证方法](tools/arw/README.md)。如果你更关心某个选项为什么没出现在菜单里，可以先用 [QEMU](docs/qemu.md) 跑官方固件，整个过程无需连接相机。
 
-仓库只保存文档、脚本和参考项目索引。索尼固件、PDT/BK4 快照、机身唯一数据、解密后的完整分区和可直接刷入的修改固件不入库。
+## 已经验证了什么
 
-## 项目主线
+| 功能 | 验证结果 | 如何恢复 |
+|---|---|---|
+| 无损压缩 RAW | 真机样片已验证。修改 PDT 即可，无需额外打菜单补丁 | `write-compressed` 或恢复原快照 |
+| 隐藏连拍 | 真机已测试 `burst` 和 `single`。其他档位仍在实验中 | `single` 或恢复原快照 |
+| 无压缩 RAW | 仍需用真机样片核验 | `write-compressed` 或恢复原快照 |
+| RAW 菜单 | [15 字节补丁](docs/raw-menu-patch.md)已在 QEMU 中显示三种选项并可选中 | 恢复原始 appFw，真机部署前清理 WBI |
+| Open Gate | [公开工具](docs/open-gate.md)支持 6.01 的 4K 模式 | 取出电池，等待 10 秒 |
+| RAMFX | QEMU 已验证 RAW、连拍和风扇策略的设置回读 | 退出前改回原值，菜单随进程退出而消失 |
 
-仓库围绕两条互相交叉但不能混用的技术路线组织：
-
-1. **真机设置区路线**：通过 USB/PMCA 读取或写入 PDT/BK4，
-   包括无损压缩 RAW 和成对的连拍驱动枚举。
-   写入前保存快照，写入后要求冷启动，并用真实 ARW 样片独立核验。
-2. **模拟与运行时路线**：在 WSL2 中运行官方固件，
-   验证原厂菜单、appFw 内存状态、静态产品门控和运行时 setter。
-   QEMU 没有真实 CMOS，菜单或 setter 读回成功不等于真机出片成功。
-
-此外，Open Gate 是相机运行内存中的公开 RAM patch，
-RAMFX 是仅存在于 QEMU 进程内存的菜单实验；
-它们都不是持久固件刷写。
-
-### ramfx 与 pilot 的边界
-
-- `ramfx/`：QEMU 原生运行时菜单实验与 CL（Creative Look）滤镜线。
-- `pilot/`：Pilot 框架适配、OG/超采和 Pilot 模块实现；`pilot/tools/` 保存 OG 专属 host 工具。
-- 两边不共享构建入口、不互相作为实现依赖；交叉引用只允许作为已冻结证据。
-- `ramfx/start.sh` 删除测试 rootfs 中可能残留的 pilot framework artifact 是隔离措施，不是 pilot 依赖。
-
-## 交互入口
-
-从仓库根目录运行一个入口：
+## 第一次运行
 
 ```bash
-python fx30.py
-python fx30.py --lang en
-```
-
-- 主菜单第 7 项切换简体中文和英语，当前会话内立即生效。
-- 「功能解锁」和「开发选项」提供 Open Gate 与 Creative Look 采集。
-- 主菜单第 6 项打开持久化工具，包含 PDT 修改、快照恢复、离线固件补丁、Pilot 菜单和 RAW 对照测试。
-- 主菜单 **8** 进入 RAMFX 真机导入。R7 分块包选 **1** 离线校验、**2** 真机导入。单文件包选 **3** 离线校验、**4** 真机导入、**5** 导出原模块和 `ramfx-parts/`（每片最多 60 KiB，含 SHA-256 清单）。清理残留时，分块包选 **6**，单文件包选 **7**。
-- 用 `python fx30.py export-ramfx <输出目录>` 校验并导出 FX30 6.01 的预编译模块。用户端只需要 Python。
-
-### 持久化工具注意事项
-
-- 该入口用于 PDT/BK4 持久设置、快照恢复和离线固件菜单补丁，**不是 RAM-only 入口**。
-- 写入不会因为拔掉电池、重启或关机而自动恢复；回退必须使用完整快照或明确的恢复命令。
-- 操作前确认相机使用自己的设备和合法固件版本，并保留原始 PDT/BK4 快照。
-- 所有实际写入前先执行只读检查或 `--dry-run`；确认偏移、原值和目标值后再加 `--yes`。
-- 每次只修改一个功能或一个 preset；写入失败、读回不一致或相机异常时停止，不连续重试。
-- RAW 或连拍写入后按需要冷启动；冷启动后拍摄或进入菜单复核，不要以读回成功直接等同出片成功。
-- 禁止使用 `0x4003 FORMAT` 和 `0x4006 FIRMUP`。
-- 离线 appFw 补丁不会由该入口直接刷进相机；真机部署固件补丁前必须保留原件、准备恢复链路，并清理 WBI（Warm Boot Image），否则相机可能恢复旧快照。
-- 未验证或推测性的连拍 preset、无压缩 RAW 和 card-speed 等实验项必须单独标记，不可作为稳定功能放行。
-
-## 能力状态
-
-| 功能 | 修改方式 | 验证状态 | 回滚 |
-|---|---|---|---|
-| 无损压缩 RAW | PDT 单字节 `0x913a2: 05 → 01` | 真机已验证出片 | `write-compressed` 或完整快照 |
-| 无压缩 RAW | PDT 单字节 `0x913a2 → 00` | 实验项，实机待验证 | `write-compressed` 或完整快照 |
-| 隐藏连拍 | PDT `0x8EF80` / `0x91690` 成对写入 | `burst` / `single` 有实机验证记录 | `single` 或完整快照 |
-| Open Gate | RAM patch | 公开 kit 支持 FX30 6.01 4K | 拔电池 10 秒 |
-| RAW 菜单显隐 | appFw 15 字节等长补丁 | QEMU 菜单和选中链已验证 | 回刷原件；真机需清 WBI |
-| QEMU 模拟 | 不改相机 | FX30 6.01 官方固件可启动到原厂菜单 | 不涉及真机 |
-| RAMFX | QEMU 内运行时菜单；功能项调用原厂 setter | 菜单、RAW/Burst setter 读回已在 QEMU 验证；真机未验证 | 菜单随进程消失；设置需改回或用快照恢复 |
-
-注意：RAW 无损压缩的 PDT 注入不依赖 RAW 菜单补丁。菜单补丁用于显示和验证菜单链，属于固件补丁路线；PDT 路线只写设置区。
-
-## 主要路径
-
-```text
-fx30.py             # RAM-only / 可逆操作入口
-tools/              # USB、PDT、Open Gate、补丁、ARW 验证和检查工具
-qemu/               # QEMU 启动脚本与增强套件
-ramfx/              # QEMU 原生运行时菜单和 setter/CL 实验
-pilot/              # Pilot 框架模块与 OG/超采独立子项目
-docs/               # 使用指南与稳定研究结论
-reference/          # 上游参考项目 submodule
-dumps/              # 本地快照，不入库
-```
-
-## 快速开始
-
-```bash
-git clone --recurse-submodules git@github.com:fantangCK/fx30-fw-search.git
+git clone --recurse-submodules https://github.com/fantangCK/fx30-fw-search.git
 cd fx30-fw-search
 python fx30.py
 ```
@@ -104,11 +32,32 @@ python tools/fx30_tool.py --setup-only
 python tools/fx30_tool.py --env
 ```
 
-持久化工具中的 PDT 写入不会因为拔电池恢复。执行前保留 `dumps/` 下自动保存的完整快照。
+需要英文界面时，运行 `python fx30.py --lang en`，或在主菜单选 **7** 切换语言。主菜单 **5** 管理 USB 驱动，**6** 提供 PDT 读写、快照恢复和离线补丁工具。
+
+- 主菜单 **8** 进入 RAMFX 真机导入。R7 分块包选 **1** 离线校验、**2** 真机导入。单文件包选 **3** 离线校验、**4** 真机导入、**5** 导出原模块和 `ramfx-parts/`（每片最多 60 KiB，含 SHA-256 清单）。清理残留时，分块包选 **6**，单文件包选 **7**。
+- 用 `python fx30.py export-ramfx <输出目录>` 校验并导出 FX30 6.01 的预编译模块。用户端只需要 Python。
+
+## 在 QEMU 里试用风扇菜单
+
+按 [QEMU 部署指南](docs/qemu.md)准备好 WSL2 和 FX30 6.01 固件。然后从仓库根目录运行下面的命令，用当前源码冷启动。旧快照和旧预编译包不会自动获得新菜单。
+
+```bash
+bash ramfx/start.sh --native-menu --web
+```
+
+打开[本地控制台](http://127.0.0.1:8765/)，进入 **Setup → Operation Customize → RAMFX → System → Fan Control**。从 Auto 向下依次是 Minimum、Off in Rec 和 Always Off。星号表示相机软件当前读回的策略。
+
+选择 **Always Off** 后，确认页默认停在 Cancel。关闭风扇可能导致机身过热。QEMU 能验证四档切换和取消操作，无法测量风扇转速，也无法验证真机散热效果。测试结束后请选回 Auto。详见[风扇测试记录](ramfx/evidence/fan-601.md)。
+
+## 连接真机前
+
+**PDT/BK4 写入会保留到下次开机。** 请先保存本机的完整快照，再运行 `probe` 和 `--dry-run`。核对固件版本、偏移、原值和目标值后，才执行带 `--yes` 的命令。每次只改一项，读回不一致时停止操作并检查备份。
+
+只操作自己的设备。禁止使用 `0x4003 FORMAT` 和 `0x4006 FIRMUP`。离线补丁工具只生成文件。若要将修改后的固件部署到真机，必须保留原件、准备恢复方案并清理 WBI（Warm Boot Image），否则相机可能从旧快照恢复。
 
 ## Windows USB 驱动
 
-双击 `FX30-USB.cmd` 可直接打开驱动管理。运行 `python fx30.py` 后，主菜单 **5** 或 RAMFX 导入菜单 **6** 可管理驱动。也可以直接运行 `python fx30.py driver menu`，无需管理员 PowerShell 或相机工具依赖。
+双击 `FX30-USB.cmd` 可直接打开驱动管理。运行 `python fx30.py` 后，主菜单 **5**  可管理驱动。也可以直接运行 `python fx30.py driver menu`，无需管理员 PowerShell 或相机工具依赖。
 
 - **1 安装当前模式**。只连接一台 FX30，停止文件传输。先使用海量存储模式 `054C:0E0E`。首次进入服务模式时，Windows 会识别出另一个设备 `054C:0336`。交互式 RAMFX 导入会在缺驱动时提示，只有确认后才会安装。
 - **2 恢复海量存储**。先导出专用驱动，再请求 Windows 卸载对应设备的第三方驱动包。重插后应显示 `USBSTOR`。通常只需恢复这一项。
@@ -127,7 +76,7 @@ python fx30.py driver restore --pid 0336
 
 ## 常用命令
 
-以下命令假设已经初始化并激活 `.venv`。
+以下示例假设已激活 `.venv`。写入和恢复是两个独立操作，请按需执行单条命令。
 
 ### RAW 压缩类型
 
@@ -135,6 +84,7 @@ python fx30.py driver restore --pid 0336
 python tools/pdt_lossless_raw.py probe
 python tools/pdt_lossless_raw.py write-lossless --dry-run
 python tools/pdt_lossless_raw.py write-lossless --yes
+# 恢复压缩 RAW 时再执行
 python tools/pdt_lossless_raw.py write-compressed --yes
 ```
 
@@ -153,6 +103,7 @@ python tools/arw_check.py image.ARW --quick
 python tools/fx30_burst_write.py probe
 python tools/fx30_burst_write.py burst --dry-run
 python tools/fx30_burst_write.py burst --yes
+# 恢复单拍时再执行
 python tools/fx30_burst_write.py single --yes
 ```
 
@@ -183,34 +134,13 @@ python tools/pdt_lossless_raw.py restore dumps/pdt_before_YYYYMMDD_HHMMSS.bin --
 python tools/pdt_lossless_raw.py restore dumps/pdt_before_YYYYMMDD_HHMMSS.bin --yes
 ```
 
-## QEMU 模拟
+## 代码与文档
 
-QEMU 环境可以在 WSL2 中启动 FX30 6.01 官方固件，进入原厂菜单，并通过按键注入链导航菜单。它用于验证菜单结构、运行时状态和补丁行为，不能验证真实传感器出片。
+- [主机工具](tools/)负责 USB 通信、PDT 快照、离线补丁和 ARW 验证。
+- [QEMU 套件](qemu/)提供模拟器启动脚本、浏览器控制台和按键注入。
+- [RAMFX](ramfx/README.md)负责原生菜单和 Creative Look 实验。[Pilot](pilot/)独立构建，负责 Pilot 模块、Open Gate 和超采样适配。两者不依赖对方的源码。
 
-部署和故障排除见：
-
-- [QEMU 部署与操作](docs/qemu.md)
-- [RAW 菜单补丁](docs/raw-menu-patch.md)
-
-固件文件需要自行从合法的索尼官方更新包提取，仓库不提供。
-
-## 文档
-
-[版本交接与快速验收](docs/version-validation.md)
-
-完整文档入口与状态术语见 [文档索引](docs/README.md)。
-
-### 真机与离线工具
-
-- [PDT 注入与快照恢复](docs/pdt.md)
-- [Open Gate](docs/open-gate.md)
-- [ARW 验证工具](tools/arw/README.md)
-
-### QEMU 与运行时实验
-
-- [QEMU 部署与操作](docs/qemu.md)
-- [RAW 菜单补丁](docs/raw-menu-patch.md)
-- [RAMFX 实验](ramfx/README.md)
+请自行准备合法取得的索尼固件。仓库不分发固件镜像、解包后的完整分区、机身专属数据或可直接刷写的修改版固件。个人快照请保存在本地 `dumps/` 目录。
 
 ## 参考项目
 
@@ -223,13 +153,3 @@ QEMU 环境可以在 WSL2 中启动 FX30 6.01 官方固件，进入原厂菜单�
 - `reference/fx30-qemu`：FX30 QEMU 上游基础
 - `reference/wildcard`：a6700 RAM 菜单与功能切换参考
 - `reference/ZVE10-Plugin`：第一代 ZV-E10 的机背 LCD 实时校色，支持按亮度档独立调整 11 位显示曲线、原色对比和 S-Log 监看 LUT。校色仅作用于机背显示。 [校色源码](https://github.com/nolan2628/ZVE10-Plugin/blob/07512df60e9c1f2a5ef437fa505661b7800c5eef/src/zvp_color_cal.c)
-
-## 安全边界
-
-- 只操作自己的设备。
-- 写 PDT 前必须保留完整快照。
-- 先 `--dry-run`，确认差异后再加 `--yes`。
-- 一次只改一个变量；异常后先恢复，不连续试错。
-- 禁止使用 `0x4003 FORMAT` 和 `0x4006 FIRMUP`。
-- 固件补丁与 PDT 注入是两条路线；真机刷入补丁前必须清理 WBI。
-- QEMU 菜单验证不等于真机出片验证。
