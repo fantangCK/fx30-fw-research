@@ -20,8 +20,8 @@
 ## 第一次运行
 
 ```bash
-git clone --recurse-submodules https://github.com/fantangCK/fx30-fw-search.git
-cd fx30-fw-search
+git clone --recurse-submodules https://github.com/fantangCK/fx30-fw-research.git
+cd fx30-fw-research
 python fx30.py
 ```
 

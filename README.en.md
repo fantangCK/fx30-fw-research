@@ -13,8 +13,8 @@ This project explores how the Sony ILME-FX30 stores camera settings and decides 
 ## Run the host tools
 
 ```bash
-git clone --recurse-submodules https://github.com/fantangCK/fx30-fw-search.git
-cd fx30-fw-search
+git clone --recurse-submodules https://github.com/fantangCK/fx30-fw-research.git
+cd fx30-fw-research
 python fx30.py --lang en
 ```
 
