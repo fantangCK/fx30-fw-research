@@ -1770,6 +1770,16 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
         pin_state = "self-reference+nodelete";
 
     puremem_rc = ramfx_og4_init(app_base);
+    /* Reconcile the already-active camera RAW mode immediately after loading.
+     * The user may load RAMFX while the camera is already on Lossless or
+     * Uncompressed; waiting for another menu click leaves the CP table stale.
+     * This is deliberately best-effort: menu publication must not fail because
+     * a transient CP read is not yet stable. */
+    if (!puremem_rc && ramfx_raw_available(app_base)) {
+        unsigned raw = ramfx_raw_selected(app_base, 0) || ramfx_raw_selected(app_base, 1) ? 4 : 3;
+        int adc_rc = ramfx_adc14_change(raw);
+        MENU_LOG("FX30_RAMFX_ADC14 reconcile raw=%u rc=%d\n", raw, adc_rc);
+    }
     write_service_result("PUBLISHED", puremem_rc ? "profile_failed" : "profile_ready", base, appfw_path, self_path, pin_state, puremem_rc);
     if (app_handle)
         dlclose(app_handle);
