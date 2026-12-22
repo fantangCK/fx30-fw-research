@@ -52,7 +52,7 @@ PYGEN
 "$CC" -std=c11 -Os -fno-asynchronous-unwind-tables -fno-unwind-tables -Wall -Wextra -Werror \
     -fPIC -fvisibility=hidden -fno-stack-protector -mno-outline-atomics -shared -nostdlib \
     -Wl,--no-undefined,-z,max-page-size=0x1000 -Wl,-soname,ramfx-chunk-trigger.so \
-    -I"$STAGE" -o "$OUT/ramfx-trigger.so" "$HERE/modules/menu/chunk-trigger.c" \
+    -I"$STAGE" -o "$OUT/ramfx-trigger.so" "$HERE/modules/menu/diagnostics/chunk-trigger.c" \
     -L "$LIB" -l:libdl.so.2 -l:libc.so.6
 versions="$("$READELF" --version-info --wide "$OUT/ramfx-trigger.so")"
 top="$(sed -nE 's/.*Name: (GLIBC_[0-9.]+).*/\1/p' <<< "$versions" | sort -Vu | tail -1)"
