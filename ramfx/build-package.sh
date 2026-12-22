@@ -13,7 +13,7 @@ fi
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CAMERA_ROOT="$(realpath "$1")"
 OUT="$(realpath "$2")"
-export RAMFX_RELEASE=1 RAMFX_PB_TEST2=0 RAMFX_PB_EXACT=1 RAMFX_CL_RB_TEST=0 RAMFX_CL_DIAG=0
+export RAMFX_RELEASE=1 RAMFX_LOOK_RECOVERY=1 RAMFX_PB_TEST2=0 RAMFX_PB_EXACT=1 RAMFX_CL_RB_TEST=0 RAMFX_CL_DIAG=0
 CANDIDATE="$HERE"
 if [ -e "$OUT" ] && [ -n "$(find "$OUT" -mindepth 1 -print -quit 2>/dev/null || true)" ]; then
     echo "output directory must be empty or absent: $OUT" >&2
