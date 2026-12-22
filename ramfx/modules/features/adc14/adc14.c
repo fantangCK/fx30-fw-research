@@ -34,7 +34,6 @@ int ramfx_adc14_bridge(void *ctx, adc14_stable_reader read_line)
     return ramfx_adc14_decode(data);
 }
 
-#ifdef RAMFX_ADC14_LAB
 /* The adapter rechecks the complete preimage immediately before DMA.
  * A failed transfer may have landed: never blindly retry or roll back. */
 int ramfx_adc14_transaction(void *ctx, unsigned mode, adc14_stable_reader read_line,
@@ -63,7 +62,6 @@ int ramfx_adc14_transaction(void *ctx, unsigned mode, adc14_stable_reader read_l
         return -7;
     return target;
 }
-#endif
 
 const char *ramfx_adc14_select(unsigned mode)
 {
