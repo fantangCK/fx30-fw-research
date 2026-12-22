@@ -1168,10 +1168,14 @@ static uint32_t confirm(void *ctrl, void *event)
         finish_action(ctrl,slot,ramfx_quality_apply(app_base,quality_profile,r->value));
         return 1;
     case ACT_RAW:
+#ifdef RAMFX_DIAGNOSTICS
+        /* Debug-only: allow Uncompressed + burst for sensor/throughput testing. */
+#else
         if (!r->value && !ramfx_burst_selected(app_base,4)) {
             record_notice(slot,"Use Single");
             return 1;
         }
+#endif
         int raw_ok = ramfx_raw_available(app_base) &&
             (ramfx_raw_selected(app_base,r->value) || ramfx_raw_select(app_base,r->value));
         if (raw_ok) {
@@ -1182,10 +1186,12 @@ static uint32_t confirm(void *ctrl, void *event)
         finish_action(ctrl,slot,raw_ok ? NULL : "RAW/ADC14 Unavailable");
         return 1;
     case ACT_BURST:
+#ifndef RAMFX_DIAGNOSTICS
         if (r->value!=4 && ramfx_raw_selected(app_base,0)) {
             record_notice(slot,"Use Compressed");
             return 1;
         }
+#endif
         finish_action(ctrl,slot,ramfx_burst_available(app_base) &&
             (ramfx_burst_selected(app_base,r->value) || ramfx_burst_select(app_base,r->value))
             ? NULL : "Drive Unavailable");
