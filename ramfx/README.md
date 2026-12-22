@@ -30,11 +30,13 @@ rootfs 中可能残留的 pilot framework artifact，这是隔离措施，不是
 ramfx/
   modules/
     menu/         native-menu.c      RAMFX 原生菜单（RAW/Burst/Looks 两级 pseudo 嵌套）
-    rawgate/      wildcard-fx30.c    终端 RAW 门控实验件（默认构建目标）
-                  test-ramfx.c       宿主侧 mock 测试，仅 PC，禁止上机
+    features/                         正式功能实现（RAW、Burst、Looks、OG、HD-OS 等）
+  experiments/
+    puremem/                         独立的纯内存录制设置实验
+    rawgate/      wildcard-fx30.c    终端 RAW 门控实验件
+  probes/
     cpprobe/      cp-probe.c         CP DMA 只读探针（CL-2 验证，QEMU 已结案：sen_dma 不通）
-    layoutprobe/  probe-menu.c       QEMU-only 菜单布局探针
-  tools/          宿主侧分析脚本（内存扫描/gamma 桥梁/矩阵验证/菜单调查）
+    layoutprobe/  probe-menu.c       QEMU-only 菜单布局探针  tools/          宿主侧分析脚本（内存扫描/gamma 桥梁/矩阵验证/菜单调查）
   evidence/       扫描样本、imlog、帧截图、侦察文档
   build-camera.sh  交叉编译（GLIBC ≤2.17 红线）
   start.sh        QEMU 实验启动器
@@ -188,4 +190,5 @@ gcc -std=c11 -Wall -Wextra -Werror '-DFX30_LOOK_PROFILE="test-look-profile.h"' \
     ramfx/test-ramfx.c -o /tmp/fx30-test-ramfx
 /tmp/fx30-test-ramfx
 ```
+
 
