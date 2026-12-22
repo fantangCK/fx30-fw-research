@@ -217,8 +217,8 @@ int ramfx_og_encoder(int op){
     return rc;
 }
 
-#include "../features/features.h"
-#include "../features/adc14/adc14.h"
+#include "../../features.h"
+#include "../../adc14/adc14.h"
 static int read_matrix(void *ctx, unsigned address, u8 *out, unsigned size)
 {
     return lines(ctx, address, size, out);

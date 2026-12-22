@@ -26,9 +26,9 @@ typedef void (*text_cstr_fn)(void *, const char *);
 static text_rid_fn original_rid;
 static text_cstr_fn original_cstr;
 #ifdef RAMFX_SUBMENU
-#include "../features/features.h"
+#include "../features.h"
 #ifdef RAMFX_SELECT_V7
-#include "../features/raw/raw-target.h"
+#include "../raw/raw-target.h"
 #endif
 #define FIRST_GID 0x1fcu
 #define STATE_COUNT 0x4b8u
@@ -510,7 +510,7 @@ static int mode_slot(int og, int os)
 }
 
 #ifdef RAMFX_DIAGNOSTICS
-#include "../features/capture/playback/pb-monitor.inc"
+#include "../capture/playback/pb-monitor.inc"
 #endif
 #ifdef RAMFX_SENSOR_LAB
 extern int ramfx_sensor_snapshot(unsigned char out[7]);

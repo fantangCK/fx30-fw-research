@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <string.h>
-#include "../modules/features/adc14.h"
+#include "../modules/adc14.h"
 #include "../modules/menu/sensor-shadow.inc"
 static unsigned char mem[0x440];
 static int fault, calls;

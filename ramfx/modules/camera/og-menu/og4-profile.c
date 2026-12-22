@@ -1,6 +1,6 @@
 // FX30 6.01 PAL 25p/50p. Recording changes run on the native UI thread.
 // The user changes mode with MODE. Never start/restart Movie from a callback.
-#include "../features/features.h"
+#include "../../features.h"
 #include <stdint.h>
 extern int ramfx_og4_status(void),ramfx_og4_owned(void),ramfx_og4_candidate_select(int);
 extern int ramfx_og57_select(int),ramfx_og57_selected(void);

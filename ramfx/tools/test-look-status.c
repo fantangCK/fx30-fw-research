@@ -1,7 +1,7 @@
 /* Host-only model of the production Looks table and aligned write windows. */
 #include <assert.h>
 #define RAMFX_DIAGNOSTICS
-#include "../modules/features/cl.c"
+#include "../modules/cl.c"
 
 static unsigned char map[MAP_BYTES], aux[7][WINDOW];
 static unsigned reject;

@@ -317,8 +317,8 @@ RAMFX 是内存运行时菜单和补丁实验。USB 服务投递会临时写入�
 - `ramfx/modules/menu/pb-data.h`
 - `ramfx/modules/menu/pb-exact.h`
 - `ramfx/modules/menu/og4-profile.c`
-- `ramfx/modules/features/record-setup.c`
-- `ramfx/modules/features/og.c`
+- `ramfx/modules/record-setup.c`
+- `ramfx/modules/og.c`
 - `ramfx/tools/playback601.py`
 - `ramfx/tools/test-playback.c`
 - `ramfx/tools/test-full-package.py`

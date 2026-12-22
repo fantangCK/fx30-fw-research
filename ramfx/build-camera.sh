@@ -96,9 +96,9 @@ for m in "${MODULES[@]}"; do
     out="$2/ramfx-$m.so"
     "$CC" "${defines[@]}" -std=c11 -Os -ffunction-sections -fdata-sections -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
         -DRAMFX_SUBMENU -DRAMFX_CL_LMAT -DRAMFX_QEMU_PLAYBACK -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
-        -I"$src" -I"$HERE/modules/features/camera/og-menu" -I"$HERE/modules/features/camera/hd-os" -I"$HERE/modules/features/capture/playback" -I"$src/diagnostics" \
+        -I"$src" -I"$HERE/modules/camera/og-menu" -I"$HERE/modules/camera/hd-os" -I"$HERE/modules/capture/playback" -I"$src/diagnostics" \
         -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--gc-sections,--no-undefined,-z,max-page-size=0x1000 \
-        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$HERE/modules/features/camera/og-menu/og4-profile.c" "$HERE/modules/features/camera/og-menu/og4-live.c" "$HERE/modules/features/camera/og-menu/og4-menu-transaction.c" "$HERE/modules/features/camera/og-menu/og4-cp-adapter.c" "$HERE/modules/features/camera/og-menu/og4-native-guard.c" "$HERE/modules/features/camera/og-menu/og4-playback.c" "$HERE/modules/features/camera/hd-os/hd-os.c" "$HERE"/modules/features/*/*.c "$HERE"/modules/features/camera/og-menu/*.c "$HERE"/modules/features/camera/hd-os/*.c \
+        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$HERE/modules/camera/og-menu/og4-profile.c" "$HERE/modules/camera/og-menu/og4-live.c" "$HERE/modules/camera/og-menu/og4-menu-transaction.c" "$HERE/modules/camera/og-menu/og4-cp-adapter.c" "$HERE/modules/camera/og-menu/og4-native-guard.c" "$HERE/modules/camera/og-menu/og4-playback.c" "$HERE/modules/camera/hd-os/hd-os.c" "$HERE"/modules/*/*.c "$HERE"/modules/camera/og-menu/*.c "$HERE"/modules/camera/hd-os/*.c \
         -L "$LIB" -l:libdl.so.2 -l:libpthread.so.0 -l:libc.so.6
     # Check the ELF version table with the target tool before publishing.
     versions="$("$READELF" --version-info --wide "$out")"

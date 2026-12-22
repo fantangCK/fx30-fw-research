@@ -30,10 +30,10 @@ rootfs 中可能残留的 pilot framework artifact，这是隔离措施，不是
 ramfx/
   modules/
     menu/         native-menu.c      RAMFX 原生菜单（RAW/Burst/Looks 两级 pseudo 嵌套）
-    features/                         正式功能实现（RAW、Burst、Looks、OG、HD-OS 等）
-      camera/og-menu/                 OG 菜单与录制实现
-      camera/hd-os/                   HD-OS 实现
-      capture/playback/               回放与几何数据
+    camera/og-menu/                 OG 菜单与录制实现
+    camera/hd-os/                   HD-OS 实现
+    capture/playback/               回放与几何数据
+    adc14/ raw/ creative-look/       其他正式功能实现
   experiments/
     puremem/                         独立的纯内存录制设置实验
     rawgate/      wildcard-fx30.c    终端 RAW 门控实验件
@@ -52,7 +52,7 @@ ramfx/
 
 ## 当前进展（2026-12-22）
 
-- 已完成：正式 `menu` 模块与 `features/` 功能源码的交叉编译入口整理。
+- 已完成：正式 `menu` 模块与 `modules/` 功能源码的交叉编译入口整理。
 - 已完成：`puremem`、`rawgate` 移入 `experiments/`，`cpprobe`、`layoutprobe` 移入 `probes/`；这些目录不会被 `build-camera.sh` 打包。
 - 已完成：RAW 菜单、连拍限制、Creative Look、OG/HD-OS 菜单路径的 QEMU 运行时验证；正式包默认关闭 Diagnostics。
 - 已确认：RAW 实际编码已完成验证；仍需单独记录和维护真机出片验收证据。

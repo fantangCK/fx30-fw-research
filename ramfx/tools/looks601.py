@@ -33,7 +33,7 @@ def snapshot(cp, capture):
     page, = capture.glob("cp_*_01328000.bin")
     chroma = page.read_bytes()
     require(len(chroma) == 4096, "Incomplete Chroma page")
-    header = (Path(__file__).resolve().parents[1] / "modules/features/cl-data.h").read_text()
+    header = (Path(__file__).resolve().parents[1] / "modules/cl-data.h").read_text()
     def read(address, length):
         return cp[address-CP_BASE:address-CP_BASE+length]
     stock = {MODE: read(MODE, 19*8), DESC: read(DESC, 45*28),

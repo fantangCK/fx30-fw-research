@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdatomic.h>
-#include "../modules/features/adc14.h"
+#include "../modules/adc14.h"
 #include "../modules/menu/sensor-shadow.inc"
 struct dma { int unused; };
 static unsigned char ram[0x440];
