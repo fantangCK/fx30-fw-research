@@ -278,7 +278,7 @@ static int adc_restore_selector(struct dma *d) {
         if (!lines(d, a[i], 4, line)) return -2;
         if (!memcmp(line, to+i*4, 4)) continue;
         if (memcmp(line, from+i*4, 4)) return -2;
-        memcpy(d->buf, to+i*4, 4);
+        for (unsigned j=0; j<4; ++j) d->buf[j] = to[i*4+j];
         barrier();
         if (transfer(1, d->phys, a[i], 4) || !lines(d, a[i], 4, line) || memcmp(line, to+i*4, 4)) return -3;
     }
