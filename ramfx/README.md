@@ -31,12 +31,16 @@ ramfx/
   modules/
     menu/         native-menu.c      RAMFX 原生菜单（RAW/Burst/Looks 两级 pseudo 嵌套）
     features/                         正式功能实现（RAW、Burst、Looks、OG、HD-OS 等）
+      camera/og-menu/                 OG 菜单与录制实现
+      camera/hd-os/                   HD-OS 实现
+      capture/playback/               回放与几何数据
   experiments/
     puremem/                         独立的纯内存录制设置实验
     rawgate/      wildcard-fx30.c    终端 RAW 门控实验件
   probes/
     cpprobe/      cp-probe.c         CP DMA 只读探针（CL-2 验证，QEMU 已结案：sen_dma 不通）
     layoutprobe/  probe-menu.c       QEMU-only 菜单布局探针
+  menu/diagnostics/                    菜单诊断与实验片段
   tools/          宿主侧分析脚本（内存扫描/gamma 桥梁/矩阵验证/菜单调查）
   evidence/       扫描样本、imlog、帧截图、侦察文档
   build-camera.sh  交叉编译（GLIBC ≤2.17 红线）
