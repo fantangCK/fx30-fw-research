@@ -104,6 +104,7 @@ static const struct rowdef {
 #endif
     [LV_VERSION] = {
         {"Fan Control", ACT_OPEN, LV_FAN, AV_ALWAYS},
+#ifdef RAMFX_ADC14_LAB
 #ifdef RAMFX_PARAMS_V6
         {"ADC14 Params V6", ACT_OPEN, LV_ADC14, AV_ALWAYS},
 #elif defined(RAMFX_PARAMS_V5)
@@ -118,6 +119,7 @@ static const struct rowdef {
         {"ADC14 Watch V8 (RO)", ACT_OPEN, LV_TRACE, AV_ALWAYS},
 #else
         {"Sensor Trace V9", ACT_OPEN, LV_TRACE, AV_ALWAYS},
+#endif
 #endif
 #endif
 #endif
@@ -147,8 +149,8 @@ static const struct rowdef {
     [LV_OG] = {
         {"Standard", ACT_OG_MODE, 0, AV_ALWAYS},
         {"4K OG+PB", ACT_OG_MODE, 1, AV_ALWAYS},
-        {"5.7K OG Beta", ACT_OG_MODE, 2, AV_ALWAYS},
-        {"HD OS Beta", ACT_OS_MODE, 1, AV_ALWAYS},
+        {"5.7K OG", ACT_OG_MODE, 2, AV_ALWAYS},
+        {"HD OS", ACT_OS_MODE, 1, AV_ALWAYS},
     },
     [LV_REC] = {
         {"Resolution", ACT_OPEN, LV_REC_RES, AV_ALWAYS},

@@ -267,7 +267,6 @@ static int replace_matrix(void *ctx, unsigned address, const u8 *expected,
     return !error && lines(d, address, size, line) && !memcmp(line, desired, size);
 }
 
-#ifdef RAMFX_ADC14_LAB
 static int adc_control(struct dma *d) { return ramfx_adc14_transaction(d, 1, read_matrix, replace_matrix); }
 static int adc_candidate(struct dma *d) { return ramfx_adc14_transaction(d, 2, read_matrix, replace_matrix); }
 static int adc_restore(struct dma *d) { return ramfx_adc14_transaction(d, 3, read_matrix, replace_matrix); }
