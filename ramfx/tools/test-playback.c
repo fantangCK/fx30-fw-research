@@ -5,7 +5,7 @@
 #else
 #define RAMFX_PB_FIXTURE
 #endif
-#include "../modules/menu/og4-playback.c"
+#include "../modules/menu/og/og4-playback.c"
 #include <assert.h>
 
 int main(int argc, char **argv)
@@ -108,3 +108,4 @@ int main(int argc, char **argv)
     puts("PASS stock, repeated transitions, undo, 19 mixed/unknown, guards, read failure");
 #endif
 }
+

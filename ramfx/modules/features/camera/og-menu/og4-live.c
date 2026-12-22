@@ -225,11 +225,11 @@ static int read_matrix(void *ctx, unsigned address, u8 *out, unsigned size)
 }
 
 #ifdef RAMFX_SENSOR_LAB
-#include "sensor-shadow.inc"
+#include "../../../menu/diagnostics/sensor-shadow.inc"
 #ifdef RAMFX_SENSOR_TRACE
-#include "sensor-trace.inc"
+#include "../../../menu/diagnostics/sensor-trace.inc"
 #ifdef RAMFX_PARAMS_V5
-#include "sensor-params.inc"
+#include "../../../menu/diagnostics/sensor-params.inc"
 #endif
 #endif
 static unsigned char sensor_result[7];
@@ -301,7 +301,7 @@ const char *ramfx_check_looks(void)
     return ramfx_cl_failure();
 }
 #elif defined(RAMFX_LOOK_CHECK)
-#include "look-check.inc"
+#include "../../menu/diagnostics/look-check.inc"
 const char *ramfx_check_looks(void)
 {
     return run_cp(-1, NULL) ? "Check Read Failed" : look_check_text;

@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
-#include "../modules/menu/look-check.inc"
+#include "../modules/menu/diagnostics/look-check.inc"
 
 static unsigned char cp[0x1330000];
 static unsigned fail;
@@ -38,3 +38,4 @@ int main(int argc, char **argv)
     assert(!strcmp(look_check_text, "MDCUG ++++! 0010C000"));
     puts("PASS FX30 stock, 5 mismatches, read failure");
 }
+

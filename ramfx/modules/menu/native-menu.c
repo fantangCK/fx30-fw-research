@@ -510,7 +510,7 @@ static int mode_slot(int og, int os)
 }
 
 #ifdef RAMFX_DIAGNOSTICS
-#include "pb-monitor.inc"
+#include "../features/capture/playback/pb-monitor.inc"
 #endif
 #ifdef RAMFX_SENSOR_LAB
 extern int ramfx_sensor_snapshot(unsigned char out[7]);

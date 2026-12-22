@@ -80,3 +80,4 @@ int main(void)
     assert(count == 1);
     puts("PASS OG slots and 96 recording combinations");
 }
+

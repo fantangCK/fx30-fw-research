@@ -15,7 +15,7 @@
 typedef uint8_t u8;
 typedef uint32_t u32;
 typedef uint64_t u64;
-#include "pb-data.h"
+#include "../capture/playback/pb-data.h"
 
 #define AVCAM_PHYS 0x401000000ULL
 #define AD_PAGE 0x1000UL
@@ -152,7 +152,7 @@ static int pb_data_pass1(struct pb_ctx *ctx)
 
 /* Return the observed state. Never normalize a partially changed image. */
 #ifdef RAMFX_PB_EXACT
-#include "pb-geometry.inc"
+#include "../../capture/playback/pb-geometry.inc"
 #endif
 static int pb_state(struct pb_ctx *ctx)
 {
@@ -322,9 +322,9 @@ static int pb_run(struct pb_ctx *ctx)
 #endif
 
 #ifdef RAMFX_AVDEC8K_TEST
-#include "avdec8k-test.inc"
+#include "../menu/diagnostics/avdec8k-test.inc"
 #ifdef RAMFX_PB_EXACT
-#include "pb-geometry-write.inc"
+#include "../../capture/playback/pb-geometry-write.inc"
 #endif
 #endif
 

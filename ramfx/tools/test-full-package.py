@@ -22,8 +22,9 @@ for label in ('RAW: Lossless','RAW: Compressed','RAW: Uncompressed','Burst: Hi+'
     assert label.encode() in module, label
 for old in (b'OGoff',b'OSoff',b'4K OG 50p'):
     assert old not in module, old
-rows = re.findall(r'\{(0x\w+),(0x\w+)\}', (base/'ramfx/modules/menu/pb-exact.h').read_text())
+rows = re.findall(r'\{(0x\w+),(0x\w+)\}', (base/'ramfx/modules/menu/playback/pb-exact.h').read_text())
 assert len(rows)==62
 assert b''.join(struct.pack('<II',int(a,16),int(b,16)) for a,b in rows) in module
 transport.selftest(package)
 print('PASS module, bound trigger, both parts, menu strings, geometry table, transport')
+

@@ -24,4 +24,4 @@ with TemporaryDirectory() as tmp:
                 if data[i:i+4] != av[off:off+4]:
                     out.append('    {0x%x,0x%08x},' % (off,struct.unpack_from('<I',data,i)[0]))
 out.append('};')
-(root/'modules/menu/pb-exact.h').write_text('\n'.join(out)+'\n')
+(root/'modules/features/capture/playback/pb-exact.h').write_text('\n'.join(out)+'\n')
