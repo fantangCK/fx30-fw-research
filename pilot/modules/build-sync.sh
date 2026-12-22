@@ -10,13 +10,16 @@ mkdir -p "$out"
 bash upstream/modules/menu_ui/build.sh "$out/pilot_menu_ui.so"
 bash modules/stills/build.sh "$out/pilot_stills.so"
 bash modules/opengate/build.sh "$out/pilot_opengate.so"
+for name in fan adc14 looks; do
+    bash "modules/$name/build.sh" "$out/pilot_$name.so"
+done
 cd "$out"
-for file in pilot_menu_ui.so pilot_stills.so pilot_opengate.so; do
+for file in pilot_menu_ui.so pilot_stills.so pilot_opengate.so pilot_fan.so pilot_adc14.so pilot_looks.so; do
     readelf -Ws "$file" | grep -w pilot_module_model_fx30 >/dev/null
     readelf -Ws "$file" | grep -w pilot_module_init >/dev/null
     versions=$(readelf -VW "$file" | grep -Eo 'GLIBC_[0-9.]+' | sort -u)
     [[ "$versions" == GLIBC_2.17 ]] || { echo "Unexpected $file ABI: $versions" >&2; exit 1; }
 done
-printf '%s\n' '{"modules":["pilot_menu_ui.so","pilot_stills.so","pilot_opengate.so"]}' > modules.json
-sha256sum modules.json pilot_menu_ui.so pilot_stills.so pilot_opengate.so > SHA256SUMS
+printf '%s\n' '{"modules":["pilot_menu_ui.so","pilot_stills.so","pilot_opengate.so","pilot_fan.so","pilot_adc14.so","pilot_looks.so"]}' > modules.json
+sha256sum modules.json pilot_menu_ui.so pilot_stills.so pilot_opengate.so pilot_fan.so pilot_adc14.so pilot_looks.so > SHA256SUMS
 sha256sum -c SHA256SUMS

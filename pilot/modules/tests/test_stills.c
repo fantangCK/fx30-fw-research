@@ -27,9 +27,14 @@ int main(void)
     primary=1; pick(0,0); pick(1,0); assert(!writes && options[0].value==2 && options[1].value==1);
     pick(0,-1); pick(1,6); assert(!writes);
     pick(0,1); assert(raw==1); pick(0,3); assert(raw==0);
+    pick(1,2); assert(!drive); pick(0,1);
     for (int i=2;i<=5;++i) { pick(1,i); assert(drive==1 && speed==(unsigned)i-2); }
+    pick(0,3); assert(raw==1);
     pick(1,1); assert(!drive && speed==3);
     pick(2,1); assert(raw==5 && !drive && speed==2 && !drive_saved && !first_raw);
+    drive=1; pick(1,1); pick(0,3); assert(raw==0 && !drive);
+    pick(2,1); assert(raw==5 && drive && !drive_saved && !first_raw);
+    drive=0;
     reject_speed=1; pick(1,2); assert(!drive && speed==2 && !drive_saved);
     reject_speed=0; pick(1,2); speed=1; unsigned before=writes;
     pick(2,1); assert(writes==before && drive && speed==1);

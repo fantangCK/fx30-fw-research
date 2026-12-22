@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for name in stills recording; do
+for name in stills recording fan probes; do
     cc -std=c11 -O2 -Wall -Wextra -Werror -DPILOT_MODEL_FX30 -I../../upstream/patch \
        -I../../upstream/modules/menu_ui "test_$name.c" -pthread -ldl -o "$tmp/$name"
     "$tmp/$name"

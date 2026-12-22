@@ -19,15 +19,7 @@ static struct {
     Setter set_raw, set_drive, set_speed;
 } camera;
 
-static int find_app(struct dl_phdr_info *info, size_t size, void *out)
-{
-    (void)size;
-    if (!info->dlpi_name) return 0;
-    const char *name = strrchr(info->dlpi_name, '/');
-    if (strcmp(name ? name + 1 : info->dlpi_name, "appFw.so")) return 0;
-    *(uintptr_t *)out = info->dlpi_addr;
-    return 1;
-}
+#include "../app_base.h"
 
 static int bind_camera(const PilotApi *api)
 {
@@ -108,6 +100,8 @@ static const char *change_raw(int idx)
     int before = raw_index();
     if (!before || idx < 1 || (size_t)idx >= COUNT(raw_values)) return "Check still / RAW slot";
     if (before == idx) return "Unchanged";
+    struct drive d;
+    if (!raw_values[idx] && (!read_drive(&d) || d.mode)) return "Select Single first";
     camera.set_raw(raw_values[idx]);
     int actual = raw_index();
     if (actual != idx) {
@@ -124,6 +118,7 @@ static const char *change_drive(int idx)
     if (!read_drive(&before) || idx < 1 || (size_t)idx >= COUNT(drive_labels))
         return "Check still / drive";
     struct drive target = {idx > 1, idx > 1 ? (uint32_t)idx - 2 : before.speed};
+    if (target.mode && camera.raw() == 0) return "Change RAW first";
     if (drive_matches(target)) return "Unchanged";
     if (!write_drive(target, 0))
         return write_drive(before, 1) ? "Failed, restored" : "Check drive manually";
@@ -138,11 +133,23 @@ static const char *restore(void)
     if (!drive_saved && !first_raw) return "No saved changes";
     if ((drive_saved && !drive_matches(last_drive)) || (first_raw && raw_index() != last_raw))
         return "State changed, refused";
+    if (drive_saved && first_drive.mode) {
+        if (first_raw == 3) return "Conflicting baseline";
+        if (camera.raw() == 0) {
+            if (!first_raw) return "Change RAW first";
+            camera.set_raw(raw_values[first_raw]);
+            if (raw_index() != first_raw) return "Check RAW manually";
+            first_raw = 0;
+            if (!drive_matches(last_drive)) return "Check drive manually";
+        }
+    }
+    if (first_raw == 3 && !drive_saved && drive_index() != 1) return "Select Single first";
     if (drive_saved) {
         if (!write_drive(first_drive, 1)) return "Check drive manually";
         drive_saved = 0;
     }
     if (first_raw) {
+        if (first_raw == 3 && drive_index() != 1) return "Select Single first";
         if (raw_index() != last_raw) return "Check RAW manually";
         camera.set_raw(raw_values[first_raw]);
         if (raw_index() != first_raw) return "Check RAW manually";
