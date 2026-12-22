@@ -231,7 +231,7 @@ static const uint8_t level_count[LEVEL_COUNT] = {
 #endif
     [LV_DIAG] = 6,
 #else
-    [LV_VERSION] = 3,
+    [LV_VERSION] = 2,
 #endif
     [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2, [LV_ADC14] = 5, [LV_RESET] = 2,
     [LV_RAW] = 3, [LV_BURST] = 5,
