@@ -289,7 +289,6 @@ int ramfx_adc14_change(unsigned mode)
     if (mode==4) return run_cp_session(0,NULL,adc_force_selector);
     return run_cp_session(0, NULL, mode == 1 ? adc_control : mode == 2 ? adc_candidate : adc_restore);
 }
-#endif
 
 #ifdef RAMFX_LOOK_TONE
 const char *ramfx_check_looks(void)
