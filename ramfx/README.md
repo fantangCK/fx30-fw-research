@@ -10,8 +10,11 @@
 - 切回 Compressed 时同时恢复 CP 表和两个 selector 字节
 - 重复选择当前 RAW 模式为幂等操作，不应出现 `RAW/ADC14 Unavailable`
 - 正式版不包含 Diagnostics、ADC14 Test、Sensor Trace，也不含 Beta 标签
+- Creative Look 启用 recovery：加载 RAMFX 前已有 Look 状态时，首次操作不应再出现 `Look Failed`
 
 正式包：`release/fx30-6.01-ramfx-formal/`
+
+最近正式包已完成 MSC 部署并返回 `TRIGGER_OK / PUBLISHED / completed`。
 
 ## 构建
 
