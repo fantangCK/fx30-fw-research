@@ -11,6 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.graphics.Color
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -180,7 +183,18 @@ class MainActivity : AppCompatActivity() {
     private fun appendLog(line: String) {
         runOnUiThread {
             if (tvLog.text.isNotEmpty()) tvLog.append("\n")
-            tvLog.append(line)
+            val success = line.contains("RAMFX IS LIVE IN CAMERA RAM") ||
+                line.contains("RAMFX 已成功导入相机 RAM")
+            val warning = line.contains("拔出电池") || line.contains("REMOVE THE BATTERY")
+            if (success || warning) {
+                val color = if (success) Color.rgb(76, 220, 145) else Color.rgb(255, 190, 90)
+                val styled = SpannableString(line).apply {
+                    setSpan(ForegroundColorSpan(color), 0, length, 0)
+                }
+                tvLog.append(styled)
+            } else {
+                tvLog.append(line)
+            }
             scrollLog.post { scrollLog.fullScroll(View.FOCUS_DOWN) }
         }
     }
@@ -301,7 +315,9 @@ class MainActivity : AppCompatActivity() {
                 session.connect()
                 session.removeChunked(scratchParts(pkg), pkg.trigger)
                 appendLog("[OK] Service-partition parts and trigger removed; nothing else was touched.")
-                appendLog("RAMFX lives only in camera RAM: power the camera OFF to unload the menu.")
+                appendLog("[NOTICE] RAMFX cannot be unloaded by this button because it is already resident in camera RAM.")
+                appendLog("[NOTICE] MUST REMOVE THE BATTERY to restore the camera. Power off, remove the battery, wait briefly, reinstall it, then reboot.")
+                appendLog("[提示] 必须拔出电池才能恢复。请关机，拔出电池，等待片刻后重新装回，再开机。仅关机不足以恢复。")
             } catch (e: Exception) {
                 appendLog("[ERROR] ${e.message}")
             } finally {
