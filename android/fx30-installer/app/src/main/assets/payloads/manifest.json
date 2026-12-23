@@ -1,0 +1,14 @@
+{
+  "model": "ILME-FX30",
+  "firmware": "6.01",
+  "payloads": [
+    {
+      "file": "ramfx-trigger.so",
+      "sha256": "08fd215c3397ed8c17168032b3e166b41765ec17376ae6aa373db429d1ac7306"
+    },
+    {
+      "file": "ramfx-menu.so",
+      "sha256": "121bc38878d27e0ca2c46c3945ca143c56c7a6f53d8f34fd5aa123219fe54817"
+    }
+  ]
+}
