@@ -75,3 +75,22 @@ git submodule update --init --recursive pilot/upstream
 | Restore Stock | 恢复当前模式的 CP/AP 改动。测试结束后核对原厂录制设置。 |
 
 HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL 不在本次模块验收范围。真机与 QEMU 测试构建分开，制品编译通过后仍需分别确认菜单、读回和恢复。真机样片另验。部署前核对 [Pilot SD 工具](sd.md)。
+
+## FX30 6.01 Pilot 分模块测试包
+
+在 WSL 的仓库根目录运行 `bash pilot/modules/tests/run.sh`，再设置 `PILOT_A6700_SYSROOT` 为 FX30 解包根目录，运行 `bash pilot/modules/build-sync.sh`。输出在 `pilot/local/sync/device/`，只包含模块、加载清单和校验文件，不含 Pilot 主程序。需先加载 `pilot_menu_ui.so`，其余按 `modules.json` 选择，不与旧 raw/burst/oversample 模块重复加载。
+
+| Pilot 模块 | 菜单与边界 |
+|---|---|
+| stills | RAW、Drive、Restore Still Settings。无压缩与连拍互斥，恢复时检查外部改动。 |
+| opengate | 沿用现有 Recording Setup、4K OG、HD OS、Restore Stock。未移植 5.7K 和机内回放修复。 |
+| fan | Fan Policy、Always Off 二次确认、Restore Fan。关闭风扇有过热风险；仅读回策略，不能保证 Still 常开。退出前恢复。 |
+| adc14 | 只读 CP 枚举表；A000 是候选，不代表当前帧位深。无强制写入。 |
+| looks | 只读对比 52 字节索引，不验证成像，不切换滤镜。 |
+
+各模块通过 PilotUiOption 注册；独立从 Pilot API 读取，不加载 RAMFX。宿主测试和交叉编译不代表真机验收。
+
+## RAMFX 同步基线
+
+RAMFX 的最新稳定行为约定已同步到 Pilot 测试模块，但两条线仍保持独立构建和独立 SO。对应关系、构建命令和边界见 [docs-ramfx-sync.md](docs-ramfx-sync.md)。Pilot 的 ADC14/Looks 模块仍是只读验证，不会复用 RAMFX 的 CP 写入逻辑。
+

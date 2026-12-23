@@ -34,7 +34,7 @@ python tools/fx30_tool.py --env
 
 需要英文界面时，运行 `python fx30.py --lang en`，或在主菜单选 **7** 切换语言。主菜单 **5** 管理 USB 驱动，**6** 提供 PDT 读写、快照恢复和离线补丁工具。
 
-- 主菜单 **8** 使用 [RAMFX R8 分块实验包](ramfx/README.md)。选 **1** 离线校验、**2** 真机导入、**3** 清理匹配的分块残留。R8 尚未真机验收。
+- 主菜单 **8** 使用 [RAMFX 正式 RAMFX 分块包](ramfx/README.md)。选 **1** 离线校验、**2** 真机导入、**3** 清理匹配的分块残留。正式包默认；debug 包仅用于诊断。
 - `python fx30.py export-ramfx <新目录>` 校验并导出完整分块包。
 
 ## 在 QEMU 里试用风扇菜单

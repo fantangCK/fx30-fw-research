@@ -1,7 +1,7 @@
 #include <assert.h>
 #define RAMFX_CL_RB_TEST
 #define RAMFX_CL_DIAG
-#include "../modules/features/cl.c"
+#include "../modules/cl.c"
 
 static unsigned reads, bad_map;
 static int sample(void *ctx, unsigned addr, unsigned char *out, unsigned size)

@@ -183,7 +183,7 @@ def validate_u0d():
 def inspect_lmat(capture):
     """Identify R7 table contents independently of the menu's cached selection."""
     data = read_lmat(capture)
-    header = (Path(__file__).resolve().parents[1] / 'r7-candidate/modules/features/cl-data.h').read_text()
+    header = (Path(__file__).resolve().parents[1] / 'r7-candidate/modules/cl-data.h').read_text()
     stock = spec_bytes(header, 'stock_indices', 52)
     index = data[0xa5e:0xa5e + len(stock)]
     aux = b''.join(data[pos:pos + LMAT_BYTES] for pos in

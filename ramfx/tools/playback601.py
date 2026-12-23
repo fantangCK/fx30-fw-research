@@ -300,3 +300,4 @@ for kind, field, flag, expected in [(15, 17, 1, 11), (0, 17, 0, 12),
         slot = caller_cpu.reg_read(X+23)
         assert slot == int(field == 17)
     print("input0c/input10/flag -> generated54/slot", kind, field, flag, generated, slot)
+

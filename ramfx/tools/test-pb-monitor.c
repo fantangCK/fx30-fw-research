@@ -23,7 +23,7 @@ static void *lookup(void *h,const char *s) {
 #define dlopen(path,flags) ((void*)1)
 #define dlsym lookup
 #define dlclose(h) ((void)0)
-#include "../modules/menu/pb-monitor.inc"
+#include "../modules/menu/playback/pb-monitor.inc"
 int main(void) {
     struct pb_summary r={0};
     pb_sample(&r,0,0,0);
@@ -60,3 +60,4 @@ int main(void) {
         puts(lines[4]);puts(lines[5]);
     }
 }
+
