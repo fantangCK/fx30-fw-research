@@ -8,13 +8,17 @@
 
 - 使用 exFAT SD 卡，确认识别到的读卡器盘符。示例使用 `F:/`，不要照抄。
 - 从可信来源取得与相机型号、固件版本、Pilot 框架匹配的 `.so` 和发布方 SHA-256。哈希只能证明文件内容，不能证明兼容性。
-- 真机使用 `/pilot/modules.json`，模块放在 `/pilot/` 下。QEMU 专用的 `MODULES.JSN`、`MENUUI.SO` 或测试镜像不要用于真机。
+- 真机使用 `/pilot/modules.json`，所有 `.so` 平铺放在 `/pilot/` 下（相机 loader 不支持子目录）。推荐用 `pilot/modules/build-sync.sh` 生成完整包；它同时生成 `modules.meta.json`，按 RAMFX/stills、RAMFX/video、硬件、诊断分组，但该文件只供人和工具读取。QEMU 专用的 `modules.jsn`、`menuui.so` 或测试镜像不要用于真机。
 
 ```bash
 git submodule update --init --recursive pilot/upstream
 python pilot/fx30_pilot.py doctor
 python pilot/fx30_pilot.py plan
 ```
+
+## SD 卡模块分组
+
+完整包的菜单顺序固定为：`menu_ui` → RAMFX/stills（RAW、连拍、卡速、静态）→ RAMFX/video（Open Gate、HD oversampling、Creative Look）→ hardware（风扇、ADC14）→ diagnostics（固件校验）。这些模块仍是独立 `.so`，坏掉时可以按文件单独回退；不要把 ramfx 的实验探针、QEMU observer 或 `ramfx.so` 直接拷到 Pilot 卡。
 
 ## 部署模块
 
