@@ -30,3 +30,8 @@ qemu/kit/**/__pycache__/
 /ramfx/evidence/local/
 /ramfx/prebuilt/fx30-6.01-old/
 /tools/adc14/state.json
+# Android/Gradle local state and generated outputs
+android/**/.gradle/
+android/**/build/
+android/**/local.properties
+android/**/.idea/
