@@ -1,4 +1,5 @@
-// FX30 6.01 PAL 25p/50p. Recording changes run on the native UI thread.
+#include "../video-rates.h"
+// FX30 6.01 NTSC 23.98/29.97p and PAL 25p/50p. Recording changes run on the native UI thread.
 // The user changes mode with MODE. Never start/restart Movie from a callback.
 #include "../../features.h"
 #include <stdint.h>
@@ -19,19 +20,23 @@ static int mode_id(void){
 }
 int ramfx_og_region(void){return (int)value(0x293dc78);}
 struct quality_spec { unsigned rate,qget,qset,count; const unsigned *values; };
+static const unsigned quality24[]={22,18,16};
 static const unsigned quality25[]={22,18,14},quality50[]={8,13},qualityhs50[]={12,21,26};
 static int quality_spec(struct quality_spec *s){
     unsigned format=get(0x1de69f4);
     if(format==7){
         s->rate=get(0x1de72f4);
-        if(s->rate==1 && !ramfx_og57_selected()){
+        if(!ramfx_og_rate_ok(ramfx_og_region(),s->rate,ramfx_og57_selected()))return -74;
+        if(s->rate==4){
+            s->qget=0x1de7894;s->qset=0x1e4a464;s->count=3;s->values=quality24;
+        }else if(s->rate==1){
             s->qget=0x1de77a4;s->qset=0x1e4a55c;s->count=2;s->values=quality50;
-        }else if(s->rate==3){
+        }else if(s->rate==2 || s->rate==3){
             s->qget=0x1de781c;s->qset=0x1e4a4e0;s->count=3;s->values=quality25;
         }else return -74;
         return 0;
     }
-    if(format==6){
+    if(format==6 && ramfx_og_region()==1){
         if(ramfx_og57_selected())return -73;
         s->rate=get(0x1de727c);
         if(s->rate!=1)return -74;
@@ -42,7 +47,7 @@ static int quality_spec(struct quality_spec *s){
 }
 static int profile(void){
     if(ramfx_os_state()!=0)return -82;
-    if(ramfx_og_region()!=1)return -79;
+    if((unsigned)ramfx_og_region()>1)return -79;
     unsigned expo=value(0x294e2c0);
     if(expo==2 || expo==~0u)return -71;
     if(get(0x1de976c)!=1)return -72;
@@ -95,7 +100,8 @@ static int apply_impl(int enable,int want57){
 int ramfx_og_apply(int enable){return apply_impl(enable,0);}
 int ramfx_og_apply57(int enable){return apply_impl(enable,1);}
 int ramfx_og_quality(int choice,int apply){
-    if(choice<0 || ramfx_og_mode()!=RAMFX_OG_S4K)return 0;
+    int mode=ramfx_og_mode();
+    if(choice<0 || (mode!=RAMFX_OG_S4K && mode!=RAMFX_OG_57K))return 0;
     struct quality_spec s;
     if(quality_spec(&s) || (unsigned)choice>=s.count)return 0;
     unsigned q=s.values[choice];

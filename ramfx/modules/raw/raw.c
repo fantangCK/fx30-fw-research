@@ -1,6 +1,12 @@
 #include "../features.h"
 #include "../capture/still-abi.h"
 #include <stdio.h>
+/* FX30 6.01 File Format (0x386), separate from RAW File Type (0x387). */
+uint32_t ramfx_still_format(uintptr_t base)
+{
+    return ((get_fn)(base + 0x1e31428))();
+}
+
 uint32_t ramfx_raw_available(uintptr_t base)
 {
     return still_mode(base) && ((get_fn)(base + 0x1de42d0))();

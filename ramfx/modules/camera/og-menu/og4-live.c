@@ -4,6 +4,9 @@
 #include <string.h>
 #include "og-output-cp.c"
 #include "og4-data.h"
+#include "og-ntsc.h"
+extern int ramfx_og_region(void);
+static int sensor_region=-1;
 #include "og57-data.h"
 /* Blob selection is latched: it may only change while nothing is applied,
  * so a restore always uses the same tables as the matching apply. */
@@ -16,6 +19,8 @@ static unsigned sel_end(void){return og57_sel?END57:END;}
 static const u8 *sel_packed(void){return og57_sel?packed57:packed;}
 int ramfx_og57_select(int on){
     if(ramfx_og4_owned())return -1;
+    sensor_region=ramfx_og_region();
+    if((unsigned)sensor_region>1)return -1;
     og57_sel=!!on;
     return 0;
 }
@@ -67,6 +72,46 @@ static u8 *fetch(struct dma *d,u32 a,u32 n){
     return pointer(a)&&lines(d,a&~63u,((a&63)+n+63)&~63u,line)?line+(a&63):NULL;
 }
 static const u8 *offsets;
+#ifdef RAMFX_OG_MSC_TEST
+/* FW 6.01, 46d2ec/46d300. Sequential samples, not a crash history. */
+/* Diagnostic reads only. Keep full-line equality for all patch transactions. */
+static int refresh_field(struct dma *d,u32 addr,unsigned off,unsigned len,u32 *value){
+    u8 first[64],second[64];
+    for(unsigned pass=0;pass<2;pass++){
+        for(unsigned i=0;i<64;i++)d->buf[i]=pass?(u8)~first[i]:0xa5;
+        barrier();
+        if(transfer(0,addr,d->phys,64))return -1;
+        barrier();
+        for(unsigned i=0;i<64;i++)(pass?second:first)[i]=d->buf[i];
+    }
+    if(memcmp(first+off,second+off,len))return -2;
+    *value=first[off];
+    if(len==4)*value=word(first+off);
+    if(len==2)*value|=(u32)first[off+1]<<8;
+    int changed=memcmp(first,second,64)!=0;
+    /* 46d424: sequence reference; 46d496: last successful L0 output. */
+    if(addr==0x01571dc0){
+        if(memcmp(first+0x28,second+0x28,4))changed|=2;
+        if(memcmp(first+0x3c,second+0x3c,4))changed|=4;
+    }
+    return changed;
+}
+static int refresh_sample(struct dma *d){
+    u32 count,flags;
+    int r=refresh_field(d,0x01571dc0,0x34,4,&count);
+    if(r<0)return r==-1?-2:-3;
+    if(count>0xffff)return -4;
+    int f=refresh_field(d,0x0155d500,0x2f,1,&flags);
+    if(f<0)return f==-1?-5:-6;
+    /* 46d476 sets the transient request, 46d484 sets its companion. */
+    u32 lost;
+    int l=refresh_field(d,0x01615400,0x11,2,&lost);
+    if(l<0)return l==-1?-7:-8;
+    unsigned bits=(!!(lost&255)) | ((!!(lost>>8))<<1);
+    return (int)((count<<8)|flags|((r&1)<<24)|(f<<25)|((r>>1)<<26)|(bits<<28));
+}
+int ramfx_refresh_sample(void){return run_cp_session(0,NULL,refresh_sample);}
+#endif
 static int layout(struct dma *d){
     u8 *p=raw;
     for(int i=0;i<9;i++){
@@ -80,11 +125,15 @@ static int layout(struct dma *d){
        !(q=fetch(d,word(q),24)))return 0;
     u32 n=word(q+4),ids=word(q+8),base=word(q+16);
     if(!n || n>64 || !pointer(base) || base+352*n>0x10000000 || !(q=fetch(d,ids,n*4)))return 0;
+    /* Restore with the same timing table even if the UI has changed. */
+    int region=ramfx_og4_owned()?sensor_region:ramfx_og_region();
+    if((unsigned)region>1)return 0;
     for(int r=9;r<14;r++,p+=52){
         int found=0;
         for(u32 j=0;j<n;j++)if(word(q+j*4)==word(p)){
             if(found++)return 0;
-            rows[r]=(struct row){base+j*352,24,p+4,p+28};
+            const u8 *rec=region?p+4:ntsc_records[r-9];
+            rows[r]=(struct row){base+j*352,24,rec,rec+24};
         }
         if(!found)return 0;
     }

@@ -100,7 +100,11 @@ static const struct profile {
     {OG,HS4K,PAL,RATE50,&hs50og,"OG HS 4K 50p Quality"},
     {HS_AP,HS4K,NTSC,RATE24,&hs24,"HS 4K 23.98p AP Quality"},
     {HD_OS,SHD,NTSC,RATE60,&hd50,"HD OS 59.94p Quality"},
-    {HD_OS,SHD,PAL,RATE50,&hd50,"HD OS 50p Quality"}
+    {HD_OS,SHD,PAL,RATE50,&hd50,"HD OS 50p Quality"},
+    {OG,S4K,NTSC,RATE30,&s25,"OG S 4K 29.97p Quality"},
+    {HD_OS,SHD,NTSC,RATE24,&hd24,"HD OS 23.98p Quality"},
+    {HD_OS,SHD,NTSC,RATE30,&hd25,"HD OS 29.97p Quality"},
+    {HD_OS,SHD,PAL,RATE25,&hd25,"HD OS 25p Quality"}
 };
 
 static const struct profile *profile(unsigned id)
@@ -110,7 +114,8 @@ static const struct profile *profile(unsigned id)
 
 unsigned ramfx_quality_match(int og, int os, unsigned format, unsigned region, unsigned rate)
 {
-    if (og < 0 || og > RAMFX_OG_HS_AP || os < 0 || (os && og)) return 0;
+    if (og < 0 || og > RAMFX_OG_57K || os < 0 || (os && og)) return 0;
+    if (og == RAMFX_OG_57K && rate <= RATE50) return 0;
     unsigned mode = og == RAMFX_OG_HS_AP ? HS_AP : og ? OG : os ? HD_OS : STOCK;
     for (unsigned i = 0; i < sizeof(profiles)/sizeof(*profiles); ++i) {
         const struct profile *p = profiles + i;

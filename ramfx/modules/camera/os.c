@@ -1,3 +1,4 @@
+#include "./video-rates.h"
 #include "../features.h"
 #include <stddef.h>
 
@@ -51,7 +52,7 @@ const char *ramfx_os_select_current(uintptr_t base, int enable)
         if (*expo==2) return "Exit S&Q";
         if (*mode!=1) return "Switch to Movie";
         if (((getter)(base+0x1de69f4u))()!=8) return "Use XAVC-S-HD";
-        if (!region || *region>1 || ((getter)(base+0x1de736cu))()!=*region)
+        if (!region || *region>1 || !ramfx_hd_os_rate_ok(*region, ((getter)(base+0x1de736cu))()))
             return "Check HD Rate";
     }
 #endif

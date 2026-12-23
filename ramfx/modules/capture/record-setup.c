@@ -170,7 +170,7 @@ static int still_or_movie(uintptr_t b)
 
 const char *ramfx_record_apply(uintptr_t b,const struct ramfx_record_state *start,unsigned f,unsigned rate)
 {
-    if(ramfx_og_active() || ramfx_os_state())return "Set OG and OS to Stock first";
+    if(ramfx_og_active() || ramfx_os_state())return "Use Standard";
     if(!b || !still_or_movie(b)) return "Switch to Still or Movie";
     struct ramfx_record_state now;
     if(!ramfx_record_read(b,&now) || !start || now.region!=start->region ||

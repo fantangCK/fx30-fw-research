@@ -19,9 +19,9 @@ const char *ramfx_og_select(int enable)
     case -71: return "Exit S&Q";
     case -72: return "Turn proxy off first";
     case -73: return "Set XAVC S/HS 4K first";
-    case -74: return "Set native 25p/50p first";
+    case -74: return "Check Frame Rate";
     case -75: return "Select native OG Quality";
-    case -79: return "PAL only";
+    case -79: return "Check Region";
     case -80: return ramfx_og4_failure();
     case -85: return "OG guard unavailable";
     case -86: return "OG guard restore failed";

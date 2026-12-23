@@ -19,8 +19,22 @@ static int l16_read(struct dma *d,u8 line[64],int full){
             sample[j]=b;
         }
     }
-    if(memcmp(sample+60,guards[0].stock,8)){l16_detail="L16 G1";return -2;}
-    if(memcmp(sample+72,guards[1].stock,4)){l16_detail="L16 G2";return -2;}
+    if(memcmp(sample+60,guards[0].stock,8)){
+        fprintf(stderr,"FX30_RAMFX_L16_GUARD addr=%#x actual=",LBASE-4);
+        for(unsigned i=60;i<68;i++)fprintf(stderr,"%02x",sample[i]);
+        fprintf(stderr," expected=");
+        for(unsigned i=0;i<8;i++)fprintf(stderr,"%02x",guards[0].stock[i]);
+        fprintf(stderr,"\n");
+        l16_detail="L16 G1";return -2;
+    }
+    if(memcmp(sample+72,guards[1].stock,4)){
+        fprintf(stderr,"FX30_RAMFX_L16_GUARD addr=%#x actual=",LBASE+8);
+        for(unsigned i=72;i<76;i++)fprintf(stderr,"%02x",sample[i]);
+        fprintf(stderr," expected=");
+        for(unsigned i=0;i<4;i++)fprintf(stderr,"%02x",guards[1].stock[i]);
+        fprintf(stderr,"\n");
+        l16_detail="L16 G2";return -2;
+    }
     memcpy(line,sample+64,64);
     return 0;
 }

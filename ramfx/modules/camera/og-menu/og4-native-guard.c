@@ -1,3 +1,4 @@
+#include "../video-rates.h"
 /* R7 recording guard. Restrict native setters and hide PAL 100p while OG owns recording. */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -76,12 +77,10 @@ static void hook_format_set(unsigned value)
     original_format_set(value);
 }
 extern int ramfx_og57_selected(void);
+extern int ramfx_og_region(void);
 static int rate_allowed(unsigned value)
 {
-    /* PAL OG profiles currently implemented by this build: 50p and 25p.
-       The 5.7K state covers 25p only. */
-    if(ramfx_og57_selected())return value==3;
-    return value==1 || value==3;
+    return ramfx_og_rate_ok(ramfx_og_region(), value, ramfx_og57_selected());
 }
 static void hook_s4k_rate_set(unsigned value)
 {
