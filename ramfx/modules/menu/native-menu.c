@@ -348,7 +348,7 @@ static uint32_t quality_available(void) { return ramfx_quality_current(app_base)
 extern int ramfx_og57_selected(void);
 #ifdef RAMFX_QEMU_PLAYBACK
 #ifdef RAMFX_PB_EXACT
-/* 5.7K is recording-only. Treat an uncertain restore as incomplete. */
+/* 4K OG always pairs with PB; 50p stability is intentionally not gated. */
 static int playback_matches(int is57)
 {
     return !playback_uncertain && (is57 ? playback_state<=0 : playback_state==1);
@@ -465,15 +465,10 @@ static int supports_og57(const struct ramfx_record_state *v)
     return v->region == 1 && v->format == 7 && v->rate == 3;
 }
 
-/* Experiment changes the recording context only, never the clip rate. */
+/* PAL XAVC S 4K: 50p is supported only by the 4K recording profile. */
 static int playback_record_ok(const struct ramfx_record_state *v, int is57)
 {
-#ifdef RAMFX_PB_TEST2
-    if (!is57 && v->region==1 && v->format==7 && v->rate==1) return 1;
-#else
-    (void)is57;
-#endif
-    return supports_og57(v);
+    return supports_og57(v) || (!is57 && v->region==1 && v->format==7 && v->rate==1);
 }
 
 /* Read-only policy shared by display and confirmation. */
@@ -495,8 +490,12 @@ static const char *mode_block(unsigned slot, int og, int os,
         return NULL;
     }
 #ifdef RAMFX_HD_OS
-    if (slot == 3 && v->region <= 1 && v->format == 8 && v->rate == v->region)
+    if (slot == 3) {
+        if (v->format != 8) return "Use XAVC-S-HD";
+        if (v->region > 1) return "Check Region";
+        if (v->rate != v->region) return v->region ? "Use HD 50p" : "Use HD 59.94p";
         return NULL;
+    }
 #endif
     return "Unsupported";
 }
@@ -643,6 +642,9 @@ static void snapshot_labels(void)
                 snprintf(rec_label,sizeof(rec_label),"Frame Rate: %s",ramfx_record_rate_label(current.rate));
                 label=rec_label;
             }
+        } else if (r->action==ACT_QUALITY) {
+            label=ramfx_quality_label(quality_profile,r->value);
+            active=ramfx_quality_selected(app_base,quality_profile,r->value);
         } else if (r->action==ACT_REC_PICK) {
             unsigned val=rec_items[i];
             if (cur_level==LV_REC_RES) {
@@ -1168,15 +1170,7 @@ static uint32_t confirm(void *ctrl, void *event)
         finish_action(ctrl,slot,ramfx_quality_apply(app_base,quality_profile,r->value));
         return 1;
     case ACT_RAW:
-#ifdef RAMFX_DIAGNOSTICS
-        /* Debug-only: allow Uncompressed + burst for sensor/throughput testing. */
-#else
-        if (!r->value && !ramfx_burst_selected(app_base,4)) {
-            record_notice(slot,"Use Single");
-            return 1;
-        }
-#endif
-        int raw_ok = ramfx_raw_available(app_base) &&
+int raw_ok = ramfx_raw_available(app_base) &&
             (ramfx_raw_selected(app_base,r->value) || ramfx_raw_select(app_base,r->value));
         if (raw_ok) {
             /* Single-shot Uncompressed/Lossless request A000; Compressed restores Stock. */
@@ -1186,13 +1180,7 @@ static uint32_t confirm(void *ctrl, void *event)
         finish_action(ctrl,slot,raw_ok ? NULL : "RAW/ADC14 Unavailable");
         return 1;
     case ACT_BURST:
-#ifndef RAMFX_DIAGNOSTICS
-        if (r->value!=4 && ramfx_raw_selected(app_base,0)) {
-            record_notice(slot,"Use Compressed");
-            return 1;
-        }
-#endif
-        finish_action(ctrl,slot,ramfx_burst_available(app_base) &&
+finish_action(ctrl,slot,ramfx_burst_available(app_base) &&
             (ramfx_burst_selected(app_base,r->value) || ramfx_burst_select(app_base,r->value))
             ? NULL : "Drive Unavailable");
         return 1;

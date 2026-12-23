@@ -28,7 +28,7 @@ const char *ramfx_os_select(int enable)
         os_state = -1;
         return "Cold boot required";
     }
-    return "HD OS failed; see log";
+    return "HD OS Failed";
 #else
     (void)enable;
     return "HD OS unavailable";
@@ -41,16 +41,18 @@ const char *ramfx_os_select_current(uintptr_t base, int enable)
     (void)base;
 #else
     if (enable) {
-        if (!base) return "HD OS unavailable";
+        if (!base) return "Restart Required";
         typedef unsigned (*getter)(void);
         typedef const unsigned *(*cell)(void);
         const unsigned *mode=((cell)(base+0x293c9e4u))();
         const unsigned *expo=((cell)(base+0x294e2c0u))();
         const unsigned *region=((cell)(base+0x293dc78u))();
-        if (!mode || !expo || *mode!=1 || *expo==2) return "Use ordinary Movie mode";
-        if (((getter)(base+0x1de69f4u))()!=8) return "Set XAVC S HD first";
+        if (!mode || !expo) return "Mode Read Failed";
+        if (*expo==2) return "Exit S&Q";
+        if (*mode!=1) return "Switch to Movie";
+        if (((getter)(base+0x1de69f4u))()!=8) return "Use XAVC-S-HD";
         if (!region || *region>1 || ((getter)(base+0x1de736cu))()!=*region)
-            return "Set native HD 59.94p / 50p";
+            return "Check HD Rate";
     }
 #endif
     return ramfx_os_select(enable);
