@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FX30 RAMFX Installer</string>
+    <string name="subtitle">MSC RAM Loader · Sony ILME-FX30 FW 6.01</string>
+    <string name="btn_load">Load Project FX30 RAMFX Installer</string>
+    <string name="btn_clean">Clean /tmp/jiritsu</string>
+    <string name="btn_restore">Unload RAMFX / restore session</string>
+    <string name="btn_selftest">Offline Self-Test</string>
+    <string name="checklist_title">Before Plugging USB-C OTG</string>
+    <string name="checklist_body">1. Camera Menu → Setup → USB → USB Power Supply: OFF (prevents phone OTG brownout)\n2. USB Connection Mode → Mass Storage (MSC)\n3. Cold-boot camera with Mode Dial on Photo / Stills (not Movie)\n4. On first run, tap Allow twice (MSC 0E76 &amp; Service 0336) and check Always.</string>
+</resources>

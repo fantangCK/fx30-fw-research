@@ -35,3 +35,8 @@ android/**/.gradle/
 android/**/build/
 android/**/local.properties
 android/**/.idea/
+android/**/.kotlin/
+android/fx30-installer/backup-*/
+android/fx30-installer/*.log
+android/fx30-installer/*.jks
+android/fx30-installer/*.keystore
