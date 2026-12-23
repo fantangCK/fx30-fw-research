@@ -6,7 +6,7 @@ static inline unsigned ramfx_raw_adc_mode(uintptr_t base)
 {
     /* 0x43f4c58 + n*0x98: RAW, RAW & JPEG, RAW & HEIF, JPEG, HEIF.
      * Unknown formats must never opt into A000. */
-    if (ramfx_raw_available(base) && ramfx_burst_selected(base, 4) &&
+    if (ramfx_raw_available(base) &&
         ramfx_still_format(base) <= 2 &&
         (ramfx_raw_selected(base, 0) || ramfx_raw_selected(base, 1)))
         return 4;

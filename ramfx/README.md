@@ -48,7 +48,7 @@ Stage: completed
 
 ## 真机验收
 
-1. 先设置 `Lossless`，加载 RAMFX 后不重新点击，确认 ADC14 为 `A000/A000`。
+1. 先设置 `Lossless`，加载 RAMFX 后不重新点击；若相机以 RAW+Burst 启动，RAMFX 会先切到 Single，再确认 ADC14 为 `A000/A000`。
 2. 切换 `Compressed`，确认恢复 `Stock A000/A100`。
 3. 再切回 `Lossless` 或 `Uncompressed`，确认仍为 `A000/A000`。
 4. 进行实际拍摄并检查 ARW；QEMU 只能验证菜单和内存路径，不能替代真机出片验证。

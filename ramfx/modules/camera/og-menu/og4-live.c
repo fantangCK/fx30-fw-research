@@ -336,20 +336,24 @@ static int adc_restore_selector(struct dma *d) {
 static int adc_restore(struct dma *d) {
     int rc = ramfx_adc14_transaction(d, 3, read_matrix, replace_matrix);
     if (rc < 0) return rc;
-    return adc_restore_selector(d);
+    /* Matrix restoration may have written already. Never retry this phase. */
+    rc = adc_restore_selector(d);
+    return rc == -2 ? -3 : rc;
 }
 static int adc_force_selector(struct dma *d) {
     static const unsigned a[]={0x457314u,0x4aaa9cu};
     static const unsigned char from[]={0x4f,0xf4,0x21,0x45,0x4f,0xf4,0x21,0x46};
     static const unsigned char to[]={0x4f,0xf4,0x20,0x45,0x4f,0xf4,0x20,0x46};
     unsigned char line[8];
+    int wrote = 0;
     for(unsigned i=0;i<2;++i) {
-        if(!lines(d,a[i],4,line)) return -2;
+        if(!lines(d,a[i],4,line)) return wrote ? -3 : -2;
         /* Idempotent: Uncompressed and Lossless both request A000. */
         if(!memcmp(line,to+i*4,4)) continue;
-        if(memcmp(line,from+i*4,4)) return -2;
+        if(memcmp(line,from+i*4,4)) return -3;
         for(unsigned j=0;j<4;++j) { d->buf[j]=to[i*4+j]; }
         barrier();
+        wrote = 1;
         if(transfer(1,d->phys,a[i],4)||!lines(d,a[i],4,line)||memcmp(line,to+i*4,4)) return -3;
     }
     return 1;

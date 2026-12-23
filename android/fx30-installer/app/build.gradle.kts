@@ -11,8 +11,8 @@ android {
         applicationId = "com.fx30.ramfx"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1-pre2"
+        versionCode = 4
+        versionName = "1.0.1-prebuilt"
     }
 
     buildTypes {
@@ -54,3 +54,5 @@ android.sourceSets["main"].assets.setSrcDirs(listOf(formalAssets))
 
 tasks.withType<Test>().configureEach { inputs.files(formalAssets) }
 tasks.named("preBuild") { dependsOn(formalAssets) }
+
+

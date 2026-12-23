@@ -1,11 +1,14 @@
-# RAMFX v1.0.1-pre2 · Sony ILME-FX30 6.01
+# RAMFX v1.0.1-prebuilt · Sony ILME-FX30 6.01
 
-Android 安装包：`ramfx-pre2-debug.apk`（debug 签名，versionCode 2）。仅用于 FX30 6.01。此版本为预发布，非索尼官方固件。
+APK: `ramfx-prebuilt-debug.apk`，versionCode 4。仅用于 FX30 6.01，debug 签名，非索尼官方固件。
 
-- 修正 NTSC / PAL 的 L5 表选择，恢复时沿用启用时的制式。4K OG 保留 PB_EXACT。
-- XAVC S 4K OG：NTSC 23.98/29.97p，PAL 25/50p。59.94p OG 曾出现重启，已禁用，未绕过保护机制。
-- 5.7K OG：NTSC 23.98/29.97p，PAL 25p。HD OS 独立支持 NTSC 23.98/29.97/59.94p、PAL 25/50p。以上均为菜单允许范围，不代表各档均已实拍验证。
-- RAW ADC：加载时若 RAW 可用则同步一次，在 RAMFX 选择 RAW Type 时重新同步并校验，不启动后台轮询。仅单张且包含 RAW 输出的未压缩/无损格式请求 A000，不代表已验证实际 ADC 位深。
-- APK 不含 MSC 刷新诊断入口。已通过离线测试与打包校验，尚未完成本版 APK 到相机的端到端实拍验证。此前用户反馈 23.98p 可用；29.97p 和其他扩展组合仍需验证。请先备份素材，避免用于重要拍摄。OG 应在 Still 模式下启用，关闭 Proxy 和 S&Q；避免机内回放 OG 素材。
+- 修复 RAW + Burst 开机时 ADC14 不生效：检测到 Uncompressed/Lossless RAW 后，先通过原厂 Burst setter 切换为 Single，回读确认后再应用 ADC14 A000。
+- 加载阶段首次同步失败最多重试 3 次，每次间隔 250ms；写入或回读失败不盲目重复写入。
+- RAW Type 手动切换仍会立即同步并校验；不再启动后台 RAW 轮询线程。
+- 4K OG 59.94p 保持禁用；4K OG NTSC 23.98/29.97p、PAL 25/50p；5.7K 限制 30p 及以下；HD OS 独立保留原有开放范围。
+- APK 包含正式 RAMFX 模块和 MSC 分片资源。
 
-APK SHA-256: `24f4d7adbfd85b175632dc028814e1a42aff9a2e3a6b074afc96df94ab0076eb`
+验证：Android 单元测试通过，MSC 自检通过，APK v2 签名验证通过。RAW+Burst 自动切 Single 需要在真机上验证。
+
+APK SHA-256: `b66a07188398c463773505f32f073b25e79ea05260ef938a5622cd5d52e3c16d`
+

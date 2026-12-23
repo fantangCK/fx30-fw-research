@@ -272,13 +272,33 @@ static int list_closing;
 static void *view_owner;
 static uintptr_t app_base;
 /* Event-driven only: service initialization and explicit RAW Type selection. */
-static int sync_raw_adc(void)
+static int sync_raw_adc(int loading)
 {
-    if (!ramfx_raw_available(app_base)) return 0;
-    unsigned mode = ramfx_raw_adc_mode(app_base);
-    int rc = ramfx_adc14_change(mode);
-    MENU_LOG("FX30_RAMFX_ADC14 mode=%u rc=%d\n", mode, rc);
-    return rc == 1;
+    unsigned target = 0;
+    for (unsigned attempt = 0; attempt < (loading ? 3u : 1u); ++attempt) {
+        if (attempt) usleep(250000);
+        if (!ramfx_raw_available(app_base)) {
+            if (target) return 0; /* Mode changed while waiting. */
+            continue;
+        }
+        unsigned mode = ramfx_raw_adc_mode(app_base);
+        if ((target && target != mode) || !ramfx_raw_available(app_base)) return 0;
+        /* A000 is a single-shot RAW path. Cameras can boot with RAW+Burst
+         * already selected; normalize that native state before the CP write. */
+        if (mode == 4 && !ramfx_burst_selected(app_base, 4)) {
+            if (!ramfx_burst_select(app_base, 4) || !ramfx_burst_selected(app_base, 4)) {
+                MENU_LOG("FX30_RAMFX_ADC14 single_normalize_failed\n");
+                return 0;
+            }
+        }
+        target = mode;
+        int rc = ramfx_adc14_change(mode);
+        MENU_LOG("FX30_RAMFX_ADC14 try=%u mode=%u rc=%d\n", attempt+1, mode, rc);
+        if (rc == 1) return 1;
+        /* Modes 3/4: only session setup and pre-write read failures are safe. */
+        if (rc != -1 && rc != -2) return 0;
+    }
+    return 0;
 }
 static _Alignas(8) unsigned char action_rows[SLOT_COUNT][0xa0];
 static _Alignas(8) unsigned char paint_rows[SLOT_COUNT][0xa0];
@@ -1203,7 +1223,7 @@ static uint32_t confirm(void *ctrl, void *event)
     case ACT_RAW: {
         int raw_ok = ramfx_raw_available(app_base) &&
             (ramfx_raw_selected(app_base,r->value) || ramfx_raw_select(app_base,r->value));
-        if (raw_ok) raw_ok = sync_raw_adc();
+        if (raw_ok) raw_ok = sync_raw_adc(0);
         finish_action(ctrl,slot,raw_ok ? NULL : "RAW/ADC14 Unavailable");
         return 1;
     }
@@ -1787,7 +1807,7 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
 
     puremem_rc = ramfx_og4_init(app_base);
 #ifndef RAMFX_OG_MSC_TEST
-    if (!puremem_rc) (void)sync_raw_adc();
+    if (!puremem_rc) (void)sync_raw_adc(1);
 #endif
     write_service_result("PUBLISHED", puremem_rc ? "profile_failed" : "profile_ready", base, appfw_path, self_path, pin_state, puremem_rc);
     if (app_handle)

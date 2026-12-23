@@ -2,23 +2,23 @@
   "model": "ILME-FX30",
   "firmware": "6.01",
   "lab_only": true,
-  "bytes": 125424,
-  "sha256": "822dedf2e21037da2aebaef9100e3940fff871d15df02e1c26ad042d38ae2519",
+  "bytes": 125432,
+  "sha256": "4fff428008ef725f118fce9f8469203dd8a1f9e3b1382a151f63d2511a0d7a5a",
   "parts": [
     {
       "name": "ramfx-00.part",
       "bytes": 61440,
-      "sha256": "1f4383a623d425f835c29335d3afc22e1a6fa9f397cc1feb9579fa7ba2dcb946"
+      "sha256": "eea1b9682b0d0cedd5bfa3254faacc8483128d5d69bc4a4472f8cc13bf21f651"
     },
     {
       "name": "ramfx-01.part",
       "bytes": 61440,
-      "sha256": "d464ed63413dcacd2c0cec38a6724abb2939569c6bb4fb15616a7c222cde71a0"
+      "sha256": "c99b61b9655029251c857f50ba989bfe1c5b445a7570bdc6d9777add7a3cbf45"
     },
     {
       "name": "ramfx-02.part",
-      "bytes": 2544,
-      "sha256": "a690e82e903c428d3a80f580d15501d5bc171a3cedfbf673e4b7bf690d10cc32"
+      "bytes": 2552,
+      "sha256": "933e665ecff72b32ac6f2479a9dc96d395aac55c065ef10901d32dc4f074aac4"
     }
   ]
 }
