@@ -1,3 +1,4 @@
+#include "sensor-trace.h"
 /* Read-only CP shadow trace. No worker access to camera UI objects. */
 #include <pthread.h>
 #include <stdatomic.h>
@@ -8,7 +9,7 @@ __asm__(".symver pthread_detach,pthread_detach@GLIBC_2.17");
 #endif
 
 #ifdef RAMFX_SELECT_V7
-#include "sensor-selector.inc"
+#include "sensor-selector.h"
 #endif
 #ifdef RAMFX_WATCH_V8
 #define TRACE_SECONDS 15
@@ -305,3 +306,4 @@ void ramfx_trace_menu(int action, char labels[4][32])
     snprintf(labels[3],32,"Reads %u  Errors %u",r.polls,r.errors);
 #endif
 }
+

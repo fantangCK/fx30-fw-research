@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "../features.h"
 #include "cl-data.h"
+#include "cl.h"
+#include "look-engine.h"
 #include <string.h>
 #include <stdatomic.h>
 
@@ -38,7 +40,7 @@ static unsigned char before[7][WINDOW], after[7][WINDOW];
 
 int ramfx_cl_current(void) { return atomic_load(&current); }
 #ifdef RAMFX_LOOK_TONE
-#include "look-engine.inc"
+/* Tone engine is a separate translation unit; see look-engine.h. */
 #endif
 
 static const unsigned char *matrix(int pack, unsigned slot)

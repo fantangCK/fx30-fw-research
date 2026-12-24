@@ -58,6 +58,10 @@ static int profile(void){
     for(unsigned i=0;i<s.count;i++)if(q==s.values[i])return 0;
     return -75;
 }
+/* Raw native Proxy setting cell (0x1de976c reads it under lock).  1 = Proxy
+ * recording on; anything else is reported verbatim so the menu can show the
+ * real value instead of collapsing every failure into "Check Proxy". */
+int ramfx_og_proxy_value(void){return fw?(int)get(0x1de976c):-1;}
 int ramfx_og_active(void){return ramfx_og4_owned();}
 int ramfx_og_mode(void){
     if(!fw)return -1;

@@ -4,7 +4,7 @@
 #define RAMFX_HD_OS
 #define RAMFX_QEMU_PLAYBACK
 #define RAMFX_CL_LMAT
-#include "../modules/menu/native-menu.c"
+#include "../modules/menu/menu-core.h"
 #include <assert.h>
 int main(void)
 {

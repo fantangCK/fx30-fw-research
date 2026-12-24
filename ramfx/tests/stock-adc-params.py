@@ -32,7 +32,7 @@ def main():
             raise ValueError('Stock record mismatch')
         print(f'{mid:04X} [{index}] +12h = {data[0x12]} +28h = {field:08X}')
     import re
-    header = (ROOT / 'ramfx/modules/menu/sensor-delta.inc').read_text().split('stock_delta[] = {')[1].split('};')[0]
+    header = (ROOT / 'ramfx/modules/menu/sensor-delta.c').read_text().split('stock_delta[] = {')[1].split('};')[0]
     baseline = [int(x, 16) for x in re.findall(r'0x[0-9a-f]+', header)]
     if baseline != [i for i,(a,b) in enumerate(zip(records[0xa000][1],records[0xa100][1])) if a!=b]:
         raise AssertionError('V6 delta baseline mismatch')

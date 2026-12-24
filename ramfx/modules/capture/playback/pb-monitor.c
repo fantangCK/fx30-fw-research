@@ -1,3 +1,10 @@
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <sys/types.h>
+#include "pb-monitor.h"
 /* Read-only, opt-in MoviePlayer observation. No callback changes or persistent writes. */
 #include <stdatomic.h>
 #include <fcntl.h>
@@ -125,3 +132,4 @@ static void pb_trace_labels(char text[][32])
     snprintf(text[4],32,"State %08X",r.states);
     snprintf(text[5],32,"V%08X P%u N%u",r.speeds,r.play_ticks,r.seen);
 }
+

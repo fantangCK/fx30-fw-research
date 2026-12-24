@@ -1,9 +1,11 @@
 #include "../features.h"
 #include <stddef.h>
+#include <stdio.h>
 
 extern const char *ramfx_og4_failure(void);
 extern int ramfx_og_apply(int enabled);
 extern int ramfx_og_apply57(int enabled);
+extern int ramfx_og_proxy_value(void);
 static int ramfx_og_apply_dispatch(int enable);
 
 const char *ramfx_og_select(int enable)
@@ -17,7 +19,13 @@ const char *ramfx_og_select(int enable)
     case -82: return "Restore HD OS first";
     case 0: return NULL;
     case -71: return "Exit S&Q";
-    case -72: return "Turn proxy off first";
+    case -72: {
+        static char proxy[20];
+        int v=ramfx_og_proxy_value();
+        snprintf(proxy,sizeof proxy,"OG: Proxy=%d%s",v,
+                 v==1?" (on)":v==0?" (off)":"");
+        return proxy;
+    }
     case -73: return "Set XAVC S/HS 4K first";
     case -74: return "Check Frame Rate";
     case -75: return "Select native OG Quality";

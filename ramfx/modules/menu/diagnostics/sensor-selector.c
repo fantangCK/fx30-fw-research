@@ -1,7 +1,9 @@
+#include "sensor-selector.h"
+#include <stdio.h>
+#include <string.h>
 /* Read-only snapshots, not instruction tracing. A sample is sequential and
  * the middle one starts only AFTER the first seven-field Shadow match. */
-struct selector_sample { unsigned init, gate, extra, valid; };
-static int selector_guard(void *ctx, adc14_stable_reader read_line)
+int selector_guard(void *ctx, adc14_stable_reader read_line)
 {
     static const struct { unsigned base, offset, len; unsigned char bytes[34]; } sites[]={
         {0x4571c0,56,16,{0x4d,0xf2,0x20,0x60,0x0e,0x46,0xc0,0xf2,0x55,0x10,0xb0,0xf8,0x86,0x50,0x2d,0xb1}},
@@ -16,7 +18,7 @@ static int selector_guard(void *ctx, adc14_stable_reader read_line)
     }
     return 1;
 }
-static void selector_read(struct selector_sample *s,void *ctx,adc14_stable_reader read_line)
+void selector_read(struct selector_sample *s,void *ctx,adc14_stable_reader read_line)
 {
     unsigned char buf[64];
     *s=(struct selector_sample){0};
@@ -24,7 +26,7 @@ static void selector_read(struct selector_sample *s,void *ctx,adc14_stable_reade
     if (read_line(ctx,0x155d680,buf,64)==1) { s->init=buf[38]|((unsigned)buf[39]<<8); s->valid|=2; }
     if (read_line(ctx,0x15ce4c0,buf,64)==1) { s->extra=buf[50]; s->valid|=4; }
 }
-static void selector_labels(const struct selector_sample s[3],char labels[4][32])
+void selector_labels(const struct selector_sample s[3],char labels[4][32])
 {
     char values[3][10];
     for(unsigned i=0;i<3;++i) {
@@ -37,4 +39,5 @@ static void selector_labels(const struct selector_sample s[3],char labels[4][32]
     snprintf(labels[1],32,"Pre %.9s Post %.9s",values[0],values[2]);
     snprintf(labels[2],32,"Near %s",values[1]);
 }
+
 

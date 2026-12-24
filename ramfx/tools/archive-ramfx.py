@@ -29,7 +29,7 @@ for folder in ('ramfx/modules','ramfx/tools','qemu/kit/overlay','reference/Sony-
                'reference/fx30-open-gate-test/windows/tools/camera_tests/CT6_memory_read_check',
                'reference/fx30-open-gate-test/windows/tools/third_party/sony-pmca-re'):
     for f in (root/folder).rglob('*'):
-        if f.suffix in ('.py','.sh','.S','.c','.inc','.h','.md','.json','.txt','.xml'): add(f)
+        if f.suffix in ('.py','.sh','.S','.c','.c','.h','.md','.json','.txt','.xml'): add(f)
 for f in (root/'ramfx/real-camera-package-ogplay-still-601').rglob('*'): add(f)
 entries['README.md']=entries['ramfx/OGPLAY-601.md']
 entries['SHA256SUMS.txt']=''.join(f'{sha256(data).hexdigest()}  {name}\n' for name,data in sorted(entries.items())).encode()

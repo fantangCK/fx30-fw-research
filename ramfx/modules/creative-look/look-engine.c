@@ -1,3 +1,4 @@
+#ifdef RAMFX_LOOK_TONE
 /* FX30 6.01 experimental tone engine. States 4..6 are older Lmat-only packs.
    The tables describe logical bytes, not adjacent DMA padding. */
 struct tone_span {
@@ -148,3 +149,6 @@ int ramfx_tone_transaction(void *ctx, int pack,
     failure = tone_message;
     return rc;
 }
+
+
+#endif

@@ -26,3 +26,4 @@ static int exact_check(struct pb_ctx *c, unsigned p, unsigned *changed)
             return fail_at(4,"geometry-guard",base+j,pb_guards[p][j],buf[j]);
     return 1;
 }
+

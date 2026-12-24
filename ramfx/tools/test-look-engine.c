@@ -1,7 +1,7 @@
 /* CPU fixture for the same aligned transport used by the experimental package. */
 #define RAMFX_DIAGNOSTICS
 #define RAMFX_LOOK_TONE
-#include "../modules/cl.c"
+#include "../modules/creative-look/cl.h"
 #include <assert.h>
 
 static unsigned char cp[0x1330000], baseline[sizeof cp];

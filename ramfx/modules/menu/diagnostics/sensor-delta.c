@@ -1,3 +1,6 @@
+#include "sensor-delta.h"
+#include <stdio.h>
+#include <string.h>
 #ifdef RAMFX_PARAMS_V6
 /* Positions where the two stock calculator outputs differ, not RAM values. */
 static const unsigned short stock_delta[] = {
@@ -11,7 +14,7 @@ static unsigned short delta_offsets[352];
 static unsigned delta_count, delta_page;
 /* Menu thread only. Page changes never re-read the camera. + means a new
  * unequal pair; - means a formerly unequal pair is equal. Values A000:A100. */
-static void param_compare(char labels[4][32])
+void param_compare(char labels[4][32])
 {
     delta_count=delta_page=0;
     unsigned k=0, added=0, removed=0;
@@ -48,3 +51,4 @@ void ramfx_param_next(char labels[4][32])
              first+9>=delta_count?">Back":">Next");
 }
 #endif
+

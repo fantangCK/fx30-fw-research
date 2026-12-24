@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <string.h>
 #include "../modules/adc14.h"
-#include "../modules/menu/sensor-shadow.inc"
+#include "../modules/menu/diagnostics/sensor-shadow.h"
 static unsigned char mem[0x440];
 static int fault, calls;
 static int read_mock(void *ctx,unsigned addr,unsigned char *out,unsigned n) {

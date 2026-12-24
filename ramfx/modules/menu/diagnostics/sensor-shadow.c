@@ -1,6 +1,7 @@
+#include "sensor-shadow.h"
 /* FX30 6.01 descriptor RAM, not physical register readback. Each row is
  * {u16 command, u8 data, u8 reserved}. Stock loader columns 11 and 12. */
-static int sensor_shadow(void *ctx, adc14_stable_reader read_line, unsigned char out[7])
+int sensor_shadow(void *ctx, adc14_stable_reader read_line, unsigned char out[7])
 {
     static const struct { unsigned addr, cmd; unsigned char slow, fast; } fields[] = {
         {0x1123de8, 0x001, 1, 2}, {0x1123ef8, 0x052, 0x7e, 0x90},
@@ -26,3 +27,4 @@ static int sensor_shadow(void *ctx, adc14_stable_reader read_line, unsigned char
     }
     return slow ? 11 : fast ? 12 : 0;
 }
+

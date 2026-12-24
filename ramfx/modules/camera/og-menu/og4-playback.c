@@ -152,7 +152,39 @@ static int pb_data_pass1(struct pb_ctx *ctx)
 
 /* Return the observed state. Never normalize a partially changed image. */
 #ifdef RAMFX_PB_EXACT
-#include "../../capture/playback/pb-geometry.inc"
+
+/* BEGIN inlined implementation: pb-geometry.c */
+/* Explicit second stage. Keep decoder-only and compatibility states distinct. */
+#include "pb-exact.h"
+static unsigned exact_page(u32 off) { return off < pb_pages[1] ? 0 : 2; }
+
+static int exact_check(struct pb_ctx *c, unsigned p, unsigned *changed)
+{
+    u8 buf[AD_PAGE];
+    u32 base = pb_pages[p];
+    if (!pb_kview(c,base,buf,AD_PAGE)) return 0;
+    for (unsigned j=0;j<AD_PAGE;j++)
+        if (buf[j]!=c->code[p][j])
+            return fail_at(3,"page-map",base+j,buf[j],c->code[p][j]);
+    for (unsigned i=0;i<COUNT(exact_words);i++) {
+        u32 off=exact_words[i].off;
+        if (exact_page(off)!=p) continue;
+        if ((off&3) || off-base>AD_PAGE-4 || (i && exact_words[i-1].off>=off))
+            return fail_at(1,"geometry-table",off,base,off);
+        u32 j=off-base;
+        if (pb_word(buf+j)==exact_words[i].value) {
+            (*changed)++;
+            memcpy(buf+j,pb_guards[p]+j,4);
+        }
+    }
+    for (unsigned j=0;j<AD_PAGE;j++)
+        if (buf[j]!=pb_guards[p][j])
+            return fail_at(4,"geometry-guard",base+j,pb_guards[p][j],buf[j]);
+    return 1;
+}
+
+
+/* END inlined implementation: pb-geometry.c */
 #endif
 static int pb_state(struct pb_ctx *ctx)
 {
@@ -322,9 +354,184 @@ static int pb_run(struct pb_ctx *ctx)
 #endif
 
 #ifdef RAMFX_AVDEC8K_TEST
-#include "../menu/diagnostics/avdec8k-test.inc"
+
+/* BEGIN inlined implementation: avdec8k-test.c */
+/* FX30 6.01 avdec8k only. No format/aspect or libmpr writes. */
+enum { DEC_PAGE = 1, DEC_WORDS = 5 };
+_Static_assert(COUNT(pb_sites_dec) == DEC_WORDS-1, "unexpected decoder table");
+
+static int dec_matches(struct pb_ctx *c, volatile u32 *ptr, u32 off, u32 want)
+{
+    u8 bytes[4];
+    if (!pb_kview(c, off, bytes, 4)) return 0;
+    u32 seen = *ptr;
+    return (seen == want && pb_word(bytes) == want) ||
+        fail_at(9, "decoder-readback", off, want, seen != want ? seen : pb_word(bytes));
+}
+
+#ifdef RAMFX_DEC_FIXTURE
+static int inject_failure;
+static void dec_sync(struct pb_ctx *c) { (void)c; }
+#else
+static void dec_sync(struct pb_ctx *c)
+{
+    MENU_LOG("RAMFX_PB begin decoder cache sync\n");
+    for (unsigned i=0; i<COUNT(pb_sites_dec); i++) {
+        volatile u8 *a = c->code[DEC_PAGE] + (pb_sites_dec[i].off - pb_pages[DEC_PAGE]);
+        __asm__ volatile("dc cvau, %0" :: "r"(a) : "memory");
+    }
+    __asm__ volatile("dsb ish" ::: "memory");
+    for (unsigned i=0; i<COUNT(pb_sites_dec); i++) {
+        volatile u8 *a = c->code[DEC_PAGE] + (pb_sites_dec[i].off - pb_pages[DEC_PAGE]);
+        __asm__ volatile("ic ivau, %0" :: "r"(a) : "memory");
+    }
+    __asm__ volatile("dsb ish\n isb" ::: "memory");
+}
+#endif
+
+static int dec_change(struct pb_ctx *c, int target)
+{
+    int state = pb_state(c);
 #ifdef RAMFX_PB_EXACT
-#include "../../capture/playback/pb-geometry-write.inc"
+    if (state>1 || target<0 || target>1) return fail_at(7,"decoder-state",0,1,state)-1;
+#endif
+    if (state < 0 || state == target) return state;
+    struct change { volatile u32 *ptr; u32 off, before, after; } log[DEC_WORDS];
+    unsigned done = 0;
+    /* Reverse order for Off, including the selection word. */
+    for (unsigned k=0; k<DEC_WORDS; k++) {
+        unsigned i = target ? k : DEC_WORDS-1-k;
+        int data = i == DEC_WORDS-1;
+        const struct pb_site *s = data ? NULL : &pb_sites_dec[i];
+        u32 off = data ? pb_data[0].off : s->off;
+        volatile u8 *addr = data ? c->data + (off-PB_DATA_PAGE) :
+            c->code[DEC_PAGE] + (off-pb_pages[DEC_PAGE]);
+        u32 stock = pb_word(data ? pb_data[0].stock : s->stock);
+        u32 changed = pb_word(data ? pb_data[0].changed : s->changed);
+        struct change *w = &log[done];
+        *w = (struct change){(volatile u32 *)addr, off, target ? stock : changed,
+                             target ? changed : stock};
+        if (!dec_matches(c,w->ptr,off,w->before)) goto undo;
+        MENU_LOG("RAMFX_PB begin decoder write off=%x expected=%x target=%x\n",
+                off,w->before,w->after);
+        done++;
+        *w->ptr = w->after;
+#ifdef RAMFX_DEC_FIXTURE
+        if (inject_failure == (int)done) {
+            fail_at(9,"fixture",off,w->after,-1);
+            goto undo;
+        }
+#endif
+        if (!dec_matches(c,w->ptr,off,w->after)) goto undo;
+        if (!data && (target ? i==DEC_WORDS-2 : i==0)) dec_sync(c);
+    }
+    state = pb_state(c);
+    if (state == target) return state;
+    if (state >= 0) fail_at(9,"final",0,target,state);
+undo:
+    MENU_LOG("RAMFX_PB begin rollback count=%u\n",done);
+    int ok = 1;
+    while (done) {
+        struct change *w = &log[--done];
+        if (*w->ptr != w->before) {
+            if (!dec_matches(c,w->ptr,w->off,w->after)) { ok=0; continue; }
+            *w->ptr = w->before;
+        }
+        if (!dec_matches(c,w->ptr,w->off,w->before)) ok=0;
+        if (!target && done==1) dec_sync(c);
+    }
+    if (target) dec_sync(c);
+    if (pb_state(c) != !target || !ok) {
+        fail_at(10,"rollback",0,!target,-1);
+        strcpy(pb_reason,PB_RESTART("PB-E10 Cold boot required"));
+        return -2;
+    }
+    return -1;
+}
+
+
+/* END inlined implementation: avdec8k-test.c */
+#ifdef RAMFX_PB_EXACT
+
+/* BEGIN inlined implementation: pb-geometry-write.c */
+/* Only reachable through the explicit compatibility test menu. */
+static volatile u32 *geometry_ptr(struct pb_ctx *c,unsigned i)
+{
+    u32 off=exact_words[i].off;
+    unsigned p=exact_page(off);
+    return (volatile u32 *)(c->code[p]+(off-pb_pages[p]));
+}
+static u32 geometry_value(unsigned i, int mode)
+{
+    u32 off=exact_words[i].off;
+    unsigned p=exact_page(off);
+    return mode==2 ? exact_words[i].value : pb_word(pb_guards[p]+(off-pb_pages[p]));
+}
+static void geometry_sync(struct pb_ctx *c)
+{
+#ifndef RAMFX_DEC_FIXTURE
+    for (unsigned i=0;i<COUNT(exact_words);i++)
+        __asm__ volatile("dc cvau, %0" :: "r"(geometry_ptr(c,i)) : "memory");
+    __asm__ volatile("dsb ish" ::: "memory");
+    for (unsigned i=0;i<COUNT(exact_words);i++)
+        __asm__ volatile("ic ivau, %0" :: "r"(geometry_ptr(c,i)) : "memory");
+    __asm__ volatile("dsb ish\n isb" ::: "memory");
+#else
+    (void)c;
+#endif
+}
+
+static int geometry_change(struct pb_ctx *c,int source,int target)
+{
+    const unsigned n=COUNT(exact_words);
+    unsigned done=0;
+    int ok=1;
+    if (!((source==1 && target==2) || (source==2 && target==1)) ||
+        pb_state(c)!=source) return fail_at(7,"geometry-state",0,source,target)-1;
+    MENU_LOG("RAMFX_PB geometry begin source=%d target=%d words=%u\n",source,target,n);
+    /* Install the entry last and restore it first. Never touch decoder/data. */
+    while (done<n) {
+        unsigned i=target==2 ? n-1-done : done;
+        volatile u32 *ptr=geometry_ptr(c,i);
+        u32 off=exact_words[i].off, want=geometry_value(i,target);
+        if (!dec_matches(c,ptr,off,geometry_value(i,source))) goto undo;
+        done++;
+        *ptr=want;
+#ifdef RAMFX_DEC_FIXTURE
+        if ((int)done==inject_failure) {
+            fail_at(9,"geometry-fixture",off,want,-1);
+            goto undo;
+        }
+#endif
+        if (!dec_matches(c,ptr,off,want)) goto undo;
+    }
+    geometry_sync(c);
+    int result=pb_state(c);
+    if (result==target) return result;
+    if (result>=0) fail_at(9,"geometry-final",0,target,result);
+undo:
+    MENU_LOG("RAMFX_PB geometry rollback count=%u\n",done);
+    while (done) {
+        --done;
+        unsigned i=target==2 ? n-1-done : done;
+        volatile u32 *ptr=geometry_ptr(c,i);
+        u32 off=exact_words[i].off, old=geometry_value(i,source);
+        if (*ptr!=old) {
+            if (!dec_matches(c,ptr,off,geometry_value(i,target))) { ok=0; continue; }
+            *ptr=old;
+        }
+        if (!dec_matches(c,ptr,off,old)) ok=0;
+    }
+    geometry_sync(c);
+    if (pb_state(c)!=source || !ok) {
+        strcpy(pb_reason,PB_RESTART("PB-E10 Cold boot required"));
+        return -2;
+    }
+    return -1;
+}
+
+
+/* END inlined implementation: pb-geometry-write.c */
 #endif
 #endif
 

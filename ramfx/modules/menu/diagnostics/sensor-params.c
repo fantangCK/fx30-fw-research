@@ -1,3 +1,4 @@
+#include "sensor-params.h"
 /* Fixed FX30 6.01 parameter records, never a sensor readback. */
 static int param_guard(void *ctx, adc14_stable_reader read_line)
 {
@@ -11,7 +12,7 @@ static int param_guard(void *ctx, adc14_stable_reader read_line)
     if (read_line(ctx,0xd10dc0,buf,64)!=1) return -2;
     return trace_word(buf+12)==0xa000 && trace_word(buf+16)==0xa100 ? 1 : -5;
 }
-static unsigned char param_pair[768];
+unsigned char param_pair[768];
 static int param_read(struct dma *d)
 {
     int rc = param_guard(d,read_matrix);
@@ -24,7 +25,7 @@ static int param_read(struct dma *d)
            trace_word(param_pair+4+352+0x24)==0xa100 ? 1 : -6;
 }
 #ifdef RAMFX_PARAMS_V6
-#include "sensor-delta.inc"
+#include "sensor-delta.h"
 #endif
 void ramfx_param_snapshot(char labels[4][32])
 {
@@ -54,3 +55,4 @@ void ramfx_param_snapshot(char labels[4][32])
     snprintf(labels[3],32,"Diff %u/352  Table only",diff);
 #endif
 }
+

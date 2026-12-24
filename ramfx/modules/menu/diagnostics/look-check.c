@@ -1,6 +1,7 @@
+#include "look-check.h"
 /* FX30 6.01. Probe only, independent of the active matrix pack. */
 #include "look-check-data.h"
-static char look_check_text[32];
+char look_check_text[32];
 
 static int check_look_tables(void *ctx, int (*read_span)(void *, unsigned, unsigned char *, unsigned))
 {
@@ -45,3 +46,4 @@ static int check_look_tables(void *ctx, int (*read_span)(void *, unsigned, unsig
     snprintf(look_check_text, sizeof look_check_text, "MDCUG %s %08X", status, first);
     return 0;
 }
+

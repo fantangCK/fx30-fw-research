@@ -1,6 +1,6 @@
 /* Host-only mock of the compare-and-write APIs. Never load on camera. */
 #define FX30_TEST 1
-#include "wildcard-fx30.c"
+#include "wildcard-fx30.h"
 #include <assert.h>
 
 static uint8_t gates[ARRAY_SIZE(raw_sites)];

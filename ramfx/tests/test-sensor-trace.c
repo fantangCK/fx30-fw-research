@@ -4,7 +4,7 @@
 #include <string.h>
 #include <stdatomic.h>
 #include "../modules/adc14.h"
-#include "../modules/menu/sensor-shadow.inc"
+#include "../modules/menu/diagnostics/sensor-shadow.h"
 struct dma { int unused; };
 static unsigned char ram[0x440];
 static int fail;
@@ -89,9 +89,9 @@ static int run_cp_session(int op, const void *plan, int (*probe)(struct dma *))
     struct dma d={0};
     return probe(&d);
 }
-#include "../modules/menu/sensor-trace.inc"
+#include "../modules/menu/diagnostics/sensor-trace.h"
 #ifdef RAMFX_PARAMS_V5
-#include "../modules/menu/sensor-params.inc"
+#include "../modules/menu/diagnostics/sensor-params.h"
 #endif
 static void wait_done(void)
 {

@@ -5,7 +5,7 @@
 #else
 #define RAMFX_PB_FIXTURE
 #endif
-#include "../modules/menu/og/og4-playback.c"
+#include "../modules/camera/og-menu/og4-playback.h"
 #include <assert.h>
 
 int main(int argc, char **argv)

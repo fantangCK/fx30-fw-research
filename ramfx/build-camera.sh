@@ -16,6 +16,11 @@ test -f "$LIB/libc.so.6" || { echo "missing camera libc under $1/lib" >&2; exit 
 # camera-eligible modules (mirrors module.json "camera": true; keep in sync)
 MODULES=(menu)
 defines=()
+proxy_sources=()
+if [[ "${RAMFX_OG_PROXY_EXPERIMENT:-0}" == 1 ]]; then
+    defines+=(-DRAMFX_OG_PROXY_EXPERIMENT)
+    proxy_sources+=("$HERE/modules/camera/og-menu/og-proxy-cp.c")
+fi
 if [[ "${RAMFX_OG_MSC_TEST:-0}" == 1 ]]; then
     defines+=(-DRAMFX_OG_MSC_TEST)
 fi
@@ -101,7 +106,7 @@ for m in "${MODULES[@]}"; do
         -DRAMFX_SUBMENU -DRAMFX_CL_LMAT -DRAMFX_QEMU_PLAYBACK -DRAMFX_SERVICE -DRAMFX_PUREMEM_NO_CTOR -DRAMFX_HD_OS \
         -I"$src" -I"$HERE/modules/camera/og-menu" -I"$HERE/modules/camera/hd-os" -I"$HERE/modules/capture/playback" -I"$src/diagnostics" \
         -fno-stack-protector -mno-outline-atomics -shared -nostdlib -Wl,--gc-sections,--no-undefined,-z,max-page-size=0x1000 \
-        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/native-menu.c" "$HERE/modules/camera/og-menu/og4-profile.c" "$HERE/modules/camera/og-menu/og4-live.c" "$HERE/modules/camera/og-menu/og4-menu-transaction.c" "$HERE/modules/camera/og-menu/og4-cp-adapter.c" "$HERE/modules/camera/og-menu/og4-native-guard.c" "$HERE/modules/camera/og-menu/og4-playback.c" "$HERE/modules/camera/hd-os/hd-os.c" "$HERE"/modules/adc14/*.c "$HERE"/modules/capture/*.c "$HERE"/modules/creative-look/*.c "$HERE"/modules/raw/*.c "$HERE"/modules/camera/*.c \
+        -Wl,-soname,"ramfx-$m.so" -o "$out" "$src/menu-core.c" "$src/menu-actions.c" "$src/menu-feature-runtime.c" "$src/menu-recording.c" "$src/menu-render.c" "$src/menu-loader.c" "$src/menu-service.c" "$HERE/modules/menu/diagnostics/sensor-selector.c" "$HERE/modules/menu/diagnostics/sensor-delta.c" "$HERE/modules/camera/og-menu/og4-profile.c" "$HERE/modules/camera/og-menu/og4-live.c" "$HERE/modules/camera/og-menu/og4-menu-transaction.c" "$HERE/modules/camera/og-menu/og4-cp-adapter.c" "$HERE/modules/camera/og-menu/og4-native-guard.c" "$HERE/modules/camera/og-menu/og4-playback.c" "${proxy_sources[@]}" "$HERE/modules/camera/hd-os/hd-os.c" "$HERE"/modules/adc14/*.c "$HERE"/modules/capture/*.c "$HERE"/modules/creative-look/*.c "$HERE"/modules/raw/*.c "$HERE"/modules/camera/*.c \
         -L "$LIB" -l:libdl.so.2 -l:libpthread.so.0 -l:libc.so.6
     # Check the ELF version table with the target tool before publishing.
     versions="$("$READELF" --version-info --wide "$out")"
@@ -112,5 +117,12 @@ for m in "${MODULES[@]}"; do
     fi
     sha256sum "$out"
 done
+
+# Proxy-HD support is opt-in because its site is still experimental.  With
+# RAMFX_OG_PROXY_EXPERIMENT=1 the guarded transaction is linked into the menu
+# and is applied only after 4K or 5.7K OG is selected; the default build is unchanged.
+if [[ "${RAMFX_OG_PROXY_EXPERIMENT:-0}" == 1 ]]; then
+    echo "WARNING: experimental OG+Proxy HD path enabled; not camera-verified" >&2
+fi
 echo "camera build complete: ${MODULES[*]} (probes excluded)"
 

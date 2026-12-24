@@ -1,3 +1,5 @@
+#include "og-output-context.h"
+#include <string.h>
 /* FX30 6.01 og57cp_fx30_v1: the 5.7K output step.  Three independent 64-byte
  * line edits across two coprocessor pages, each with the same careful
  * read-verify-write-verify protocol as l16_run, with undo in reverse order. */
@@ -71,7 +73,7 @@ static int l57_line_run(struct dma *d, const struct l57_line *L, int op) {
     }
     return -1;
 }
-static int l57_run(struct dma *d, int op) {
+int l57_run(struct dma *d, int op) {
     if(op>=2){
         int bad=0;
         for(unsigned i=0;i<3;i++)bad|=l57_line_run(d,&l57_lines[i],op)!=0;
@@ -91,3 +93,4 @@ static int l57_run(struct dma *d, int op) {
     }
     return 0;
 }
+

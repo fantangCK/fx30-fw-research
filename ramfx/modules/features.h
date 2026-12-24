@@ -65,4 +65,3 @@ const char *ramfx_adc14_status(void);
 int ramfx_adc14_force(unsigned mode);
 int ramfx_adc14_change(unsigned mode);
 #endif
-

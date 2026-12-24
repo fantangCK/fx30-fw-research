@@ -1,7 +1,11 @@
+#include "og-output-context.h"
+#include "og-output-sites.h"
+#include <string.h>
+#include <stdio.h>
 /* FX30 6.01. The first guard straddles the preceding and target lines.
  * Sample both lines, but write only the 64 bytes containing the size word.
  * A failed write may already have reached the CP. Re-read before undo. */
-static const char *l16_detail="L16 setup";
+char *l16_detail="L16 setup";
 const char *ramfx_l16_detail(void){return l16_detail;}
 #define LBASE (expected_sites[0].addr & ~63u)
 #define WPOS (expected_sites[0].addr & 63u)
@@ -45,7 +49,7 @@ static int l16_write(struct dma *d,const u8 line[64]){
     barrier();
     return rc==0;
 }
-static int l16_run(struct dma *d,int op){
+int l16_run(struct dma *d,int op){
     u8 orig[64],next[64],now[64];
     const struct site *s=expected_sites;
     int rc=l16_read(d,orig,op<2);
@@ -70,3 +74,4 @@ static int l16_run(struct dma *d,int op){
     }
     return -1;
 }
+

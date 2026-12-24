@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
-#include "../modules/menu/diagnostics/look-check.inc"
+#include "../modules/menu/diagnostics/look-check.h"
 
 static unsigned char cp[0x1330000];
 static unsigned fail;

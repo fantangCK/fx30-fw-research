@@ -1,6 +1,6 @@
 /* Linux host test. Compile like test-og57-menu.c with and without RAMFX_PB_EXACT. */
 #define main og57_test_main
-#include "test-og57-menu.c"
+#include "test-og57-menu.h"
 #undef main
 #include <stdlib.h>
 
