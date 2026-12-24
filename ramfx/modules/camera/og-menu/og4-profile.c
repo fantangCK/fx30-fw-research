@@ -38,6 +38,9 @@ static int quality_spec(struct quality_spec *s){
         return 0;
     }
     if(format==6){
+        /* XAVC HS 4K main record reboots the camera once 4K OG owns the CP
+         * geometry; only the 5.7K oversample (which requires HS) stays legal. */
+        if(!ramfx_og57_selected())return -77;
         s->rate=get(0x1de727c);
         return 0;
     }
