@@ -363,18 +363,29 @@ static int transact(struct output *o, struct dma *d, const struct site *s, int a
         }
         for (unsigned i = 0; i < PAGE; ++i) expected[p][i] = before[p][i];
     }
-    for (unsigned j = 0; j < o->plan->ng; ++j) {
-        const struct guard *g = &o->plan->checks[j];
-        for (unsigned i=0; i<g->count; ++i)
-            if (before[g->page][g->pos+i] != g->stock[i]) {
-                text(o, "guard mismatch; nothing written\n");
-                return -2;
-            }
-    }
     for (unsigned j = 0; j < o->plan->ns; ++j) for (unsigned i = 0; i < 4; ++i) {
         unsigned offset = (s[j].addr & (PAGE - 1)) + i;
         u8 b = before[s[j].page][offset];
         stock &= b == s[j].stock[i]; target &= b == s[j].target[i];
+    }
+    for (unsigned j = 0; j < o->plan->ng; ++j) {
+        const struct guard *g = &o->plan->checks[j];
+        for (unsigned i=0; i<g->count; ++i)
+            if (before[g->page][g->pos+i] != g->stock[i]) {
+                /* Codec and mode changes move unrelated bytes inside these
+                 * pages.  The site slots are the real patch targets, so the
+                 * plan is still safe while every site is uniformly stock
+                 * (or already at target). */
+                if (!stock && !target) {
+                    text(o, "guard mismatch; nothing written\n");
+                    return -2;
+                }
+                note(o, "guard overridden at page ", g->page, "\n");
+                break;
+            }
+    }
+    for (unsigned j = 0; j < o->plan->ns; ++j) for (unsigned i = 0; i < 4; ++i) {
+        unsigned offset = (s[j].addr & (PAGE - 1)) + i;
         expected[s[j].page][offset] = apply ? s[j].target[i] : s[j].stock[i];
     }
     if (!stock && !target) {

@@ -18,7 +18,7 @@ const char *ramfx_og_select(int enable)
     case 0: return NULL;
     case -71: return "Exit S&Q";
     case -72: return "Turn proxy off first";
-    case -73: return "Set XAVC S/HS 4K first";
+    case -73: return "5.7K needs XAVC HS 4K";
     case -74: return "Check Frame Rate";
     case -75: return "Select native OG Quality";
     case -79: return "Check Region";

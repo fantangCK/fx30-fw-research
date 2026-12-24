@@ -43,6 +43,13 @@ static int quality_spec(struct quality_spec *s){
         s->qget=0x1de763c;s->qset=0x1e4a6d0;s->count=3;s->values=qualityhs50;
         return 0;
     }
+    /* 4K OG only moves the CP output geometry, which every recording codec
+     * shares.  The codec/quality table is therefore optional for 4K; only the
+     * 5.7K oversample keeps its XAVC HS 4K requirement. */
+    if(!ramfx_og57_selected()){
+        s->rate=0;s->qget=0;s->qset=0;s->count=0;s->values=0;
+        return 0;
+    }
     return -73;
 }
 static int profile(void){
@@ -54,6 +61,7 @@ static int profile(void){
     struct quality_spec s;
     int rc=quality_spec(&s);
     if(rc)return rc;
+    if(!s.count)return 0;   /* codec has no native quality table; 4K OG is geometry-only */
     unsigned q=get(s.qget);
     for(unsigned i=0;i<s.count;i++)if(q==s.values[i])return 0;
     return -75;
