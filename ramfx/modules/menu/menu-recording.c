@@ -11,7 +11,7 @@ void record_notice(unsigned slot,const char *reason)
     else if (strstr(reason,"proxy")) reason="Disable Proxy";
     else if (strstr(reason,"Still")) reason="Switch to Still";
     else if (strstr(reason,"Movie")) reason="Switch to Movie";
-    else if (strncmp(reason,"OG ",3)) {
+    else if (strncmp(reason,"OG",2)) {
         unsigned spaces=0;
         for (const char *c=reason; *c; ++c) spaces+=*c==' ';
         if (spaces>2 || strlen(reason)>29) reason="Check Settings";
