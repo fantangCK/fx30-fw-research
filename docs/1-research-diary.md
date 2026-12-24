@@ -157,3 +157,4 @@
 - **NTSC 29.97p 重新放行**：`ramfx_og_rate_ok` 恢复 region 0 的 rate 2；质量档沿用 25p/30p 表。pilot 未验证该编码路径，输出视为未验证。prebuilt：module `40a54376…` / trigger `282d34c4…`。
 - **提示保真 + 4K 码率要求**：`record_notice` 豁免改为 `OG` 前缀，`-81` → `OG: stock recovery`，`-75` → `OG: 4K 100/150/200M`。30p 若仍显示 `OG: stock recovery`，即 CP 表无 30p 变体（pilot：30p 编码器未配置），需新抓数据。prebuilt：module `05f9318b…` / trigger `62eca332…`。
 - **HS 4K 全帧率放行**：删除 `-77`，HS 不做质量校验，slot 1 允许 format 6/7；HS 4K 在 23.98/29.97/25/50p 可选，风险为录制即重启（重启丢补丁）。prebuilt：module `77b896dd…` / trigger `2f808992…`。
+- **OG 编码门控改为分辨率类别**：slot 1 允许 6/7/10，拒绝 HD 编码并显示实际 id（`OG: fmt <id> not 4K`），用于区分编码读错与旧模块。prebuilt：module `6a6b14c7…` / trigger `e24922e9…`。
