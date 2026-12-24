@@ -150,3 +150,4 @@
 - **HD OS 也放开 + HS 提示修复**：`os.c`、`mode_block` slot 3 去掉 `format!=8` 限制（region/rate 仍查）。HS 4K “Check Settings” 实为 `-75` 质量表不匹配被归一化，现 HS 不再设质量表，`-75` 改为 `OG: select quality`，`record_notice` 对 `OG ` 开头原因保留原文。最终 prebuilt：module `27f7e5fa…`（129536B）/ trigger `98d4c5c5…`。
 - **HS 会重启，只拦 4K OG**：真机 XAVC HS + 4K OG 触发重启，故 `profile()` 对 format 6 且非 5.7K 返回 `-77`，`mode_block` slot 1 同步拦截（`OG: HS unsupported`）；5.7K OG 仍依赖 HS。prebuilt：module `943eedaf…`（125440B）/ trigger `57434779…`。
 - **High ISO NR 已删除**：按用户要求移除 `iso-nr.c` 及菜单/声明接线，之后版本不再保留。prebuilt：module `12ef6dd4…`（129536B）/ trigger `4ef7a02d…`。
+- **HS 4K 几何实验**：参考 `ogfile2560_hs_s_fx30_v2` 在 stock `libmpr.so` 上校验 6 个偏移，启用 HEVC comb 行5/行7 + HEVC MP4 轨高（`/proc/<pid>/mem` 写入，stock 字节 guard + 回读，失败整次回滚）。`-77` 与 slot 1 的 HS 拦截已移除；av-cam descriptor/profile 未改。prebuilt：module `94e9ba57…`（129584B）/ trigger `8b25e702…`。
