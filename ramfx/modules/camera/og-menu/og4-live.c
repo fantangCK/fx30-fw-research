@@ -372,16 +372,8 @@ static int transact(struct output *o, struct dma *d, const struct site *s, int a
         const struct guard *g = &o->plan->checks[j];
         for (unsigned i=0; i<g->count; ++i)
             if (before[g->page][g->pos+i] != g->stock[i]) {
-                /* Codec and mode changes move unrelated bytes inside these
-                 * pages.  The site slots are the real patch targets, so the
-                 * plan is still safe while every site is uniformly stock
-                 * (or already at target). */
-                if (!stock && !target) {
-                    text(o, "guard mismatch; nothing written\n");
-                    return -2;
-                }
-                note(o, "guard overridden at page ", g->page, "\n");
-                break;
+                text(o, "guard mismatch; nothing written\n");
+                return -2;
             }
     }
     for (unsigned j = 0; j < o->plan->ns; ++j) for (unsigned i = 0; i < 4; ++i) {
