@@ -708,9 +708,13 @@ static int put(struct ap *m,struct row s,int lm,const u8 *want){
 static int encoder(struct ap *m,int op){
     if(!unpack())return -1;
     int count=0,from=op>=2?op-2:!op;
-    /* Skip the libmpr playback rows for 5.7K on apply, verify and restore. */
-    unsigned limit=og57_sel?sel_lm():sel_end();
-    for(u8 *p=raw+sel_ap();p<raw+limit;){
+    /* 5.7K applies every libmpr row: the g_videoParamComb input-resolution
+       rows are record-critical — skipping them (55a10a5, meant to drop only
+       the playback rows) left the encoder input at 3840x2160 against a
+       5760x3840 pipeline and recording restarted the camera at record
+       start.  This is the exact 65c54c9 behaviour validated by the first
+       FX30 5760x3840 recording. */
+    for(u8 *p=raw+sel_ap();p<raw+sel_end();){
         u32 n=p[4],change=p[5];
         struct row s={word(p),n,p+6,p+6+(change?n:0)};
         if(!match(m,s,p>=raw+sel_lm(),from?s.to:s.from))return -1;
