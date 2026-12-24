@@ -295,9 +295,9 @@ class SonyUsbSession(
 
         val vendor = String(data, 8, 8, Charsets.ISO_8859_1).trim('\u0000', ' ')
         val model = String(data, 16, 16, Charsets.ISO_8859_1).trim('\u0000', ' ')
-        log("[USB] MSC Inquiry: vendor='$vendor' model='$model'")
+        log(I18n.t("  MSC 设备：vendor='$vendor' model='$model'", "  MSC inquiry: vendor='$vendor' model='$model'"))
         if (!vendor.contains("Sony", ignoreCase = true)) {
-            throw RuntimeException("USB device is not a Sony camera (vendor='$vendor')")
+            throw RuntimeException(I18n.t("USB 设备不是索尼相机（vendor='$vendor'）", "USB device is not a Sony camera (vendor='$vendor')"))
         }
     }
 
@@ -341,9 +341,12 @@ class SonyUsbSession(
 
     suspend fun connect(waitSeconds: Int = 45) {
         val sonyDevices = usbManager.deviceList.values.filter { it.vendorId == SONY_VID }
-        log("[USB] Visible Sony devices: ${sonyDevices.size}")
-        for (d in sonyDevices) {
-            log("      054C:${"%04X".format(d.productId)} (${d.productName ?: "Sony Camera"})")
+        if (sonyDevices.isEmpty()) {
+            log(I18n.t("  未检测到索尼 USB 设备", "  no Sony USB devices visible"))
+        } else {
+            for (d in sonyDevices) {
+                log(I18n.t("  检测到 054C:${"%04X".format(d.productId)} (${d.productName ?: "Sony Camera"})", "  detected 054C:${"%04X".format(d.productId)} (${d.productName ?: "Sony Camera"})"))
+            }
         }
 
         var svcDev = sonyDevices.firstOrNull { it.productId == SVC_PID }
@@ -351,31 +354,34 @@ class SonyUsbSession(
             val mscDev = sonyDevices.firstOrNull { it.productId == MSC_PID }
                 ?: sonyDevices.firstOrNull()
                 ?: throw RuntimeException(
-                    "No Sony camera detected over USB-OTG.\n" +
-                        "Check: (1) USB Power Supply = OFF, (2) USB Connection Mode = Mass Storage (MSC), " +
-                        "(3) OTG cable firmly connected."
+                    I18n.t(
+                        "未通过 USB-OTG 检测到索尼相机。\n请检查：(1) 相机 USB 供电 = 关；(2) USB 连接模式 = 海量存储 (MSC)；(3) OTG 线连接牢固。",
+                        "No Sony camera detected over USB-OTG.\n" +
+                            "Check: (1) USB Power Supply = OFF, (2) USB Connection Mode = Mass Storage (MSC), " +
+                            "(3) OTG cable firmly connected."
+                    )
                 )
 
             if (!usbManager.hasPermission(mscDev)) {
-                log("[USB] Requesting Android USB permission for Sony MSC (054C:${"%04X".format(mscDev.productId)})...")
+                log(I18n.t("  请求索尼 MSC 设备的 USB 权限…", "  requesting USB permission for the Sony MSC device…"))
                 if (!requestPermission(mscDev)) {
-                    throw RuntimeException("Android USB permission denied for Sony MSC camera.")
+                    throw RuntimeException(I18n.t("索尼 MSC 相机的 USB 权限被拒绝。", "Android USB permission denied for the Sony MSC camera."))
                 }
             }
 
             openDevice(mscDev, preferClass = UsbConstants.USB_CLASS_MASS_STORAGE).use { msc ->
                 mscProbeSony(msc)
-                log("[USB] Asking camera to switch to Sony Service Mode (054C:0336)...")
+                log(I18n.t("  请求相机切换到服务模式 (054C:0336)…", "  asking the camera to switch to service mode (054C:0336)…"))
                 try {
                     msc.startSenser()
                 } catch (e: Exception) {
-                    log("[USB] StartSenser note: ${e.message}")
+                    log(I18n.t("  StartSenser 异常（可忽略）：${e.message}", "  StartSenser note: ${e.message}"))
                 }
                 try {
                     authenticate(msc, isService = false)
-                    log("[USB] Round 1 authentication passed.")
+                    log(I18n.t("  第一轮认证通过", "  round 1 authentication passed"))
                 } catch (e: Exception) {
-                    log("[USB] Round 1 ended early (${e.message}); polling for 054C:0336...")
+                    log(I18n.t("  第一轮按预期提前结束，转为轮询等待 054C:0336", "  round 1 ended early as expected; polling for 054C:0336"))
                 }
                 try {
                     msc.stopSenser()
@@ -383,8 +389,8 @@ class SonyUsbSession(
                 }
             }
 
-            log("[USB] Waiting up to ${waitSeconds}s for Sony Service Mode (054C:0336)...")
-            log("      First run? Tap ALLOW on the Android USB popup (check 'Always')!")
+            log(I18n.t("  等待相机重新枚举为服务模式（最长 ${waitSeconds} 秒）…", "  waiting up to ${waitSeconds}s for service mode (054C:0336)…"))
+            log(I18n.t("  首次使用：请在弹窗中点击「允许」（可勾选「始终」）", "  first run? Tap ALLOW on the Android USB popup (check 'Always')"))
             val deadline = System.currentTimeMillis() + waitSeconds * 1000L
             while (System.currentTimeMillis() < deadline) {
                 delay(500)
@@ -398,19 +404,22 @@ class SonyUsbSession(
             }
             if (svcDev == null) {
                 throw RuntimeException(
-                    "Sony Service Mode (054C:0336) did not appear within ${waitSeconds}s. " +
-                        "Make sure USB Power Supply is OFF in camera menu and try again."
+                    I18n.t(
+                        "服务模式 (054C:0336) 在 ${waitSeconds} 秒内未出现。请确认相机菜单中 USB 供电已关闭后重试。",
+                        "Sony Service Mode (054C:0336) did not appear within ${waitSeconds}s. " +
+                            "Make sure USB Power Supply is OFF in camera menu and try again."
+                    )
                 )
             }
         } else {
-            log("[USB] Sony Service Mode (054C:0336) already active.")
+            log(I18n.t("  服务模式 (054C:0336) 已处于活动状态", "  service mode (054C:0336) already active"))
         }
 
         val targetSvc = svcDev!!
         if (!usbManager.hasPermission(targetSvc)) {
-            log("[USB] Requesting Android USB permission for Sony Service Mode (054C:0336)...")
+            log(I18n.t("  请求服务模式设备的 USB 权限…", "  requesting USB permission for the service-mode device…"))
             if (!requestPermission(targetSvc)) {
-                throw RuntimeException("Android USB permission denied for Sony Service Mode (054C:0336).")
+                throw RuntimeException(I18n.t("服务模式 (054C:0336) 的 USB 权限被拒绝。", "Android USB permission denied for Sony Service Mode (054C:0336)."))
             }
         }
 
@@ -429,16 +438,16 @@ class SonyUsbSession(
                 svcTransport = opened
                 sequence = 1
                 healthy = true
-                log("[USB] Round 2 authentication passed! Jiritsu channel ready.")
+                log(I18n.t("  [OK] 服务模式认证通过，传输通道就绪", "  [OK] service-mode authentication passed; channel ready"))
                 return
             } catch (e: Exception) {
                 opened?.close()
                 lastErr = e
-                log("[USB] Round 2 attempt $attempt failed (${e.message}), retrying...")
+                log(I18n.t("  第 $attempt 次认证失败（${e.message}），重试…", "  round 2 attempt $attempt failed (${e.message}), retrying…"))
                 delay(600)
             }
         }
-        throw RuntimeException("Round 2 authentication failed on 054C:0336: ${lastErr?.message}", lastErr)
+        throw RuntimeException(I18n.t("054C:0336 服务模式认证失败：${lastErr?.message}", "Round 2 authentication failed on 054C:0336: ${lastErr?.message}"), lastErr)
     }
 
     private fun sendSenserPacket(pFunc: Int, data: ByteArray, readTimeoutMs: Int = 20000): Pair<Int, ByteArray> {
@@ -616,14 +625,17 @@ class SonyUsbSession(
     /** Read-only firmware identity check, the same known answer the Windows formal loader uses. */
     private fun verifyFirmwareIdentity() {
         val info = readPath(DEVICE_INFO_PATH, missingOk = true)
-            ?: throw RuntimeException("DeviceInfo.xml was not returned by the camera; nothing was sent.")
+            ?: throw RuntimeException(I18n.t("相机未返回 DeviceInfo.xml；未发送任何内容。", "DeviceInfo.xml was not returned by the camera; nothing was sent."))
         val hash = ElfVerifier.sha256Hex(info)
         if (hash != DEVICE_INFO_SHA256) {
             throw RuntimeException(
-                "DeviceInfo.xml is not the ILME-FX30 6.01 file (${info.size} B, SHA-256 ${hash.take(16)}...); nothing was sent."
+                I18n.t(
+                    "DeviceInfo.xml 不是 ILME-FX30 6.01 的文件（${info.size} B，SHA-256 $hash）；未发送任何内容。",
+                    "DeviceInfo.xml is not the ILME-FX30 6.01 file (${info.size} B, SHA-256 $hash); nothing was sent."
+                )
             )
         }
-        log("[USB] Known-answer read: DeviceInfo.xml equals the ILME-FX30 6.01 file.")
+        log(I18n.t("  [OK] 固件身份核验通过：DeviceInfo.xml 与 ILME-FX30 6.01 一致", "  [OK] identity check passed: DeviceInfo.xml is the ILME-FX30 6.01 file"))
     }
 
     /** Delete only when the camera still holds exactly the expected bytes; anything else is reported. */
@@ -633,18 +645,18 @@ class SonyUsbSession(
             if (data == null) {
                 null
             } else if (!data.contentEquals(expected)) {
-                "$label: foreign contents retained"
+                "$label: " + I18n.t("外来内容，已保留", "foreign contents retained")
             } else {
                 deletePath(path)
                 if (readPath(path, missingOk = true) != null) {
-                    "$label: delete unconfirmed"
+                    "$label: " + I18n.t("删除未确认", "delete unconfirmed")
                 } else {
-                    log("[CLEAN] Removed $label")
+                    log(I18n.t("  已清理临时文件 $label", "  scratch file removed: $label"))
                     null
                 }
             }
         } catch (e: Exception) {
-            "$label: cleanup error ${e.message}"
+            "$label: " + I18n.t("清理错误", "cleanup error") + " ${e.message}"
         }
     }
 
@@ -663,25 +675,29 @@ class SonyUsbSession(
         require(trigger.isNotEmpty() && trigger.size <= MAX_TEMP_SIZE) { "Invalid trigger size ${trigger.size}" }
         val triggerData = trigger.copyOf()
 
+        log(I18n.t("[3/5] 核验固件身份与残留检查…", "[3/5] checking firmware identity and leftovers…"))
         verifyFirmwareIdentity()
 
         for ((path, label) in listOf(MENU_RESULT_PATH to "menu result", TRIGGER_RESULT_PATH to "trigger result")) {
             val data = readPath(path, missingOk = true)
             if (data != null) {
                 throw RuntimeException(
-                    "$label is still on the camera RAM disk (${data.size} B, SHA-256 ${ElfVerifier.sha256Hex(data).take(16)}...). " +
-                        "Review it, then tap 'Clean scratch' first."
+                    I18n.t(
+                        "相机 RAM 盘上仍留有$label（${data.size} B，SHA-256 ${ElfVerifier.sha256Hex(data)}）。请先查看，然后点「清理临时文件」。",
+                        "$label is still on the camera RAM disk (${data.size} B, SHA-256 ${ElfVerifier.sha256Hex(data)}). " +
+                            "Review it, then tap 'Clean scratch' first."
+                    )
                 )
             }
         }
         if (readPath(BUSY_PATH, missingOk = true) != null) {
-            throw RuntimeException("/tmp/jbusy exists; the camera would refuse the trigger.")
+            throw RuntimeException(I18n.t("相机忙标记 /tmp/jbusy 存在：相机会拒绝触发库。已安全停止。", "/tmp/jbusy exists; the camera would refuse the trigger."))
         }
 
         val leftoverTrigger = readPath(TRIGGER_PATH, missingOk = true)
         if (leftoverTrigger != null) {
             if (!leftoverTrigger.contentEquals(triggerData)) {
-                throw RuntimeException("A foreign libJit.so is already on the service partition; nothing was overwritten.")
+                throw RuntimeException(I18n.t("服务分区上已有一个不属于本包的 libJit.so；未覆盖任何内容。", "A foreign libJit.so is already on the service partition; nothing was overwritten."))
             }
             deleteExact(TRIGGER_PATH, triggerData, "leftover trigger")?.let { throw RuntimeException(it) }
         }
@@ -690,30 +706,30 @@ class SonyUsbSession(
         for (p in parts) {
             val data = readPath(partPath(p.name), missingOk = true) ?: continue
             if (!data.contentEquals(p.bytes)) {
-                throw RuntimeException("Foreign contents at ${partPath(p.name)}; nothing was overwritten.")
+                throw RuntimeException(I18n.t("${partPath(p.name)} 存在外来内容；未覆盖任何内容。", "Foreign contents at ${partPath(p.name)}; nothing was overwritten."))
             }
             reusable.add(p.name)
-            log("[PREFLIGHT] Reusing verified leftover ${p.name}")
+            log(I18n.t("  复用已校验的残留分块 ${p.name}", "  reusing verified leftover ${p.name}"))
         }
 
+        log(I18n.t("[4/5] 传输分块（逐片写入 + 读回校验）…", "[4/5] transferring parts (write + read-back)…"))
         val managed = HashSet<String>()
         var primary: Exception? = null
         try {
             for (p in parts) {
                 val path = partPath(p.name)
                 if (p.name !in reusable) {
-                    log("[STAGE] Writing ${p.name} (${p.bytes.size} B)...")
                     writePath(path, p.bytes)
                 }
                 managed.add(path)
                 val back = readPath(path) ?: throw RuntimeException("${p.name}: read-back returned no file")
                 if (!back.contentEquals(p.bytes)) throw RuntimeException("${p.name}: read-back mismatch")
-                log("[STAGE] ${p.name}: ${p.bytes.size} B verified")
+                log(I18n.t("  ${p.name}  ${p.bytes.size} 字节  读回一致", "  ${p.name}  ${p.bytes.size} B  read-back identical"))
             }
-            log("[EXEC] Sending trigger libJit.so (${triggerData.size} B)...")
+            log(I18n.t("[5/5] 写入触发库，等待相机装配 RAMFX（最长约 30 秒）…", "[5/5] writing the trigger; the camera assembles RAMFX (up to ~30 s)…"))
             // The camera loads the module before answering the trigger write; allow the same 30 s as the Windows loader.
             writePath(TRIGGER_PATH, triggerData, readTimeoutMs = 30_000)
-            log("[EXEC] Trigger accepted; the camera is assembling RAMFX.")
+            log(I18n.t("  [OK] 触发库已接受", "  [OK] trigger accepted"))
         } catch (e: Exception) {
             primary = e
         }
@@ -725,20 +741,20 @@ class SonyUsbSession(
             }
         }
         deleteExact(TRIGGER_PATH, triggerData, "trigger")?.let { errors.add(it) }
-        for (err in errors) log("[WARN] $err")
+        for (err in errors) log(I18n.t("  [警告] $err", "  [WARN] $err"))
 
         if (primary != null) {
             val suffix = if (errors.isEmpty()) "" else " (cleanup: ${errors.joinToString("; ")})"
             throw RuntimeException("${primary.message}$suffix", primary)
         }
         if (errors.isNotEmpty()) {
-            throw RuntimeException("Cleanup needs attention: ${errors.joinToString("; ")}")
+            throw RuntimeException(I18n.t("清理需要注意：${errors.joinToString("; ")}", "Cleanup needs attention: ${errors.joinToString("; ")}"))
         }
 
         val triggerText = readPath(TRIGGER_RESULT_PATH, missingOk = true)?.toString(Charsets.UTF_8).orEmpty()
         val moduleText = readPath(MENU_RESULT_PATH, missingOk = true)?.toString(Charsets.UTF_8).orEmpty()
-        if (triggerText.isEmpty()) log("[WARN] Trigger result file is missing on the camera.")
-        if (moduleText.isEmpty()) log("[WARN] RAMFX module result file is missing on the camera.")
+        if (triggerText.isEmpty()) log(I18n.t("  [警告] 相机上缺少触发结果文件", "  [WARN] trigger result file is missing on the camera"))
+        if (moduleText.isEmpty()) log(I18n.t("  [警告] 相机上缺少 RAMFX 模块结果文件", "  [WARN] RAMFX module result file is missing on the camera"))
         return ChunkedReport(triggerText, moduleText)
     }
 
@@ -749,15 +765,15 @@ class SonyUsbSession(
         for (p in parts) {
             deleteExact(partPath(p.name), p.bytes, p.name)?.let {
                 errors.add(it)
-                log("[WARN] $it")
+                log(I18n.t("  [警告] $it", "  [WARN] $it"))
             }
         }
         deleteExact(TRIGGER_PATH, trigger, "trigger")?.let {
             errors.add(it)
-            log("[WARN] $it")
+            log(I18n.t("  [警告] $it", "  [WARN] $it"))
         }
         if (errors.isNotEmpty()) {
-            throw RuntimeException("Cleanup needs attention: ${errors.joinToString("; ")}")
+            throw RuntimeException(I18n.t("清理需要注意：${errors.joinToString("; ")}", "Cleanup needs attention: ${errors.joinToString("; ")}"))
         }
     }
 
@@ -767,12 +783,12 @@ class SonyUsbSession(
         for (p in parts) {
             deleteExact(partPath(p.name), p.bytes, p.name)?.let {
                 errors.add(it)
-                log("[WARN] $it")
+                log(I18n.t("  [警告] $it", "  [WARN] $it"))
             }
         }
         deleteExact(TRIGGER_PATH, trigger, "trigger")?.let {
             errors.add(it)
-            log("[WARN] $it")
+            log(I18n.t("  [警告] $it", "  [WARN] $it"))
         }
 
         for (path in listOf(JIRITSU_PREFIX + STAGE_NAME, JIRITSU_PREFIX + RESULT_NAME)) {
@@ -780,9 +796,9 @@ class SonyUsbSession(
                 if (readPath(path, missingOk = true) == null) continue
                 deletePath(path)
                 if (readPath(path, missingOk = true) == null) {
-                    log("[CLEAN] Removed $path")
+                    log(I18n.t("  已清理临时文件 $path", "  scratch file removed: $path"))
                 } else {
-                    errors.add("$path: delete unconfirmed")
+                    errors.add("$path: " + I18n.t("删除未确认", "delete unconfirmed"))
                 }
             } catch (e: Exception) {
                 errors.add("$path: ${e.message}")
@@ -798,16 +814,16 @@ class SonyUsbSession(
             } ?: continue
             val digest = ElfVerifier.sha256Hex(data)
             if (!isRamfxResult(data)) {
-                log("[WARN] $path: foreign contents retained (${data.size} B, SHA-256 $digest)")
+                log(I18n.t("  [警告] $path：外来内容，已保留（${data.size} B，SHA-256 $digest）", "  [WARN] $path: foreign contents retained (${data.size} B, SHA-256 $digest)"))
                 continue
             }
-            log("[CLEAN] $path: RAMFX result ${data.size} B, SHA-256 $digest")
+            log(I18n.t("  $path：RAMFX 结果 ${data.size} B，SHA-256 $digest", "  $path: RAMFX result ${data.size} B, SHA-256 $digest"))
             try {
                 deletePath(path)
                 if (readPath(path, missingOk = true) == null) {
-                    log("[CLEAN] Removed $path")
+                    log(I18n.t("  已清理临时文件 $path", "  scratch file removed: $path"))
                 } else {
-                    errors.add("$path: delete unconfirmed")
+                    errors.add("$path: " + I18n.t("删除未确认", "delete unconfirmed"))
                 }
             } catch (e: Exception) {
                 errors.add("$path: ${e.message}")
@@ -815,7 +831,7 @@ class SonyUsbSession(
         }
 
         if (errors.isNotEmpty()) {
-            throw RuntimeException("Cleanup needs attention: ${errors.joinToString("; ")}")
+            throw RuntimeException(I18n.t("清理需要注意：${errors.joinToString("; ")}", "Cleanup needs attention: ${errors.joinToString("; ")}"))
         }
     }
 
@@ -829,7 +845,7 @@ class SonyUsbSession(
             if (!backSha.equals(digest, ignoreCase = true)) {
                 throw RuntimeException("Stage SHA-256 mismatch -- nothing triggered!")
             }
-            log("[STAGE] Full SHA-256 readback verified (${backSha.take(16)}...).")
+            log("[STAGE] Full SHA-256 readback verified ($backSha).")
 
             log("[EXEC] Triggering $TRIGGER_NAME (100% RAM-only)...")
             writeFile(TRIGGER_NAME, payload.bytes)

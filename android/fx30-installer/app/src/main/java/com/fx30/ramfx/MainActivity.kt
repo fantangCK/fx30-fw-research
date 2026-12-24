@@ -114,13 +114,14 @@ class MainActivity : AppCompatActivity() {
         btnSelfTest.setOnClickListener { runOfflineSelfTest() }
 
         appendLog("FX30 RAMFX Installer (Android USB-OTG v2.2.2)")
-        appendLog("100% Zero-Flash RAM-Only 路 Sony ILME-FX30 FW v6.01")
+        appendLog(I18n.t("仅内存运行 · 索尼 ILME-FX30 · 固件 6.01 · 零 flash 写入", "RAM-only · Sony ILME-FX30 · FW 6.01 · zero flash writes"))
         appendLog("--------------------------------------------------")
         refreshUsbStatus()
     }
 
 
     private fun applyLanguage() {
+        I18n.chinese = chinese
         if (chinese) {
             btnLanguage.text = "中文 / EN"
             tvTitle.text = "FX30 RAMFX"
@@ -140,6 +141,7 @@ class MainActivity : AppCompatActivity() {
             btnClean.text = "Clean scratch"
             btnRestore.text = "Unload / restore"
         }
+        if (::tvUsbStatus.isInitialized) refreshUsbStatus()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -161,20 +163,20 @@ class MainActivity : AppCompatActivity() {
         val msc = sony.firstOrNull { it.productId == SonyUsbSession.MSC_PID }
         when {
             svc != null -> {
-                tvUsbStatus.text = "USB Ready: Sony Service Mode (054C:0336)"
+                tvUsbStatus.text = I18n.t("USB 就绪：相机服务模式 (054C:0336)", "USB ready: camera service mode (054C:0336)")
                 tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ready))
             }
             msc != null -> {
-                tvUsbStatus.text = "USB Ready: Sony ILME-FX30 MSC (054C:0E76)"
+                tvUsbStatus.text = I18n.t("USB 就绪：FX30 海量存储模式 (054C:0E76)", "USB ready: FX30 mass storage (054C:0E76)")
                 tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ready))
             }
             sony.isNotEmpty() -> {
                 val p = sony.first()
-                tvUsbStatus.text = "USB Detected: Sony 054C:${"%04X".format(p.productId)}"
+                tvUsbStatus.text = I18n.t("USB 已检测到索尼设备 054C:${"%04X".format(p.productId)}", "USB detected: Sony 054C:${"%04X".format(p.productId)}")
                 tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_wait))
             }
             else -> {
-                tvUsbStatus.text = "USB Status: Waiting for Sony FX30 (MSC)..."
+                tvUsbStatus.text = I18n.t("USB 状态：等待索尼 FX30（MSC 模式）…", "USB status: waiting for Sony FX30 (MSC)…")
                 tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_wait))
             }
         }
@@ -183,11 +185,18 @@ class MainActivity : AppCompatActivity() {
     private fun appendLog(line: String) {
         runOnUiThread {
             if (tvLog.text.isNotEmpty()) tvLog.append("\n")
-            val success = line.contains("RAMFX IS LIVE IN CAMERA RAM") ||
+            val success = line.contains("RAMFX 已在相机内存中运行") ||
+                line.contains("RAMFX IS LIVE IN CAMERA RAM") ||
                 line.contains("RAMFX 已成功导入相机 RAM")
+            val failure = line.startsWith("[失败]") || line.startsWith("[ERROR]") || line.startsWith("[FAIL]")
             val warning = line.contains("拔出电池") || line.contains("REMOVE THE BATTERY")
-            if (success || warning) {
-                val color = if (success) Color.rgb(76, 220, 145) else Color.rgb(255, 190, 90)
+            val color = when {
+                success -> Color.rgb(76, 220, 145)
+                failure -> Color.rgb(255, 110, 110)
+                warning -> Color.rgb(255, 190, 90)
+                else -> 0
+            }
+            if (color != 0) {
                 val styled = SpannableString(line).apply {
                     setSpan(ForegroundColorSpan(color), 0, length, 0)
                 }
@@ -237,22 +246,36 @@ class MainActivity : AppCompatActivity() {
         setBusy(true)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                appendLog("\n=== OFFLINE SELF-TEST (0 USB CALLS) ===")
-                val pkg = loadFormalPackage()
-                appendLog("[OK] Package: ${pkg.parts.size} parts, module ${pkg.moduleSha256.take(16)}..., trigger ${pkg.triggerSha256.take(16)}...")
+                appendLog("\n" + I18n.t("=== 离线自检（无 USB 操作） ===", "=== OFFLINE SELF-TEST (0 USB CALLS) ==="))
+                val pkg = loadFormalPackage(verbose = true)
+                appendLog(
+                    I18n.t(
+                        "[OK] 分包完整：${pkg.parts.size} 分块 + 触发库，与 Windows 发布版一致",
+                        "[OK] package intact: ${pkg.parts.size} parts + trigger, matching the Windows release"
+                    )
+                )
                 val h = SonySenserCrypto.sha1Faulty("test".toByteArray(Charsets.US_ASCII))
-                appendLog("[OK] Senser crypto ready (sha1Faulty=${h.size}B, keys=3x512B SHA1 + 3x512B SHA256)")
-                appendLog("=== SELF-TEST PASSED ===")
+                appendLog(
+                    I18n.t(
+                        "[OK] 认证加密组件就绪（sha1Faulty=${h.size}B，密钥 3x512B SHA1 + 3x512B SHA256）",
+                        "[OK] Senser crypto ready (sha1Faulty=${h.size}B, keys 3x512B SHA1 + 3x512B SHA256)"
+                    )
+                )
+                appendLog(I18n.t("=== 自检通过 ===", "=== SELF-TEST PASSED ==="))
             } catch (e: Exception) {
-                appendLog("[ERROR] Self-test failed: ${e.message}")
+                appendLog(I18n.t("[失败] 自检未通过：${e.message}", "[FAIL] self-test failed: ${e.message}"))
             } finally {
                 setBusy(false)
             }
         }
     }
 
-    private fun loadFormalPackage(): FormalAssets.Package =
-        FormalAssets.verify({ path -> assets.open("payloads/$path").use { it.readBytes() } }, ::appendLog)
+    private fun loadFormalPackage(verbose: Boolean = false): FormalAssets.Package =
+        if (verbose) {
+            FormalAssets.verify({ path -> assets.open("payloads/$path").use { it.readBytes() } }, ::appendLog)
+        } else {
+            FormalAssets.verify({ path -> assets.open("payloads/$path").use { it.readBytes() } }) {}
+        }
 
     private fun scratchParts(pkg: FormalAssets.Package): List<ScratchPart> =
         pkg.parts.map { ScratchPart(it.name, it.bytes, it.sha256) }
@@ -267,35 +290,55 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val session = SonyUsbSession(usbManager, ::requestUsbPermissionAwait, ::appendLog)
             try {
-                appendLog("\n=== LOADING FX30 RAMFX (chunked, RAM-only) ===")
+                appendLog("\n" + I18n.t("=== RAMFX 分块导入（仅内存，不写 flash） ===", "=== RAMFX CHUNKED LOAD (RAM-only, zero flash) ==="))
+                appendLog(I18n.t("[1/5] 校验分包完整性…", "[1/5] verifying package integrity…"))
                 val pkg = loadFormalPackage()
-                appendLog("[PREFLIGHT] ${pkg.parts.size} parts + trigger verified against the Windows release")
+                appendLog(
+                    I18n.t(
+                        "  [OK] ${pkg.parts.size} 分块 + 触发库校验通过（module sha256 ${pkg.moduleSha256}）",
+                        "  [OK] ${pkg.parts.size} parts + trigger verified (module sha256 ${pkg.moduleSha256})"
+                    )
+                )
+                appendLog(I18n.t("[2/5] 连接相机（MSC → 服务模式）…", "[2/5] connecting to the camera (MSC to service mode)…"))
                 session.connect()
                 val report = session.loadChunked(scratchParts(pkg), pkg.trigger)
-                appendLog(report.triggerResult.trim().ifEmpty { "(trigger result missing)" })
-                appendLog(report.moduleResult.trim().ifEmpty { "(module result missing)" })
 
                 val triggerState = resultField(report.triggerResult, "install")
-                if (triggerState != "TRIGGER_OK") {
-                    throw RuntimeException("Camera did not report TRIGGER_OK (install=$triggerState).")
-                }
                 val moduleState = resultField(report.moduleResult, "install")
-                if (moduleState != "PUBLISHED") {
-                    throw RuntimeException("RAMFX module did not report PUBLISHED (install=$moduleState).")
-                }
-                if (!report.triggerResult.trimEnd().endsWith("== done")) {
-                    throw RuntimeException("Trigger result is incomplete.")
+                val triggerReason = resultField(report.triggerResult, "reason") ?: "-"
+                val moduleReason = resultField(report.moduleResult, "reason") ?: "-"
+                val pin = resultField(report.moduleResult, "pin") ?: "-"
+                val puremem = resultField(report.moduleResult, "puremem") ?: "-"
+                appendLog("")
+                appendLog(I18n.t("  —— 相机侧结果 ————————————————", "  —— camera-side results ————————————"))
+                appendLog("  trigger   ${triggerState ?: "missing"}   reason=$triggerReason")
+                appendLog("  ramfx     ${moduleState ?: "missing"}   reason=$moduleReason  pin=$pin  puremem=$puremem")
+                appendLog("")
+
+                val healthy = triggerState == "TRIGGER_OK" && moduleState == "PUBLISHED" &&
+                    report.triggerResult.trimEnd().endsWith("== done")
+                if (!healthy) {
+                    appendLog(I18n.t("—— 原始结果全文（诊断用）——", "—— raw result files (diagnostics) ——"))
+                    appendLog(report.triggerResult.trim().ifEmpty { "(trigger result missing)" })
+                    appendLog(report.moduleResult.trim().ifEmpty { "(module result missing)" })
+                    if (triggerState != "TRIGGER_OK") {
+                        throw RuntimeException(I18n.t("相机未报告 TRIGGER_OK（install=$triggerState）", "camera did not report TRIGGER_OK (install=$triggerState)"))
+                    }
+                    if (moduleState != "PUBLISHED") {
+                        throw RuntimeException(I18n.t("RAMFX 模块未报告 PUBLISHED（install=$moduleState）", "RAMFX module did not report PUBLISHED (install=$moduleState)"))
+                    }
+                    throw RuntimeException(I18n.t("触发结果不完整。", "the trigger result is incomplete."))
                 }
 
-                appendLog("\n==================================================")
-                appendLog("RAMFX IS LIVE IN CAMERA RAM (nothing was flashed).")
-                appendLog("  1. Setup -> Operation Customize: the RAMFX entry should be there.")
-                appendLog("  2. Try ONE setting at a time; Compressed restores the stock CP tables.")
-                appendLog("  3. Power the camera OFF to unload; re-run this app to load again.")
-                appendLog("Offline checks and USB transfer are not a capture test.")
+                appendLog("==================================================")
+                appendLog(I18n.t("RAMFX 已在相机内存中运行（未写 flash）。", "RAMFX IS LIVE IN CAMERA RAM (nothing was flashed)."))
+                appendLog(I18n.t("  1. Setup → Operation Customize 应出现 RAMFX 入口。", "  1. Setup -> Operation Customize: the RAMFX entry should be there."))
+                appendLog(I18n.t("  2. 每次只试一个设置项；Compressed 可恢复原厂 CP 表。", "  2. Try ONE setting at a time; Compressed restores the stock CP tables."))
+                appendLog(I18n.t("  3. 关机拔电池即卸载；重新运行本 App 再次导入。", "  3. Power off and remove the battery to unload; re-run this app to load again."))
+                appendLog(I18n.t("离线校验与 USB 传输不等于出片验证。", "Offline checks and USB transfer are not a capture test."))
                 appendLog("==================================================")
             } catch (e: Exception) {
-                appendLog("[ERROR] ${e.message}")
+                appendLog(I18n.t("[失败] ${e.message}", "[FAIL] ${e.message}"))
             } finally {
                 session.close()
                 setBusy(false)
@@ -310,16 +353,15 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val session = SonyUsbSession(usbManager, ::requestUsbPermissionAwait, ::appendLog)
             try {
-                appendLog("\n=== UNLOADING RAMFX SCRATCH ===")
+                appendLog("\n" + I18n.t("=== 卸载 / 恢复：删除服务分区分块与触发库 ===", "=== UNLOAD / RESTORE: remove parts and trigger ==="))
                 val pkg = loadFormalPackage()
                 session.connect()
                 session.removeChunked(scratchParts(pkg), pkg.trigger)
-                appendLog("[OK] Service-partition parts and trigger removed; nothing else was touched.")
-                appendLog("[NOTICE] RAMFX cannot be unloaded by this button because it is already resident in camera RAM.")
-                appendLog("[NOTICE] MUST REMOVE THE BATTERY to restore the camera. Power off, remove the battery, wait briefly, reinstall it, then reboot.")
-                appendLog("[提示] 必须拔出电池才能恢复。请关机，拔出电池，等待片刻后重新装回，再开机。仅关机不足以恢复。")
+                appendLog(I18n.t("[OK] 服务分区的分块与触发库已删除；未触碰任何其他内容。", "[OK] service-partition parts and trigger removed; nothing else was touched."))
+                appendLog(I18n.t("[注意] RAMFX 已驻留相机内存，此按钮无法卸载它。", "[NOTICE] RAMFX is already resident in camera RAM; this button cannot unload it."))
+                appendLog(I18n.t("[注意] 必须拔出电池才能恢复：关机 → 拔电池 → 稍候 → 装回 → 开机。仅关机不足以恢复。", "[NOTICE] REMOVE THE BATTERY to restore: power off, battery out, wait, reinstall, power on. Power-off alone is not enough."))
             } catch (e: Exception) {
-                appendLog("[ERROR] ${e.message}")
+                appendLog(I18n.t("[失败] ${e.message}", "[FAIL] ${e.message}"))
             } finally {
                 session.close()
                 setBusy(false)
@@ -334,13 +376,13 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val session = SonyUsbSession(usbManager, ::requestUsbPermissionAwait, ::appendLog)
             try {
-                appendLog("\n=== CLEANING RAMFX SCRATCH FILES ===")
+                appendLog("\n" + I18n.t("=== 清理 RAMFX 临时文件 ===", "=== CLEAN RAMFX SCRATCH FILES ==="))
                 val pkg = loadFormalPackage()
                 session.connect()
                 session.cleanScratch(scratchParts(pkg), pkg.trigger)
-                appendLog("[OK] RAMFX scratch is clean.")
+                appendLog(I18n.t("[OK] 临时文件已清理干净。", "[OK] RAMFX scratch is clean."))
             } catch (e: Exception) {
-                appendLog("[ERROR] ${e.message}")
+                appendLog(I18n.t("[失败] ${e.message}", "[FAIL] ${e.message}"))
             } finally {
                 session.close()
                 setBusy(false)
