@@ -872,5 +872,5 @@ stock 镜像身份（均从 `qemu/firmware/fdat.bin` 提取并 sha256 复核一�
 - 真机两轮 Proxy 录像仍是 1920×1080，菜单停在 `Check Proxy`；按用户要求撤掉该实验。
 - 勘误：前两次重建包在 WSL 命令里 `B=` 变量丢失，实际写到了 `/fx30-6.01`，没有落到 `ramfx/prebuilt/fx30-6.01`；真机导入的一直是 129528B 的旧实验包（`1daecc93…`），所以带 `OG: Proxy=` 诊断的版本并未上机。
 - 代码先提交留档（`feat(ramfx): split module sources and add OG+Proxy HD experiment`），随后删除 `og-proxy-cp.c`、`og-proxy-sites.h`、`OG-PROXY-EXPERIMENT.md`、`test-og-proxy.c` 及菜单/构建/puremem 接线；`ramfx_proxy_hd_*`、`PXY-*`、`OG: Proxy=` 诊断全部移除，`record_notice` 恢复原归一化。
-- 默认模块回到 125432B；`ramfx/prebuilt/fx30-6.01` 用移除后的代码重建：module `ca5ac216ee247e417fe4023602bb8194ffeb425107b4da7bab6d22304108c441`，trigger `8ec89f018520116734fa5c658119922e488d600b923182a7eb3124cace562ce2`，离线 dry-run 通过；`fx30-6.01-og-proxy` 目录已删除。
+- 默认模块回到 125432B；`ramfx/prebuilt/fx30-6.01` 现直接使用正式稳定包 `ramfx/release/fx30-6.01-ramfx-formal`：module `64924f63052f2878efb162de3046ae826a7ee9316935418d65072bd3cc25102a`（125432B），trigger `8a09660ada421080fdc567f7b9ca05ea57dd99edb001b808617924d2c3c55f49`，分片 61440/61440/2552B，manifest 与重组一致、trigger 已绑定模块 SHA-256，离线 dry-run 通过；`fx30-6.01-og-proxy` 目录已删除。移除后自建的 `ca5ac216…` 未进入交付目录（未真机验证）。
 - 保留：4K OG 主记录补丁、5.7K OG、High ISO NR。Proxy 几何结论不变：1920×1080 条目与 HD 主记录共用，无 Proxy 专用静态 site。
