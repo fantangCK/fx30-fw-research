@@ -530,6 +530,71 @@ undo:
     return -1;
 }
 
+static int pb_validate_recovery(struct pb_ctx *c)
+{
+    unsigned geometry=0;
+    c->apply=0;
+    for (u32 p=0;p<PB_NPAGES;p++) {
+        if (p!=DEC_PAGE) {
+            if (!exact_check(c,p,&geometry)) return 0;
+            continue;
+        }
+        if (!pb_code_pass1(c,p)) return 0;
+    }
+    return pb_data_pass1(c);
+}
+
+static int pb_current_word(struct pb_ctx *c,volatile u32 *ptr,u32 off,u32 *out)
+{
+    u8 bytes[4];
+    if (!pb_kview(c,off,bytes,4)) return 0;
+    u32 seen=*ptr;
+    if (pb_word(bytes)!=seen)
+        return fail_at(9,"recover-read",off,seen,pb_word(bytes));
+    *out=seen;
+    return 1;
+}
+
+static int pb_normalize_stock(struct pb_ctx *c)
+{
+    if (!pb_validate_recovery(c)) return -1;
+    for (unsigned i=0;i<COUNT(exact_words);i++) {
+        volatile u32 *ptr=geometry_ptr(c,i);
+        u32 off=exact_words[i].off,stock=geometry_value(i,1),cur;
+        if (!pb_current_word(c,ptr,off,&cur)) return -1;
+        if (cur==stock) continue;
+        if (cur!=exact_words[i].value)
+            return fail_at(7,"geometry-recover",off,stock,cur)-1;
+        *ptr=stock;
+        if (!dec_matches(c,ptr,off,stock)) return -1;
+    }
+    geometry_sync(c);
+    int code_write=0;
+    for (unsigned k=0;k<DEC_WORDS;k++) {
+        unsigned i=DEC_WORDS-1-k;
+        int data=i==DEC_WORDS-1;
+        const struct pb_site *s=data?NULL:&pb_sites_dec[i];
+        u32 off=data?pb_data[0].off:s->off;
+        volatile u32 *ptr=(volatile u32 *)(data?c->data+(off-PB_DATA_PAGE):
+            c->code[DEC_PAGE]+(off-pb_pages[DEC_PAGE]));
+        u32 stock=pb_word(data?pb_data[0].stock:s->stock);
+        u32 changed=pb_word(data?pb_data[0].changed:s->changed);
+        u32 cur;
+        if (!pb_current_word(c,ptr,off,&cur)) return -1;
+        if (cur==stock) continue;
+        if (cur!=changed)
+            return fail_at(7,"decoder-recover",off,stock,cur)-1;
+        *ptr=stock;
+        if (!dec_matches(c,ptr,off,stock)) return -1;
+        if (!data) code_write=1;
+    }
+    if (code_write) dec_sync(c);
+    int state=pb_state(c);
+    if (state==0) return 0;
+    if (state>=0) fail_at(9,"recover-final",0,0,state);
+    return -1;
+}
+
 
 /* END inlined implementation: pb-geometry-write.c */
 #endif
@@ -552,7 +617,8 @@ static int pb_session(int requested, int write_enabled)
         }
         ctx.reservation[p] = res;
         uintptr_t va = (uintptr_t)res + ((PB_KVA + page - (uintptr_t)res) & (PB_ALIGN - 1));
-        ctx.code[p] = mmap((void *)va, AD_PAGE, PROT_READ | (write_enabled == (p==1 ? 1 : 2) ? PROT_WRITE : 0), MAP_SHARED | MAP_FIXED,
+        int writable = write_enabled == 3 || write_enabled == (p==1 ? 1 : 2);
+        ctx.code[p] = mmap((void *)va, AD_PAGE, PROT_READ | (writable ? PROT_WRITE : 0), MAP_SHARED | MAP_FIXED,
                            ctx.fd, (off_t)(AVCAM_PHYS + page));
         if ((uintptr_t)ctx.code[p] != va || ((va ^ (PB_KVA + page)) & (PB_ALIGN - 1))) {
             fail_at(3, "alias", page, va, (long)ctx.code[p]);
@@ -560,14 +626,15 @@ static int pb_session(int requested, int write_enabled)
         }
     }
     MENU_LOG("RAMFX_PB begin data map page=%lx\n", PB_DATA_PAGE);
-    ctx.data = mmap(NULL, AD_PAGE, PROT_READ | (write_enabled == 1 ? PROT_WRITE : 0), MAP_SHARED, ctx.fd, AVCAM_PHYS + PB_DATA_PAGE);
+    ctx.data = mmap(NULL, AD_PAGE, PROT_READ | ((write_enabled == 1 || write_enabled == 3) ? PROT_WRITE : 0), MAP_SHARED, ctx.fd, AVCAM_PHYS + PB_DATA_PAGE);
     if (ctx.data == MAP_FAILED) {
         fail_at(3, "data-map", PB_DATA_PAGE, 0, -1);
         goto done;
     }
 #ifdef RAMFX_AVDEC8K_TEST
 #ifdef RAMFX_PB_EXACT
-    if (write_enabled==2) rc=geometry_change(&ctx,3-requested,requested);
+    if (write_enabled==3) rc=pb_normalize_stock(&ctx);
+    else if (write_enabled==2) rc=geometry_change(&ctx,3-requested,requested);
     else
 #endif
     if (write_enabled) rc = dec_change(&ctx, requested);
@@ -587,6 +654,85 @@ done:
     return rc;
 }
 
+
+/* ---- og57 playback block -----------------------------------------------
+ * While 5.7K OG owns the camera its stock decode path is a hard crash
+ * (22 MP content in the 4096x2160 channel, battery pull to recover), and
+ * no admission gate exists to patch.  Instead the create-ch channel ids in
+ * av-cam are rewritten from 0x47d/0x47f to the invalid 0xffff, so decoder
+ * channel allocation fails before any decode starts — the player errors
+ * out instead of wedging.  Zero functional cost: during og57 the comb rows
+ * already classify nothing stock, so playback is useless there anyway.
+ * Symmetric and memory-driven like hs200m: foreign bytes (e.g. a leftover
+ * avdec8k redirect) are never written. */
+#define PB57_PAGE 0x217000UL
+/* mov wN,#0xffff encodings matching pb_sites_dec register per site
+ * (rd 2, 20, 2, 21); imm field bits[20:5], verified against stock ids. */
+static const u8 pb57_kill[4][4] = {
+    { 0xe2, 0xff, 0x9f, 0x52 }, { 0xf4, 0xff, 0x9f, 0x52 },
+    { 0xe2, 0xff, 0x9f, 0x52 }, { 0xf5, 0xff, 0x9f, 0x52 },
+};
+_Static_assert(COUNT(pb_sites_dec) == 4, "pb57 kill table out of sync");
+
+/* kill=1 sabotages the ids, kill=0 restores stock.  Returns the number of
+ * sites in the requested end state (4 = complete), -1 on write failure or
+ * foreign memory.  Best-effort protection: callers never fail OG over it. */
+int ramfx_pb57_block(int kill)
+{
+    int fd = open("/dev/mem", O_RDWR | O_SYNC);
+    if (fd < 0) {
+        fprintf(stderr, "FX30_RAMFX_PB57 no /dev/mem\n");
+        return -1;
+    }
+    /* the ids execute through the kernel alias PB_KVA; icache on these cores
+     * is VIPT, so the write mapping must be congruent with it mod 2 MB or
+     * ic ivau misses the lines the kernel executes from (pb_session trick) */
+    void *res = mmap(NULL, PB_ALIGN + AD_PAGE, PROT_NONE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (res == MAP_FAILED) {
+        close(fd);
+        return -1;
+    }
+    uintptr_t va = (uintptr_t)res + ((PB_KVA + PB57_PAGE - (uintptr_t)res) & (PB_ALIGN - 1));
+    volatile u8 *av = mmap((void *)va, AD_PAGE, PROT_READ | PROT_WRITE,
+                           MAP_SHARED | MAP_FIXED, fd, (off_t)(AVCAM_PHYS + PB57_PAGE));
+    if (av != (volatile u8 *)va ||
+        ((va ^ (PB_KVA + PB57_PAGE)) & (PB_ALIGN - 1))) {
+        fprintf(stderr, "FX30_RAMFX_PB57 alias mmap failed\n");
+        munmap(res, PB_ALIGN + AD_PAGE);
+        close(fd);
+        return -1;
+    }
+    int done = 0, skipped = 0;
+    for (unsigned i = 0; i < COUNT(pb_sites_dec); i++) {
+        const struct pb_site *s = pb_sites_dec + i;
+        volatile u8 *p = av + (s->off - PB57_PAGE);
+        const u8 *from = kill ? s->stock : pb57_kill[i];
+        const u8 *to = kill ? pb57_kill[i] : s->stock;
+        if (!memcmp((const void *)p, to, 4)) { done++; continue; }
+        if (memcmp((const void *)p, from, 4)) { skipped++; continue; }
+        memcpy((void *)p, to, 4);
+        if (!memcmp((const void *)p, to, 4)) done++; else skipped++;
+    }
+#if !defined(RAMFX_PB_FIXTURE) && !defined(RAMFX_DEC_FIXTURE)
+    /* the ids are instructions: evict stale icache copies, dec_sync style */
+    for (unsigned i = 0; i < COUNT(pb_sites_dec); i++) {
+        volatile u8 *a = av + (pb_sites_dec[i].off - PB57_PAGE);
+        __asm__ volatile("dc cvau, %0" :: "r"(a) : "memory");
+    }
+    __asm__ volatile("dsb ish" ::: "memory");
+    for (unsigned i = 0; i < COUNT(pb_sites_dec); i++) {
+        volatile u8 *a = av + (pb_sites_dec[i].off - PB57_PAGE);
+        __asm__ volatile("ic ivau, %0" :: "r"(a) : "memory");
+    }
+    __asm__ volatile("dsb ish\n isb" ::: "memory");
+#endif
+    munmap(res, PB_ALIGN + AD_PAGE);
+    close(fd);
+    fprintf(stderr, "FX30_RAMFX_PB57 %s done=%d skipped=%d\n",
+            kill ? "block" : "unblock", done, skipped);
+    return skipped ? -1 : done;
+}
 
 int ramfx_probe_playback(int requested)
 {
@@ -632,5 +778,21 @@ int ramfx_probe_playback(int requested)
     return state;
 #else
     return pb_session(requested, 0);
+#endif
+}
+
+int ramfx_playback_peek(void)
+{
+    return pb_session(0, 0);
+}
+
+int ramfx_playback_normalize_stock(void)
+{
+#if defined(RAMFX_AVDEC8K_TEST) && defined(RAMFX_PB_EXACT)
+    int rc = pb_session(0, 3);
+    if (!rc) strcpy(pb_reason, "AVDEC8K: Off *");
+    return rc;
+#else
+    return -1;
 #endif
 }

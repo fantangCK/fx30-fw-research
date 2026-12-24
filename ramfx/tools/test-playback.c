@@ -67,6 +67,32 @@ int main(int argc, char **argv)
         assert(pread(av,buf,AD_PAGE,off)==AD_PAGE);
         assert(pb_eq(buf,i==PB_NPAGES?c.data:c.code[i],AD_PAGE));
     }
+    assert(pb_normalize_stock(&c)==0 && pb_state(&c)==0);
+    assert(dec_change(&c,1)==1);
+    assert(geometry_change(&c,1,2)==2);
+    *geometry_ptr(&c,0)=geometry_value(0,1);
+    assert(pb_state(&c)==-1);
+    assert(pb_normalize_stock(&c)==0);
+    assert(pb_state(&c)==0);
+    volatile u32 *unknown=geometry_ptr(&c,0);
+    u32 saved=*unknown;
+    *unknown=0xdeadbeef;
+    assert(pb_normalize_stock(&c)==-1);
+    assert(*unknown==0xdeadbeef);
+    *unknown=saved;
+    assert(pb_state(&c)==0);
+    assert(dec_change(&c,1)==1);
+    volatile u32 *dec0=(volatile u32 *)(c.code[DEC_PAGE]+(pb_sites_dec[0].off-pb_pages[DEC_PAGE]));
+    *dec0=pb_word(pb_sites_dec[0].stock);
+    assert(pb_state(&c)==-1);
+    assert(pb_normalize_stock(&c)==0);
+    assert(pb_state(&c)==0);
+    for (unsigned i=0;i<=PB_NPAGES;i++) {
+        u32 off=i==PB_NPAGES ? PB_DATA_PAGE : pb_pages[i];
+        u8 buf[AD_PAGE];
+        assert(pread(av,buf,AD_PAGE,off)==AD_PAGE);
+        assert(pb_eq(buf,i==PB_NPAGES?c.data:c.code[i],AD_PAGE));
+    }
     printf("PASS geometry %zu failures, verified restoration\n",2*COUNT(exact_words));
 #endif
     c.code[1][0x17c] ^= 0x20;

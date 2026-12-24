@@ -6,6 +6,8 @@
 extern int ramfx_og4_status(void),ramfx_og4_owned(void),ramfx_og4_candidate_select(int);
 extern int ramfx_og57_select(int),ramfx_og57_selected(void);
 extern int ramfx_og4_guard_apply(uintptr_t),ramfx_og4_guard_restore(void),ramfx_og4_guard_active(void);
+extern int ramfx_hs200m_sync(void);
+extern int ramfx_pb57_block(int);
 static uintptr_t fw;
 typedef const volatile unsigned *(*cell)(void);
 typedef unsigned (*getter)(void);
@@ -19,12 +21,13 @@ static int mode_id(void){
     return id<2?(int)id:-1;
 }
 int ramfx_og_region(void){return (int)value(0x293dc78);}
-struct quality_spec { unsigned rate,qget,qset,count; const unsigned *values; };
+struct quality_spec { unsigned format,rate,qget,qset,count; const unsigned *values; };
 static const unsigned quality24[]={22,18,16};
 static const unsigned quality25[]={22,18,14},quality50[]={8,13};
+static const unsigned qualityhs24[]={17,24,27},qualityhs50[]={12,21,26};
 static int quality_spec(struct quality_spec *s){
     unsigned format=get(0x1de69f4);
-    s->rate=0;s->qget=0;s->qset=0;s->count=0;s->values=0;
+    s->format=format;s->rate=0;s->qget=0;s->qset=0;s->count=0;s->values=0;
     if(format==7){
         s->rate=get(0x1de72f4);
         if(!ramfx_og_rate_ok(ramfx_og_region(),s->rate,ramfx_og57_selected()))return -74;
@@ -38,10 +41,17 @@ static int quality_spec(struct quality_spec *s){
         return 0;
     }
     if(format==6){
-        /* XAVC HS 4K is user-enabled at every rate.  No native quality
-         * enumeration has been captured for the HS tables, so the quality
-         * check is skipped (count stays 0). */
+        /* XAVC HS 4K in open gate records 4:2:0 10-bit only; the 5.7K
+         * oversample keeps its native HS quality path. HS 4K has native
+         * 23.98p and 50p rungs, so those are the only 4K OG combinations. */
+        if(ramfx_og57_selected())return 0;
         s->rate=get(0x1de727c);
+        if(!ramfx_og_rate_ok(ramfx_og_region(),s->rate,0))return -74;
+        if(s->rate==4){
+            s->qget=0x1de76b4;s->qset=0x1e4a654;s->count=3;s->values=qualityhs24;
+        }else if(s->rate==1){
+            s->qget=0x1de763c;s->qset=0x1e4a6d0;s->count=3;s->values=qualityhs50;
+        }else return -76;
         return 0;
     }
     /* Every codec (XAVC HS / S / S-I alike) shares the same CP output
@@ -59,7 +69,7 @@ static int profile(void){
     if(!s.count)return 0;   /* codec has no native quality table; 4K OG is geometry-only */
     unsigned q=get(s.qget);
     for(unsigned i=0;i<s.count;i++)if(q==s.values[i])return 0;
-    return -75;
+    return s.format==6?-78:-75;
 }
 int ramfx_og_active(void){return ramfx_og4_owned();}
 int ramfx_og_mode(void){
@@ -72,16 +82,28 @@ int ramfx_og_mode(void){
     return ramfx_og57_selected()?RAMFX_OG_57K:RAMFX_OG_S4K;
 }
 int ramfx_og_apply(int enable);
+static const char *hs_issue;
+const char *ramfx_og_hs_issue(void){return hs_issue;}
 static int apply_impl(int enable,int want57){
     if(!enable && !ramfx_og4_owned()){
+        /* recovery paths must not strand the decoder-id sabotage either */
+        ramfx_pb57_block(0);
         if(ramfx_og4_guard_active())return ramfx_og4_guard_restore()?-86:0;
-        return ramfx_og_mode()==0?0:-81;
+        if(ramfx_og_mode()==0)return 0;
     }
     /* Install or restore before the next Movie pipeline is constructed. */
     if(mode_id()!=0)return -83;
     if(enable && ramfx_og4_owned())return -81;
     if(enable){
         if(ramfx_og57_select(want57))return -81;
+        ramfx_hs200m_sync();
+        /* 4K OG on XAVC HS: keep the chosen bitrate but drop it to the
+         * 4:2:0 10-bit rung before the encoder is built. */
+        hs_issue=0;
+        if(!want57){
+            hs_issue=ramfx_hs_quality_420(fw);
+            if(hs_issue)return -78;
+        }
         int rc=profile();
         if(rc)return rc;
         if(ramfx_og4_guard_apply(fw))return -85;
@@ -92,8 +114,14 @@ static int apply_impl(int enable,int want57){
             if(guard_rc)return -86;
             return -80;
         }
+        /* 5.7K OG: sabotage the decoder channel ids so clicking a 5.7K clip
+         * errors out instead of hard-crashing the camera.  Best-effort, and
+         * the inverse call on the 4K path doubles as belt-and-braces cleanup
+         * after a direct profile switch. */
+        ramfx_pb57_block(want57);
         return 1;
     }
+    ramfx_pb57_block(0);
     int rc=ramfx_og4_candidate_select(0);
     if(rc==-2)return -81;
     if(rc)return -80;

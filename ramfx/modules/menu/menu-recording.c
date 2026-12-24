@@ -1,5 +1,6 @@
 #include "menu-recording.h"
 #include "menu-feature-runtime.h"
+#include "og4-playback.h"
 extern int ramfx_og57_selected(void);
 extern const char *ramfx_og4_issue(void);
 #include <string.h>
@@ -73,6 +74,29 @@ const char *reset_look(void)
     return rc || current ? "Look Restore Failed" : NULL;
 }
 
+#if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)
+static const char *recover_playback(void)
+{
+    int owned=playback_state>0 || playback_uncertain;
+    int live=ramfx_playback_peek();
+    if (live==0) {
+        playback_state=0;
+        playback_uncertain=0;
+        return NULL;
+    }
+    if (!owned && live<0) return NULL;
+    if (live>0 && !set_og_playback(0)) return NULL;
+    if (!ramfx_playback_normalize_stock()) {
+        playback_state=0;
+        playback_uncertain=0;
+        return NULL;
+    }
+    playback_state=-1;
+    playback_uncertain=1;
+    return ramfx_og_playback_detail();
+}
+#endif
+
 const char *restore_video(void)
 {
     /* Do not partially disable playback if the OG backend needs Still. */
@@ -80,15 +104,18 @@ const char *restore_video(void)
         const uint32_t *mode=((id_fn)(app_base+0x293c9e4u))();
         if (!mode || *mode!=0) return "Switch to Still";
     }
+    const char *playback_reason=NULL;
 #ifdef RAMFX_QEMU_PLAYBACK
-    if (playback_state>0 || playback_uncertain) {
-        const char *reason=set_og_playback(0);
-        if (reason) return reason;
-    }
+#ifdef RAMFX_PB_EXACT
+    playback_reason=recover_playback();
+#else
+    if (playback_state>0 || playback_uncertain)
+        playback_reason=set_og_playback(0);
+#endif
 #endif
     const char *reason=ramfx_og_select_profile(app_base,RAMFX_OG_STOCK);
     if (!reason && ramfx_os_state()) reason=ramfx_os_select_current(app_base,0);
-    return reason;
+    return reason ? reason : playback_reason;
 }
 
 #if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)

@@ -41,6 +41,33 @@ static int set(void *ctx,enum og4_stage stage,int on)
 }
 
 static const struct og4_backend ops={check,set,0};
+extern int ramfx_og57_select(int),ramfx_og57_selected(void);
+static void adopt_target_stages(void)
+{
+    if(state.attempted)return;
+    const unsigned all=(1u<<OG4_COUNT)-1;
+    int initial=ramfx_og57_selected();
+    unsigned adopt=0;
+    for(unsigned k=0;k<2;k++){
+        int variant=k? !initial:initial;
+        unsigned stock=0;
+        adopt=0;
+        if(ramfx_og57_select(variant))continue;
+        for(unsigned i=0;i<OG4_COUNT;i++){
+            if(!cp((enum og4_stage)i,2)){
+                stock|=1u<<i;
+                continue;
+            }
+            if(!cp((enum og4_stage)i,3))adopt|=1u<<i;
+        }
+        if(adopt || stock==all)break;
+    }
+    if(adopt){
+        state.attempted=adopt;
+        state.state=OG4_RECOVERY;
+    }else
+        (void)ramfx_og57_select(initial);
+}
 int ramfx_og4_owned(void){return state.attempted!=0;}
 int ramfx_og4_status(void){
     live_error=OG4_COUNT;
@@ -57,6 +84,7 @@ int ramfx_og4_status(void){
 int ramfx_og4_candidate_select(int enable){
     failure_detail=0;
     failed=OG4_COUNT;
+    if(!enable)adopt_target_stages();
     int rc=og4_menu_set(&state,&ops,enable);
     if(rc)return rc;
     if(ramfx_og4_status()==enable)return 0;
