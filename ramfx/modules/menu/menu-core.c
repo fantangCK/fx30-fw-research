@@ -273,7 +273,7 @@ void force_repaint(void)
 
 int playback_record_ok(const struct ramfx_record_state *v, int is57)
 {
-    return v->format == 7 && ramfx_og_rate_ok(v->region, v->rate, is57);
+    return ramfx_og_rate_ok(v->region, v->rate, is57);
 }
 
 /* Read-only policy shared by display and confirmation. */
@@ -289,7 +289,6 @@ const char *mode_block(unsigned slot, int og, int os,
 #endif
     if ((og != RAMFX_OG_STOCK && og != -3) || os) return "Use Standard";
     if (slot == 1 || slot == 2) {
-        if (v->format != 7) return "Use XAVC S";
         if (!playback_record_ok(v,slot==2)) return "Check Frame Rate";
         return NULL;
     }

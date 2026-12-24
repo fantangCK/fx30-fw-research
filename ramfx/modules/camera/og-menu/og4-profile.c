@@ -24,6 +24,7 @@ static const unsigned quality24[]={22,18,16};
 static const unsigned quality25[]={22,18,14},quality50[]={8,13},qualityhs50[]={12,21,26};
 static int quality_spec(struct quality_spec *s){
     unsigned format=get(0x1de69f4);
+    s->rate=0;s->qget=0;s->qset=0;s->count=0;s->values=0;
     if(format==7){
         s->rate=get(0x1de72f4);
         if(!ramfx_og_rate_ok(ramfx_og_region(),s->rate,ramfx_og57_selected()))return -74;
@@ -36,21 +37,16 @@ static int quality_spec(struct quality_spec *s){
         }else return -74;
         return 0;
     }
-    if(format==6 && ramfx_og_region()==1){
-        if(ramfx_og57_selected())return -73;
+    if(format==6){
         s->rate=get(0x1de727c);
-        if(s->rate!=1)return -74;
-        s->qget=0x1de763c;s->qset=0x1e4a6d0;s->count=3;s->values=qualityhs50;
+        if(ramfx_og_region()==1 && s->rate==1){
+            s->qget=0x1de763c;s->qset=0x1e4a6d0;s->count=3;s->values=qualityhs50;
+        }
         return 0;
     }
-    /* 4K OG only moves the CP output geometry, which every recording codec
-     * shares.  The codec/quality table is therefore optional for 4K; only the
-     * 5.7K oversample keeps its XAVC HS 4K requirement. */
-    if(!ramfx_og57_selected()){
-        s->rate=0;s->qget=0;s->qset=0;s->count=0;s->values=0;
-        return 0;
-    }
-    return -73;
+    /* Every codec (XAVC HS / S / S-I alike) shares the same CP output
+     * geometry, so no codec gate and no quality table is required here. */
+    return 0;
 }
 static int profile(void){
     if(ramfx_os_state()!=0)return -82;
