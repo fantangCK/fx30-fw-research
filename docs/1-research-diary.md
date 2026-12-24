@@ -152,3 +152,4 @@
 - **High ISO NR 已删除**：按用户要求移除 `iso-nr.c` 及菜单/声明接线，之后版本不再保留。prebuilt：module `12ef6dd4…`（129536B）/ trigger `4ef7a02d…`。
 - **HS 4K 几何实验**：参考 `ogfile2560_hs_s_fx30_v2` 在 stock `libmpr.so` 上校验 6 个偏移，启用 HEVC comb 行5/行7 + HEVC MP4 轨高（`/proc/<pid>/mem` 写入，stock 字节 guard + 回读，失败整次回滚）。`-77` 与 slot 1 的 HS 拦截已移除；av-cam descriptor/profile 未改。prebuilt：module `94e9ba57…`（129584B）/ trigger `8b25e702…`。
 - **HS 实验失败，功能不开放**：真机 HS + 4K OG 仍重启，证明只改 libmpr comb/MP4 轨高不够（av-cam 层仍在阻断）。按决定删除 `hs-geom.c` 与接线，恢复 `-77`（`OG: HS unsupported`）和 slot 1 拦截；回退后 module 与删 NR 版本逐字节相同 `12ef6dd4…`（129536B）/ trigger `4ef7a02d…`。
+- **S / 5.7K 重启回归**：git 历史中唯一改 OG 写入策略的是 `b4e1775`（S16 guard 由硬门控改为“站点一致即绕过”），导致 guard 不符时仍写入非预期页面。已恢复硬 guard（`guard overridden` 计数 0），保留其余编码/HD OS/删 NR/HS 阻断改动。prebuilt：module `d7b315b1…`（129536B）/ trigger `3ab9ad73…`。
