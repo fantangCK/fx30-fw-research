@@ -763,6 +763,204 @@ def pilot_menu():
         execute_pilot(choice)
 
 
+# --- Pilot framework flash injection and restore ---
+
+PILOT_FLASH_ITEMS = [
+    # num, command, description, notice, subcommand, connects_camera, writes
+    {
+        "num": 1, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
+        "command": "DSO: doctor",
+        "description": '检查注入链环境：上游文件、DSO、驱动绑定（不连接相机）。',
+        "notice": '纯离线自检，不连接相机，不写任何文件（除生成补全映射缓存）。',
+        "sub": "doctor", "camera": False, "write": False,
+    },
+    {
+        "num": 2, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
+        "command": "DSO: download",
+        "description": '从 GitHub release 下载 pilot_fx30.so 并核对钉死 SHA-256。',
+        "notice": '只访问网络下载框架 DSO；哈希与登记不符即拒绝。release 未发布前会失败，可改用 DSO: use-local。',
+        "sub": "dso-download", "camera": False, "write": False,
+    },
+    {
+        "num": 3, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
+        "command": "DSO: use-local",
+        "description": '用本地重建件 pilot/binaries/real/pilot_fx30.so 就位。',
+        "notice": '只读本地文件并复制到 pilot/local/flash/；校验 FX30 标记与已知哈希。开发者路径。',
+        "sub": "dso-use-local", "camera": False, "write": False,
+    },
+    {
+        "num": 4, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
+        "command": "DSO: check",
+        "description": '查看已就位框架 DSO 的大小、哈希与 FX30 标记。',
+        "notice": '纯离线检查。',
+        "sub": "dso-check", "camera": False, "write": False,
+    },
+    {
+        "num": 5, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": '流程顺序：5→6→7→8',
+        "command": "AP: prepare-ap",
+        "description": '只读预检：读相机 appFw.so 四窗口字节，生成相机专属注入计划。',
+        "notice": '连接相机（MSC 模式）只读，不写相机。需要 pilot_fx30.so 已就位。',
+        "sub": "ap-prepare", "camera": True, "write": False,
+    },
+    {
+        "num": 6, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
+        "command": "AP: writer-check",
+        "description": '只读：机内写入器自检（mode=check）。',
+        "notice": '连接相机只读执行机内 flasher 自检，不写 /usr 或 flash。',
+        "sub": "ap-writer-check", "camera": True, "write": False,
+    },
+    {
+        "num": 7, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
+        "command": "AP: check",
+        "description": '只读：AP 与常驻 DSO 的当前哈希状态。',
+        "notice": '连接相机只读（页缓存）。',
+        "sub": "ap-check", "camera": True, "write": False,
+    },
+    {
+        "num": 8, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
+        "command": "AP: install",
+        "description": '注入框架：appFw.so 四窗口补丁 + /usr/lib/pilot_fx30.so + 清 WBI2。',
+        "notice": '写固件。自动备份原文件到 pilot/local/device-state/backups/。中断后重跑 install/restore 即可续作。成功后必须关机拔电池 ≥10 秒再开机。',
+        "sub": "ap-install", "camera": True, "write": True,
+    },
+    {
+        "num": 9, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
+        "command": "AP: update-pilot",
+        "description": '只原子替换常驻 /usr/lib/pilot_fx30.so，不动 appFw.so 与 WBI2。',
+        "notice": '写固件（仅 DSO）。自动备份。',
+        "sub": "ap-update-pilot", "camera": True, "write": True,
+    },
+    {
+        "num": 10, "group": '还原', "subgroup": None,
+        "command": "AP: restore",
+        "description": '还原 appFw.so 四个原始窗口并清 WBI2。',
+        "notice": '写固件。使用 prepare-ap 记录的原始字节；写后同样需冷启动。',
+        "sub": "ap-restore", "camera": True, "write": True,
+    },
+    {
+        "num": 11, "group": '还原', "subgroup": None,
+        "command": "AP: full-uninstall",
+        "description": '完全卸载：还原 AP + 清除 pilot 文件与 WBI 备份。',
+        "notice": '写固件。先执行 restore 再 purge；两步之间失败可重跑。',
+        "sub": "ap-full-uninstall", "camera": True, "write": True,
+    },
+    {
+        "num": 12, "group": '还原', "subgroup": 'WBI 工具',
+        "command": "WBI: clear",
+        "description": '备份并清零 /dev/nflasha5 WBI2 头（512 字节）。',
+        "notice": '写固件。仅在上游流程提示需要时使用。',
+        "sub": "wbi-clear", "camera": True, "write": True,
+    },
+    {
+        "num": 13, "group": '还原', "subgroup": 'WBI 工具',
+        "command": "WBI: restore",
+        "description": '设备 WBI2 头全零时回写备份。',
+        "notice": '写固件。',
+        "sub": "wbi-restore", "camera": True, "write": True,
+    },
+    {
+        "num": 14, "group": 'CP UIPC v4（高风险）', "subgroup": None,
+        "command": "CP: check",
+        "description": '只读：cpapp-b.bin 镜像状态与 SHA-256。',
+        "notice": '连接相机只读。',
+        "sub": "cp-check", "camera": True, "write": False,
+    },
+    {
+        "num": 15, "group": 'CP UIPC v4（高风险）', "subgroup": None,
+        "command": "CP: writer-check",
+        "description": '只读：CP 文件系统与 WBI 状态自检。',
+        "notice": '连接相机只读；建议全新电源周期执行。',
+        "sub": "cp-writer-check", "camera": True, "write": False,
+    },
+    {
+        "num": 16, "group": 'CP UIPC v4（高风险）', "subgroup": '流程顺序：14→15→16',
+        "command": "CP: install",
+        "description": '写入 CP UIPC v4 hook + handler（opengate/adc14/looks 的 cp_mem 依赖）。',
+        "notice": '高风险写固件：直改 cpapp-b.bin。自动保存整镜像备份到 pilot/local/device-state/cp-backups/。写入与读回期间绝不断电、拔线或操作相机。SD 卡不能绕过，恢复只能 CP: restore。',
+        "sub": "cp-install", "camera": True, "write": True,
+    },
+    {
+        "num": 17, "group": 'CP UIPC v4（高风险）', "subgroup": None,
+        "command": "CP: restore",
+        "description": '还原 stock cpapp-b.bin。',
+        "notice": '写固件。使用 cp-install 保存的整镜像备份校验。',
+        "sub": "cp-restore", "camera": True, "write": True,
+    },
+    {
+        "num": 18, "group": 'CP UIPC v4（高风险）', "subgroup": '异常修复',
+        "command": "CP: repair-restore",
+        "description": 'mixed/corrupt 异常状态下的守卫式修复还原。',
+        "notice": '写固件。仅在上游工具明确指示时使用；保持相机通电连接。',
+        "sub": "cp-repair-restore", "camera": True, "write": True,
+    },
+]
+
+PILOT_FLASH_BY_ID = {str(item["num"]): item for item in PILOT_FLASH_ITEMS}
+
+
+def prompt_pilot_firmware():
+    text = input(translate("输入相机菜单显示的固件版本（留空取消）：")).strip()
+    if not text:
+        return None
+    value = "".join(text.lower().split())
+    for prefix in ("ver.", "ver"):
+        value = value.removeprefix(prefix)
+    if value != "6.01":
+        print(translate("已取消：Pilot 固件注入只支持 FX30 6.01。"))
+        return None
+    return "6.01"
+
+
+def execute_pilot_flash(choice):
+    item = PILOT_FLASH_BY_ID.get(choice)
+    if item is None:
+        print(translate('无效选择。'))
+        input(translate('按回车继续。'))
+        return
+    args = [item["sub"]]
+    if item.get("write"):
+        args.append("--yes")
+    if item.get("camera") and prompt_pilot_firmware() is None:
+        return
+    action = f'{item["command"]} --- {translate(item["description"])}'
+    if confirm_execution(action, translate(item["notice"])):
+        core.run_pilot_flash(args)
+        input(translate('\n按回车返回。'))
+
+
+def pilot_flash_menu():
+    while True:
+        clear_screen()
+        print("=" * 64)
+        print(translate('Pilot 框架固件注入 / 还原（AP / CP / WBI）'))
+        print("=" * 64)
+        print(translate('警告：本菜单写固件分区（AP/CP/WBI），拔电池不会自动恢复；所有写操作自动备份到 pilot/local/device-state/，并提供还原入口。'))
+        print(translate('相机固件必须为 6.01。DSO 未就位时先完成「框架 DSO」组。日志只写 pilot/local/flash-logs/，与 ramfx 会话完全分开。'))
+        print("-" * 64)
+
+        current_group = None
+        current_subgroup = None
+        for item in PILOT_FLASH_ITEMS:
+            if item["group"] != current_group:
+                if current_group is not None:
+                    print("-" * 64)
+                print(translate(item["group"]))
+                current_group = item["group"]
+                current_subgroup = None
+            if item["subgroup"] != current_subgroup:
+                if item["subgroup"] is not None:
+                    print(translate(item["subgroup"]))
+                current_subgroup = item["subgroup"]
+            print_feature_row(item["num"], item["command"], item["description"])
+
+        print(translate('  0. 返回'))
+
+        choice = input(translate('输入数字: ')).strip()
+        if choice == "0":
+            return
+        execute_pilot_flash(choice)
+
+
 # --- RAMFX package and menu ---
 
 FORMAL_RAMFX_PACKAGE = ROOT / "ramfx" / "release" / "fx30-6.01-ramfx-formal"
@@ -926,6 +1124,7 @@ def flash_menu():
         print("-" * 64)
         print(translate('  1. PDT 与固件补丁'))
         print(translate('  2. Pilot SD 卡与离线检查'))
+        print(translate('  3. Pilot 框架固件注入 / 还原（AP / CP / WBI）'))
         print(translate('  4. RAW 对照测试（PDT 注入与时序换算）'))
         print(translate('  0. 返回'))
 
@@ -934,6 +1133,8 @@ def flash_menu():
             flash_feature_menu()
         elif choice == "2":
             pilot_menu()
+        elif choice == "3":
+            pilot_flash_menu()
         elif choice == "4":
             raw_test_menu()
         elif choice == "0":

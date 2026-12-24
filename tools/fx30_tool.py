@@ -44,8 +44,26 @@ def in_target_venv():
         return False
 
 
+def display_command(cmd):
+    """Compact one-line rendering of a tool invocation: drop the venv Python
+    prefix and show repo-local paths relative instead of absolute."""
+    parts = [str(x) for x in cmd]
+    if parts and Path(parts[0]).name.lower() in ("python", "python.exe", "python3"):
+        parts = parts[1:]
+    shown = []
+    for part in parts:
+        try:
+            path = Path(part)
+            if path.is_absolute() and path.is_relative_to(REPO_ROOT):
+                part = str(path.relative_to(REPO_ROOT))
+        except (ValueError, OSError):
+            pass
+        shown.append(part)
+    return " ".join(shown)
+
+
 def run(cmd, cwd=REPO_ROOT):
-    print_step("运行: " + " ".join(str(x) for x in cmd))
+    print_step("运行: " + display_command(cmd))
     return subprocess.run([str(x) for x in cmd], cwd=cwd).returncode
 
 
@@ -145,6 +163,10 @@ def run_tool(script, args):
 
 def run_pilot(args):
     return run([sys.executable, REPO_ROOT / "pilot" / "fx30_pilot.py", *args])
+
+
+def run_pilot_flash(args):
+    return run([sys.executable, REPO_ROOT / "pilot" / "pilot_flash.py", *args])
 
 
 def confirm_write(action):

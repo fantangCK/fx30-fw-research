@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Chunked RAMFX service transport: pinned parts, read-back, trigger, cleanup."""
 import argparse
+import contextlib
 import hashlib
 import platform
 import re
@@ -10,6 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import fx30_display as dsp
 import fx30_parts
 import fx30_ramfx_menu as menu
 
@@ -226,7 +228,7 @@ def clear_result_file(session, camera, path, clear_hashes, label):
         raise c.StopTest(f"could not delete previously saved {label}")
 
 
-def transfer_body(session, camera, package, clear_hashes=()):
+def transfer_body(session, camera, package, clear_hashes=(), ui=None):
     c, R, F = kit()
     out = session.results[WHICH] = {
         "module_sha256": package.module_sha256,
@@ -234,6 +236,9 @@ def transfer_body(session, camera, package, clear_hashes=()):
         "parts": [{"name": p.name, "bytes": len(p.data), "sha256": p.sha256} for p in package.parts],
         "trigger_sent": False,
     }
+    if ui is not None:
+        ui.step(3, 5, "核验身份并传输分块（逐片写入 + 读回校验）",
+                "checking identity and transferring the parts (write + read-back)")
     F.known_answer(session, camera)
     clear_hashes = set(clear_hashes or ())
     clear_result_file(session, camera, R.RESULT_PATH, clear_hashes, "menu result")
@@ -273,6 +278,8 @@ def transfer_body(session, camera, package, clear_hashes=()):
                 raise c.StopTest(f"part read-back mismatch: {part.name}")
             session.say(f"Verified {part.name} {len(part.data)} {part.sha256}")
         session.say("All parts verified on the camera")
+        if ui is not None:
+            ui.step(4, 5, "写入触发库并清理临时文件", "writing the trigger and cleaning the scratch files")
         R.select(camera, R.LIB_PATH)
         out["trigger_sent"] = True
         session.say(f"Sending trigger ({len(package.trigger)} bytes)")
@@ -303,6 +310,8 @@ def transfer_body(session, camera, package, clear_hashes=()):
     if errors:
         raise c.StopTest("cleanup needs attention: " + "; ".join(errors))
 
+    if ui is not None:
+        ui.step(5, 5, "读取相机侧结果", "reading the camera-side results")
     there, trigger_result = R.read(camera, TRIGGER_RESULT_PATH)
     out["trigger_result_found"] = there
     if there:
@@ -317,8 +326,10 @@ def transfer_body(session, camera, package, clear_hashes=()):
         out["module_result"] = menu.check_result(module_result)
 
 
-def remove_body(session, camera, package):
+def remove_body(session, camera, package, ui=None):
     c, R, F = kit()
+    if ui is not None:
+        ui.step(3, 3, "删除残留文件并逐一确认", "deleting the leftover files one by one")
     F.known_answer(session, camera)
     errors = []
     for part in package.parts:
@@ -469,25 +480,36 @@ def refusals(package):
     return out
 
 
-def print_outcome(session):
+def print_outcome(session, ui=None):
     result = session.results.get(WHICH, {})
     trig = result.get("trigger_result")
     mod = (result.get("module_result") or {}).get("s3", {})
+    if ui is None:
+        ui = dsp.Display()
+    ui.emit()
+    ui.emit(dsp.pick("  —— 相机侧结果 ————————————————————————",
+                     "  —— camera-side results ——————————————————"))
     if trig:
-        print(f"Trigger: {trig.get('install')} reason={trig.get('reason')} module_result={trig.get('module_result')}")
+        ui.emit(f"  trigger   {trig.get('install'):<13} reason={trig.get('reason')}  module={trig.get('module_result')}")
     else:
-        print("Trigger result: missing")
+        ui.emit(dsp.pick("  trigger   结果缺失", "  trigger   result missing"))
     if mod:
-        print(f"RAMFX outcome: {mod.get('outcome')} reason={mod.get('reason')} pin={mod.get('pin')} puremem={mod.get('puremem')}")
+        ui.emit(f"  ramfx     {mod.get('outcome'):<13} reason={mod.get('reason')}  pin={mod.get('pin')}  puremem={mod.get('puremem')}")
     else:
-        print("RAMFX module result: missing")
+        ui.emit(dsp.pick("  ramfx     模块结果缺失", "  ramfx     module result missing"))
     if result.get("cleanup_errors"):
-        print("Cleanup errors: " + "; ".join(result["cleanup_errors"]))
+        ui.warn("清理异常：" + "; ".join(result["cleanup_errors"]),
+                "cleanup errors: " + "; ".join(result["cleanup_errors"]))
+    ui.emit()
     ok = trig and trig.get("install") == "TRIGGER_OK" and mod.get("ok")
     if ok:
-        print("Chunked RAMFX load completed. Verify the menu entry, then cold-boot and confirm it is gone.")
+        ui.emit(dsp.pick("[OK] RAMFX 分块导入完成：菜单已在相机内存中运行（未写 flash）。",
+                         "[OK] chunked RAMFX load completed: the menu now runs in camera RAM (nothing was flashed)."))
+        ui.emit(dsp.pick("     请到相机 Setup → Operation Customize 验收入口；拔电池 10 秒冷启动后入口应消失。",
+                         "     check Setup → Operation Customize for the entry; after a 10-second battery-out cold boot it must be gone."))
         return 0
-    print("Chunked RAMFX load did not complete successfully.")
+    ui.emit(dsp.pick("[失败] RAMFX 分块导入未成功完成。",
+                     "[FAIL] the chunked RAMFX load did not complete successfully."))
     return 3
 
 
@@ -498,30 +520,62 @@ def run_live(args, remove_only=False):
     # This exact diagnostic build repeatedly froze an FX30 during trigger loading.
     if not remove_only and package.module_sha256 == "cdecb7d425702335e25a003796824e76ddaa8330929b07d35b392af382787c95":
         raise SystemExit("R7 R/B test withdrawn after camera freezes. Load blocked before USB connection.")
+    ui = dsp.Display()
+    total = 3 if remove_only else 5
+    ui.step(1, total, "离线自检（模拟传输与守卫拒绝项）", "offline self-test (simulated transfer and guard refusals)")
     selftest(package)
-    print("simulation self-test passed; connecting to the camera")
+    ui.ok("模拟自检通过", "simulation self-test passed")
     c, _R, _F = kit()
     import ct1_stage2_service as service
     rc = 1
-    with c.Session(WHICH, test="CT6") as session:
-        session.results.update(firmware_shown_on_camera=args.firmware_shown, model=MODEL, which=WHICH,
-                               module_sha256=package.module_sha256, trigger_sha256=package.trigger_sha256,
-                               pc={"platform": platform.platform(), "python": sys.version.split()[0]})
-        if sys.platform == "win32":
-            import fx30_driver
-            inner = fx30_driver.connect(service.connect, session, c.StopTest)
-        else:
-            inner = service.connect(session)
-        try:
-            if remove_only:
-                service_session(session, inner, lambda cam: remove_body(session, cam, package), package)
-            else:
-                service_session(session, inner, lambda cam: transfer_body(session, cam, package, args.clear_result or ()), package)
-            rc = 0 if remove_only else print_outcome(session)
-            print(f"session directory: {session.dir}")
-        finally:
-            time.sleep(3)
-            c.print_pnp(session, "after the stop request")
+    session = c.Session(WHICH, test="CT6")
+    rawlog = (session.dir / "console-raw.log").open("w", encoding="utf-8")
+    try:
+        with session:
+            session.results.update(firmware_shown_on_camera=args.firmware_shown, model=MODEL, which=WHICH,
+                                   module_sha256=package.module_sha256, trigger_sha256=package.trigger_sha256,
+                                   pc={"platform": platform.platform(), "python": sys.version.split()[0]})
+            dsp.quiet_finish(session, rawlog)
+            session.say = dsp.make_session_say(session, ui, rawlog)
+            try:
+                ui.step(2, total, "连接相机（MSC → 服务模式）", "connecting to the camera (MSC to service mode)")
+                if sys.platform == "win32":
+                    import fx30_driver
+                    inner = fx30_driver.connect(service.connect, session, c.StopTest, capture=rawlog)
+                else:
+                    with contextlib.redirect_stdout(rawlog):
+                        inner = service.connect(session)
+                with contextlib.redirect_stdout(rawlog):
+                    if remove_only:
+                        service_session(session, inner, lambda cam: remove_body(session, cam, package, ui), package)
+                    else:
+                        service_session(session, inner,
+                                        lambda cam: transfer_body(session, cam, package, args.clear_result or (), ui), package)
+                if remove_only:
+                    rc = 0
+                    ui.emit()
+                    ui.ok("残留清理流程完成。", "leftover cleanup completed.")
+                else:
+                    rc = print_outcome(session, ui)
+            except c.StopTest as exc:
+                stop = dsp.render_stop(str(exc))
+                if stop is not None:
+                    ui.fail(stop[0], stop[1])
+                else:
+                    ui.fail("已安全停止：" + str(exc), "stopped safely: " + str(exc))
+                raise
+            except Exception as exc:  # noqa: BLE001 - the curated line is additive; the traceback still prints
+                ui.fail(f"意外错误 {type(exc).__name__}: {exc}", f"unexpected error {type(exc).__name__}: {exc}")
+                raise
+            finally:
+                time.sleep(3)
+                with contextlib.redirect_stdout(rawlog):
+                    c.print_pnp(session, "after the stop request")
+    finally:
+        rawlog.close()
+    ui.emit(dsp.pick(f"会话目录: {session.dir}", f"session folder: {session.dir}"))
+    ui.emit(dsp.pick("         （原始英文日志见目录内 console-raw.log，结构化事件见 transcript.jsonl）",
+                     "         (raw English output: console-raw.log; structured events: transcript.jsonl)"))
     return rc
 
 

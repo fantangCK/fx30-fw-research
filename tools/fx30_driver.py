@@ -464,10 +464,22 @@ def menu():
         input(msg("回车继续", "Press Enter"))
 
 
-def connect(open_camera, session, stop_type):
-    """Offer a driver fix before opening, then once on the known MSC -> service transition."""
+def connect(open_camera, session, stop_type, capture=None):
+    """Offer a driver fix before opening, then once on the known MSC -> service transition.
+
+    capture: an optional text stream. When given, the camera-opening calls have
+    their stdout redirected there (the kit's verbose USB enumeration tables);
+    the interactive driver-install prompts always stay on the console."""
+    import contextlib
+
+    def open_quietly():
+        if capture is None:
+            return open_camera(session)
+        with contextlib.redirect_stdout(capture):
+            return open_camera(session)
+
     if not sys.stdin or not sys.stdin.isatty():
-        return open_camera(session)
+        return open_quietly()
     live = [d for d in devices() if d.present]
     if len(live) > 1:
         raise stop_type(msg("请仅连接一台相机。", "Connect only one camera."))
@@ -475,7 +487,7 @@ def connect(open_camera, session, stop_type):
         if live and not live[0].ready:
             change("install", live[0].pid)
         try:
-            return open_camera(session)
+            return open_quietly()
         except stop_type as exc:
             if not str(exc).startswith(
                 "EXPECTED on a first run: the camera is in service mode (054C:0336)"
@@ -486,6 +498,6 @@ def connect(open_camera, session, stop_type):
             if not change("install", "0336"):
                 raise
         # Only connection setup was attempted. Never repeat the service body.
-        return open_camera(session)
+        return open_quietly()
     except (OSError, RuntimeError, ValueError, EOFError) as exc:
         raise stop_type(str(exc)) from exc
