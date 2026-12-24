@@ -21,7 +21,7 @@ static int mode_id(void){
 int ramfx_og_region(void){return (int)value(0x293dc78);}
 struct quality_spec { unsigned rate,qget,qset,count; const unsigned *values; };
 static const unsigned quality24[]={22,18,16};
-static const unsigned quality25[]={22,18,14},quality50[]={8,13},qualityhs50[]={12,21,26};
+static const unsigned quality25[]={22,18,14},quality50[]={8,13};
 static int quality_spec(struct quality_spec *s){
     unsigned format=get(0x1de69f4);
     s->rate=0;s->qget=0;s->qset=0;s->count=0;s->values=0;
@@ -39,9 +39,6 @@ static int quality_spec(struct quality_spec *s){
     }
     if(format==6){
         s->rate=get(0x1de727c);
-        if(ramfx_og_region()==1 && s->rate==1){
-            s->qget=0x1de763c;s->qset=0x1e4a6d0;s->count=3;s->values=qualityhs50;
-        }
         return 0;
     }
     /* Every codec (XAVC HS / S / S-I alike) shares the same CP output

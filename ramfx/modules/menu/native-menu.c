@@ -511,7 +511,6 @@ static const char *mode_block(unsigned slot, int og, int os,
     }
 #ifdef RAMFX_HD_OS
     if (slot == 3) {
-        if (v->format != 8) return "Use XAVC-S-HD";
         if (v->region > 1) return "Check Region";
         if (!ramfx_hd_os_rate_ok(v->region, v->rate)) return "Check HD Rate";
         return NULL;
