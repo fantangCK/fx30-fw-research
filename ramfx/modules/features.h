@@ -4,8 +4,6 @@
 unsigned ramfx_fan_get(uintptr_t base);
 const char *ramfx_fan_select(uintptr_t base, unsigned value);
 const char *ramfx_fan_restore(uintptr_t base);
-const char *ramfx_iso_nr_label(unsigned value);
-const char *ramfx_iso_nr_select(uintptr_t base, unsigned value);
 uint32_t ramfx_still_format(uintptr_t base);
 uint32_t ramfx_raw_available(uintptr_t base);
 int ramfx_raw_selected(uintptr_t base, uint32_t value);

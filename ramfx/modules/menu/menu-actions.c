@@ -78,9 +78,6 @@ uint32_t confirm(void *ctrl, void *event)
     case ACT_FAN:
         finish_action(ctrl,slot,ramfx_fan_select(app_base,r->value));
         return 1;
-    case ACT_ISO_NR:
-        finish_action(ctrl,slot,ramfx_iso_nr_select(app_base,r->value));
-        return 1;
     case ACT_ADC14:
         /* Show the synchronous probe result without leaving this level. */
         {
