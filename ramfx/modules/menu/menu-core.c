@@ -289,12 +289,13 @@ const char *mode_block(unsigned slot, int og, int os,
 #endif
     if ((og != RAMFX_OG_STOCK && og != -3) || os) return "Use Standard";
     if (slot == 1 || slot == 2) {
-        if (slot == 1 && v->format == 6) return "OG: HS unsupported";
+        if (slot == 1 && v->format != 7) return "OG: use XAVC S 4K";
         if (!playback_record_ok(v,slot==2)) return "Check Frame Rate";
         return NULL;
     }
 #ifdef RAMFX_HD_OS
     if (slot == 3) {
+        if (v->format != 8) return "Use XAVC-S-HD";
         if (v->region > 1) return "Check Region";
         if (!ramfx_hd_os_rate_ok(v->region, v->rate)) return "Check HD Rate";
         return NULL;

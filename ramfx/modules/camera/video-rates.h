@@ -11,7 +11,9 @@ static inline int ramfx_hd_os_rate_ok(unsigned region, unsigned rate)
 
 static inline int ramfx_og_rate_ok(unsigned region, unsigned rate, int is57)
 {
-    if (region == 0) return rate == 4 || rate == 2;
+    /* Camera-proven 4K open gate: NTSC 23.98p, PAL 25p (50p for 4K only).
+     * 30p has no encoder-side support and must never be offered. */
+    if (region == 0) return rate == 4;
     if (region == 1) return rate == 3 || (!is57 && rate == 1);
     return 0;
 }
