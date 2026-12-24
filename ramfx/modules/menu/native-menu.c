@@ -506,7 +506,11 @@ static const char *mode_block(unsigned slot, int og, int os,
 #endif
     if ((og != RAMFX_OG_STOCK && og != -3) || os) return "Use Standard";
     if (slot == 1 || slot == 2) {
-        if (slot == 1 && v->format != 7 && v->format != 6) return "OG: use XAVC S/HS 4K";
+        if (slot == 1 && v->format != 6 && v->format != 7 && v->format != 10) {
+            static char og_fmt[24];
+            snprintf(og_fmt, sizeof og_fmt, "OG: fmt %u not 4K", v->format);
+            return og_fmt;
+        }
         if (!playback_record_ok(v,slot==2)) return "Check Frame Rate";
         return NULL;
     }
