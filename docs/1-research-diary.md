@@ -154,3 +154,4 @@
 - **HS 实验失败，功能不开放**：真机 HS + 4K OG 仍重启，证明只改 libmpr comb/MP4 轨高不够（av-cam 层仍在阻断）。按决定删除 `hs-geom.c` 与接线，恢复 `-77`（`OG: HS unsupported`）和 slot 1 拦截；回退后 module 与删 NR 版本逐字节相同 `12ef6dd4…`（129536B）/ trigger `4ef7a02d…`。
 - **S / 5.7K 重启回归**：git 历史中唯一改 OG 写入策略的是 `b4e1775`（S16 guard 由硬门控改为“站点一致即绕过”），导致 guard 不符时仍写入非预期页面。已恢复硬 guard（`guard overridden` 计数 0），保留其余编码/HD OS/删 NR/HS 阻断改动。prebuilt：module `d7b315b1…`（129536B）/ trigger `3ab9ad73…`。
 - **按 pilot 已验证规格收紧**：4K OG 仅 XAVC S 4K + NTSC 23.98p / PAL 25p / PAL 50p（NTSC 30p 移除，pilot 明确禁止）；HS 4K 仍阻断；HD OS 恢复 XAVC S HD 要求。数据层已含 `ogsq_fx30_v2` + `ogfile2560_hs_s_fx30_v2` + `ogfile50p_fx30_v1` 全部站点。prebuilt：module `a3a03cfd…`（125440B）/ trigger `84d808d4…`。
+- **NTSC 29.97p 重新放行**：`ramfx_og_rate_ok` 恢复 region 0 的 rate 2；质量档沿用 25p/30p 表。pilot 未验证该编码路径，输出视为未验证。prebuilt：module `40a54376…` / trigger `282d34c4…`。
