@@ -311,9 +311,9 @@ RAMFX 是内存运行时菜单和补丁实验。USB 服务投递会临时写入�
 
 - `ramfx/modules/menu/native-menu.c`
 - `ramfx/modules/menu/og4-playback.c`
-- `ramfx/modules/menu/avdec8k-test.inc`
-- `ramfx/modules/menu/pb-geometry.inc`
-- `ramfx/modules/menu/pb-geometry-write.inc`
+- `ramfx/modules/menu/avdec8k-test.c`
+- `ramfx/modules/menu/pb-geometry.c`
+- `ramfx/modules/menu/pb-geometry-write.c`
 - `ramfx/modules/menu/pb-data.h`
 - `ramfx/modules/menu/pb-exact.h`
 - `ramfx/modules/menu/og4-profile.c`
@@ -794,3 +794,75 @@ RAMFX 菜单和 hook 是 RAM-only，但 RAW/Burst 功能项调用原厂 setter�
 | 后续功能 | 菜单通过后，RAW/Burst 每次仅验一项。记录切换前和读回值，恢复原值，再以 ARW 样片或实测连拍验收。 |
 
 既有 QEMU 证据覆盖入口、进入、返回、重进，以及 RAW `5→1→0→5` 和部分 Burst 档位读回。2026-12-13 新增两项决定性 QEMU 证据：`--native-menu-late` 在 `Application_System_Init` 20 秒后发布，菜单仍可进入并处理事件；`--service-qemu` 对真实服务载荷执行 `dlopen`→constructor→外层 `dlclose`，结果 `install=PUBLISHED pin=self-reference+nodelete`，外层关闭后仍能进入列表并到达 `VIEW_READY`。这验证了晚期发布和 `dlclose` 后回调存续。日志见 [晚期发布](evidence/native-menu-late-imlog.txt) 与 [服务生命周期](evidence/service-qemu-dlclose-imlog.txt)。用户随后报告一次真机 USB 服务导入成功；该报告尚未以仓库内 manifest、画面照片或逐项功能验收独立复核。
+
+## 2026-12-24：RAMFX WSL 正式分包完成
+
+- 在 WSL Ubuntu 原生 ext4 的 `/root/ramfx-src` 中完成 AArch64 RAMFX 正式构建。
+- `build-package.sh` 已成功生成正式分包：主模块、3 个 `ramfx-00/01/02.part`、`ramfx-trigger.so`、`manifest.json` 及校验文件均齐全。
+- 正式输出目录：`/root/ramfx-build/formal`
+- `ramfx-menu.so`：125432 bytes，SHA256：
+  `e578d695e276dbb816c964e00d57ef0cd068fd0bb5fa1e72b354c3baec2ad4da`
+- `ramfx-trigger.so` SHA256：
+  `6d4d0a58a675260586d8825bf637241f04216d6b34da6adf2746ca8d016c42c2`
+- `ramfx-trigger.so` 已包含主模块 SHA256，分包完整性检查通过。
+- AArch64 ELF 最高 GLIBC 版本为 `GLIBC_2.17`，符合 FX30 目标环境。
+- High ISO NR 已随正式模块进入分包；本次记录的是 WSL 编译/分包通过，不等同于 QEMU 回归或真机出片验收。
+
+## 2026-12-24：fx30.py 正式预编译包更新
+
+- 已将 WSL 正式分包同步到 `ramfx/release/fx30-6.01-ramfx-formal/`，该目录即 `fx30.py` 默认使用的 `FORMAL_RAMFX_PACKAGE`。
+- 已更新 `ramfx-menu.so`、`ramfx-trigger.so`、SHA256 文件及 `ramfx-parts/` 分片清单。
+- High ISO NR 已包含在该预编译模块中：High / Normal / Low / Off。
+- 已执行 `python fx30.py load-ramfx-chunked --dry-run`，分片加载流程通过，模拟加载 1 次，残留 service 文件为 0。
+
+## 2026-12-24：OG + Proxy 1920×1280（3:2）几何调查（未完成，不可部署）
+
+目标：OG（4K 3840×2560 / 5.7K）下 Proxy 由 1920×1080（16:9，纵向压缩）改为 1920×1280（3:2），且 Stock+Proxy 仍保持 1920×1080。仅 ramfx 研究，未改 pilot。
+
+stock 镜像身份（均从 `qemu/firmware/fdat.bin` 提取并 sha256 复核一致）：`cpapp-b.bin` `2877ba56…`、`av-cam.bin` `35a17d2d…`、`libmpr.so` `2ba4e927…`。CP VA=文件偏移+`0x108000`；CP 的 `0x155d000` 区在文件之外，是运行期 BSS，静态文件里读不到表值。
+
+已解出的静态事实：
+
+- **CP movie size table**：由 `0x4644bc` 运行期写入 `0x155d3bc`（表首 `0x155d40c`，8B/项）。条目 3..16 的 (w,h,memid) 逐条解出，与已知 OG 主记录补丁一致：条目 7=`0x155d444`=(3840×2160, mem 0x2d9)，改高即 2560。条目 0/1 由配置字节 `[0x15ce452]`（`r5=0x15ce412`,`+0x40`）经 `tbb` 选择：一个分支是 1920×1080 / 1440×540（16:9），其余是 3:2 族 1024×682 / 1280×854 / 1600×1066 / 2048×1364（mem 0x296），另有 640×480。**该表没有 1920×1280，且不是 Proxy 专用。**
+- **尺寸类读取器 `0x480a36`**（`tbh`，按 `[r6+0x7c]` 分类）解出 case→条目：1→3、2→5、3→7、4→9、5→11、6→15、7→17、8→21、9→19、10→23、11→25、12 走兜底；条目 13（`0x155d474`）无任何分类指向。此路径服务主记录，不选 Proxy。
+- **CP Proxy 格式消息**：函数 `0x1a46e8` 构造 msg `0x03242001`，payload `[sp+0x138]`=size_x（halfword）、`[sp+0x13a]`=size_y、`[sp+0x13c]`=format 字节（`strh fp; strh sl; strb r6`，见 `0x1a48ae`）。它读取 `[r8+0x5a0]`/`[r8+0x5a4]`（请求栅格）做映射，例如 (3840,2160)→(3840,2160,1)、(1920,1080)→(1920,1080,1)、(1280,720)→(1280,720,1)，是运行期计算，不是静态常量。
+- **av-cam**：Proxy 编码走 `CdSeqCtrlEncProxyIf` 与 `[CdCtrlCore]…ENC Proxy` 系列；识别表/描述符表内无 1920×1280，也无 2W=3H 的 Proxy 行；`stl_aspect` 虽有 `2=3_2`，但那是静态照片 aspect，不是 Proxy。
+- **libmpr**：Proxy 几何由 `_ZN3mpr18SetProxyReadyParamE…`（VA `0xcabfc`）从 profile 配置对象（`x19` 的 `+0x784/+0x86c/+0x870/+0x874/+0x868` 等字段）拷贝进 RecAttribute / BufferAreaInfo，非硬编码；Proxy profile 由 `MprIf::GetProxyProfile`（`0x2c6728`）提供。
+
+结论：**Proxy 几何是「CP Proxy 格式消息 + av-cam Proxy 编码器 profile + libmpr SetProxyReadyParam」三处运行期数据链，没有任何单点 1920×1080→1920×1280 的静态 site。未找到可安全 guard/回读/回滚的独立 Proxy geometry site，因此不生成猜测性 CP/AV/libmpr 补丁。** 状态：只放开 OG+Proxy 状态（puremem 已保持 Proxy 不被强制关闭），**未完成 1920×1280 3:2 几何修复，当前无可部署 SO**。下一步需真机上追踪三处实参（CP proxy msg 的 size_x/size_y、av-cam proxy profile key、libmpr SetProxyReadyParam 入参），再定 site。
+
+### 补充证据：为何"照 4K OG 那样改 size table"在此处不成立
+
+枚举 size table 的全部读取者后发现，记录条目是成对使用的（`raw 写缓冲 @+4` / `输出缓冲 @+4`），由 `0x46c7d6` 起的 tbb 按"屏幕/记录类型"选择：
+
+- 4K 主记录：读 **entry6(3840×2160, raw 0x43e) + entry7(3840×2160, out 0x2d9)**——`entry7` 就是 `0x155d444`，故 4K OG 单点改高安全，因为它只服务 4K 主记录。
+- HD 主记录：读 **entry12(1920×1080, raw 0x43e) + entry13(1920×1080, out 0x4fa)**（`0x46c814` 分支，`[+0xb4]→[fp+0x330]`、`[+0xbc]→[fp+0x178]`）。
+- 另有 entry10(1920×1080,0x43e)/entry11(1920×1080,0x295)、entry14/entry15(1440×1080,0x295) 等成对项。
+
+即 1920×1080 这些条目**是 HD 主记录（含其输出缓冲）在用**，不是 Proxy 专用。若像 4K OG 那样把某个 1920×1080 条目改高到 1280，会把 **HD 主记录**输出改成 1920×1280，直接破坏"Stock/HD 不受影响"的红线，且并无证据表明 Proxy 编码器读的是该条目。因此 **"和 4K OG 一样的单点注入"在这条链上没有安全的落点**：与 4K 情形不同，这里没有"只服务 Proxy"的独立 geometry 条目。
+
+要进一步定位 Proxy 专用 site，唯一不靠猜的办法是运行期取证：QEMU 内开 OG+Proxy，读 CP `0x1a46e8` 实际写出的 size_x/size_y、`0x46c7d6` 分支选择值、以及 av-cam `GetProxyProfile`/libmpr `SetProxyReadyParam` 的实参，再据此定地址。
+
+### 实验性注入（默认不生效、未接线、不可部署）
+
+按用户"允许和 4K OG 一样注入"要求，新增一个与 4K OG 同款 DMA 事务机制的候选模块，**未接入正式构建、未接菜单触发、未真机验证**：
+
+- 源码 `ramfx/modules/camera/og-menu/og-proxy-cp.c` + `og-proxy-sites.h`，导出 `int ramfx_og_proxy_cp(int op)`（op 0=putback/1=apply/2/3=report-only）。
+- 只改 CP `0x155d440` 这条 64B 行内 entry11(`0x155d466`) 与 entry13(`0x155d476`) 的高度 u16：stock `0x0438`(1080) → target `0x0500`(1280)；宽、mem id、以及 entry7(4K OG) 全部保留不动。
+- OG 门控：仅当 entry7 高度 `[0x155d446]==0x0a00`(2560) 才执行，否则拒绝——保证 Stock+Proxy 仍是 1920×1080。
+- pre-image guard（entry11/13 的宽 0x0780、mem 0x295/0x4fa、entry12 raw 0x43e）→ 读-改-写 → 整行读回校验 → 失败回滚。
+- 离线自测 `ramfx/tools/test-og-proxy.c`（内存模拟 DMA）全部通过：apply/putback 字节级可逆、OG 门控拒绝、guard 拒绝、写失败不改 CP。
+- aarch64 单文件构建通过：ELF64 AArch64 DYN，NEEDED=libc.so.6/ld-linux-aarch64.so.1，最高 `GLIBC_2.17`（dlopen/dlsym/dlclose 已 `.symver` 绑回 2.17）。
+
+状态仍为**不可部署**：该模块尚未并入 `build-camera.sh`、无菜单入口、未在真机执行；且 1920×1080 条目本为 HD 主记录共用，实验激活后可能改变 HD 主记录输出、也未必被 Proxy 编码器采用。必须先做运行期取证确认真正 site，再把同样的守卫注入落到正确地址。
+
+## 2026-12-24：Proxy-HD 提交时机修正（静态验证通过，仍不可部署）
+
+真机反馈：重开关 Proxy 后 OG+PB 行可点，但录像仍是 1920×1080。原因是 OG profile 选择后立即提交 Proxy 修改，此时 cp entry7 的 OG marker 尚未出现（或 Movie 管线重建 CP 尺寸行），patch 被 OG 门控拒绝且之后不再重试。
+
+- `ramfx_proxy_hd_sync(report,applied)`：仅当 `ramfx_og_mode()` 已到 4K/5.7K（Movie 管线成立）才尝试提交；profile 只处于“已准备、待切 Movie”（-3）时静默延后，不写、不报成功。
+- 菜单不再因 Proxy 状态读取失败而阻断 OG（unknown 视为 OFF，无需重开关 Proxy）；`record_notice` 对 `OG ready:` 前缀状态行原样显示。
+- 4K OG+PB / 5.7K 行在 Movie 内每次点击都强制重试；只有在 64B 行整行读回 1280 后才显示 `OG ready: Proxy-HD 1920x1280`，失败显示 `PXY-RETRY`，门控/校验失败显示 `PXY-GUARD`。
+- 静态验证：`ramfx/tools/test-og-proxy.c` PASSED；`RAMFX_OG_PROXY_EXPERIMENT=1` 与默认两套 aarch64 `build-camera.sh` 均通过（GLIBC≤2.17 由脚本强制）；`build-package.sh` 分包通过（module 129536B / trigger 绑定模块 SHA-256）。未做 QEMU/真机运行验证，不改变“1920×1080 条目与 HD 主记录共用、无独立 Proxy site”的结论。
+- 真机第二轮反馈“跳了 Check Proxy”。静态解出 `0x1de976c` 只是加锁后 `ldr` 直读 Proxy 设置单元（`adrp 0x8220000 + 0xfe<<12 + 0x344` → `0x831e884`），不是额外门控；`record_notice` 把 `-72`（`get(0x1de976c)!=1`）统一改写成 `Check Proxy` 吞掉了原值。现改为显示真实值 `OG: Proxy=<n> (on/off)`，`OG: ` 前缀不再被归一化。
+- 交付包已重建至 `ramfx/prebuilt/fx30-6.01`（`fx30-6.01-og-proxy` 同步为同一份）：module 129536B SHA-256 `272defd7393627f4ff0e705e608984a057c4cb8f9c4e6e06b0792f01f3f7f63d`，trigger 11800B SHA-256 `af513601bf2c7acc8c509abc6ae43927f3b948ba27b699aadefbeca3113291e2`，3 片各 61440/61440/6656B。`python fx30.py load-ramfx-chunked ramfx/prebuilt/fx30-6.01 --dry-run` 通过（simulated loads 1; 残留 0）。真机 `--go` 导入仍需在相机上单独执行并验收。
