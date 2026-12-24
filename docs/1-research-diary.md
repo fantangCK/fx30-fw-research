@@ -156,3 +156,4 @@
 - **按 pilot 已验证规格收紧**：4K OG 仅 XAVC S 4K + NTSC 23.98p / PAL 25p / PAL 50p（NTSC 30p 移除，pilot 明确禁止）；HS 4K 仍阻断；HD OS 恢复 XAVC S HD 要求。数据层已含 `ogsq_fx30_v2` + `ogfile2560_hs_s_fx30_v2` + `ogfile50p_fx30_v1` 全部站点。prebuilt：module `a3a03cfd…`（125440B）/ trigger `84d808d4…`。
 - **NTSC 29.97p 重新放行**：`ramfx_og_rate_ok` 恢复 region 0 的 rate 2；质量档沿用 25p/30p 表。pilot 未验证该编码路径，输出视为未验证。prebuilt：module `40a54376…` / trigger `282d34c4…`。
 - **提示保真 + 4K 码率要求**：`record_notice` 豁免改为 `OG` 前缀，`-81` → `OG: stock recovery`，`-75` → `OG: 4K 100/150/200M`。30p 若仍显示 `OG: stock recovery`，即 CP 表无 30p 变体（pilot：30p 编码器未配置），需新抓数据。prebuilt：module `05f9318b…` / trigger `62eca332…`。
+- **HS 4K 全帧率放行**：删除 `-77`，HS 不做质量校验，slot 1 允许 format 6/7；HS 4K 在 23.98/29.97/25/50p 可选，风险为录制即重启（重启丢补丁）。prebuilt：module `77b896dd…` / trigger `2f808992…`。
