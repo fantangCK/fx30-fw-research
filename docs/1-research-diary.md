@@ -147,3 +147,4 @@
 - 新包：module `0e4c2b46…`（125432B）/ trigger `e3ff7961…`，prebuilt/fx30-6.01 已更新，离线 dry-run 通过，WSL 源码已同步。真机验证待做。
 - **删除 OG 的 Proxy 前置检查**：4K OG 不再要求 `get(0x1de976c)==1`，`Turn proxy off first` 文案一并移除（该条件在 Proxy-HD 实验里被反转，与旧文案矛盾）。最终 prebuilt：module `79728e9a…`（129528B）/ trigger `276de53c…`，校验与 dry-run 通过。
 - **删除编码 HS/S/S-I 限制**：`mode_block`/`playback_record_ok` 不再要求 XAVC S 4K（format 7）；`quality_spec` 对任意编码返回 `count=0`（仅 XAVC S 4K 与 region 1 的 HS 50p 保留质量表），`-73`、`Use XAVC S` 等文案移除。prebuilt：module `a2b5acd0…`（125432B）/ trigger `799f4676…`。
+- **HD OS 也放开 + HS 提示修复**：`os.c`、`mode_block` slot 3 去掉 `format!=8` 限制（region/rate 仍查）。HS 4K “Check Settings” 实为 `-75` 质量表不匹配被归一化，现 HS 不再设质量表，`-75` 改为 `OG: select quality`，`record_notice` 对 `OG ` 开头原因保留原文。最终 prebuilt：module `27f7e5fa…`（129536B）/ trigger `98d4c5c5…`。
