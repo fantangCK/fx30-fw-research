@@ -157,4 +157,8 @@ RAW、连拍、Creative Looks（含 R/B 诊断）、OG Playback、Video Settings
 
 ## 新增真机观察：5.7K 回放
 
-用户反馈 5.7K 回放进入预览画面后定格，机身仍有响应，尚未确认是否能通过 MENU/LEFT 退出。这更像解码任务或显示提交等待，不能记作整机卡死，也不能视为 5.7K 播放成功。当前 AVDEC8K、geometry、格式分类和宽高比补丁没有证明 5.7K 的缓冲区分配和退出路径正确。
+用户反馈 5.7K 回放进入预览画面后定格。早期记录为"机身仍有响应，不能记作整机卡死"，**2026-12-24 用户真机实证纠正：是死机**，只能拔电池。拔电池 = ramfx 补丁全丢 = 拍摄中途须重新 USB 部署并重开 OG，误点一次的现场成本很高。当前 AVDEC8K、geometry、格式分类和宽高比补丁没有证明 5.7K 的缓冲区分配和退出路径正确。该研究线已按用户决定关闭（见 og-os-support-matrix.md §3.3）；已证定格现场为纯原厂解码器、与 4K PB 无关。
+
+## 重启残留恢复（2026-12-25）
+
+Warm boot/关机重开后，av-cam 补丁字节可能仍在而模块逻辑状态已重置。Reset/恢复 Video 现在先用只读 `ramfx_playback_peek()` 读取 live 状态：全 stock 清理状态；仍是 target 则走原有有序开关；失败或状态混合时用 `ramfx_playback_normalize_stock()` 按 geometry→decoder 顺序逐字恢复 stock。恢复只接受 stock/target 两种字节，未知字节不写并保留现场；playback 失败不再阻断 OG/OS 的 Stock 恢复。该行为只在 `RAMFX_PB_EXACT + RAMFX_AVDEC8K_TEST` 构建中启用，真机仍需验证断电/重启后的完整链路。

@@ -899,3 +899,434 @@ stock 镜像身份（均从 `qemu/firmware/fdat.bin` 提取并 sha256 复核一�
 - 十二追加（按用户选择“HS 全部帧率放行”）：删除 `-77`（`OG: HS unsupported`），`quality_spec` 对 format 6 直接返回 0（HS 质量枚举未抓到，`count=0` 不做质量校验）；`mode_block` slot 1 允许 format 7 与 6（其它编码提示 `OG: use XAVC S/HS 4K`）。HS 4K 现在在 NTSC 23.98/29.97p、PAL 25/50p 全部可选，**已知风险**：HS 4:2:2 10-bit 在 4K OG 下可能录制即重启（pilot 与本机均出现过），重启后补丁全丢需重新导入；参考设计 `ogfile2560_hs_s_fx30_v2` 只覆盖 23.98/25p 的编码器行。包 module `77b896dde53e16f053660d5c67d3b4a46aa1a7f374b3e03c55b8b44b125a8b9f`（125440B），trigger `2f80899253943dffe815734e93c80027d2faaea01964b49b545eb37ba32f484a`。
 - 十三追加（HS 422 200M/150M 提示需要 XAVC S）：把 slot 1 的编码门控改为“分辨率类别”判定——允许 format 6（HS 4K）、7（S 4K）、10（S-I 4K），拒绝 HD 编码；被拒时把实际 format id 显示出来（`OG: fmt <id> not 4K`），用于区分“编码读错”与“旧模块未更新”。包 module `6a6b14c7503574fa65bb2765adb5ac26570a47a7d54c39b243e188c49ff887ba`（129536B），trigger `e24922e998a21b55c81447d99ac2c3d9bad176c41313e7278b814b018fea3fae`。
 - 保留：4K OG 主记录补丁、5.7K OG、High ISO NR。Proxy 几何结论不变：1920×1080 条目与 HD 主记录共用，无 Proxy 专用静态 site。
+
+### 2026-12-24：4K OG + XAVC HS 码率自动归一到 4:2:0 10-bit（构建通过，未真机验证）
+
+- 需求（用户）：HS 下先调好码率，再开 4K OG 时自动把码率调到 4:2:0 10-bit 档（HS 50p 的 200/150/100/75/45 五档里的 4:2:0 项）。
+- 依据：`reference/fx30-senser-map-main/docs/23-FX30-6.01-HS-4-2-0-10bit-50p-open-gate-2026-11-30.md`（6.01 HS 4:2:0 10-bit 50p OG 25 条成片，45M/150M 两族）与 `research-log/48-50p-试验过程日志-2026-12-02.md`（HS 4:2:2 10-bit 50p 在 2560 下开录即重启，100M/200M 双档）。原生 HS 表把同一名义码率拆成 4:2:2 与 4:2:0 两行：23.98p 的 100M/50M 有 4:2:0 兄弟（16→17、23→24），50p 的 200M/100M 只有 4:2:2（8→12=150M、16→21=75M），150/75/45 本身就是 4:2:0。
+- 实现：`quality.c` 新增 `ramfx_hs_quality_420(base)`——format 6 且 rate=4/1 时先 `anchors_match` 校验 stock 表结构，再按映射写目标档并回读；目标行 inhibit 被置位报 `OG: HS 420 locked`，回读不符则写回原值并报 `OG: HS 420 rejected`，当前码率不在映射内报 `OG: HS select bitrate`。`og4-profile.c` 的 `apply_impl` 在 `ramfx_og57_select` 之后、`profile()` 之前调用（只针对 4K OG，5.7K 保留原生 HS 路径）；`quality_spec` 对 HS 4K 返回 4:2:0 档位表（`{17,24,27}` / `{12,21,26}`），`profile()` 因此对 HS 4K 也做质量校验，`-76`（HS 帧率不是 23.98/50p）与 `-78`（未落到 4:2:0）在 `og.c` 映射为 `OG: HS 23.98/50p`、`OG: HS needs 420M`，详细原因经 `ramfx_og_hs_issue()` 透传。
+- 包（prebuilt/fx30-6.01）：module `d513a533172deb4db911ebbce705f1e0a3c0ba359c29056f7455957e46c81be7`（125440B，分片 61440/61440/2560），trigger `119283956b80a676918a5c1bf0c58d8c26721f9cc66259484dd6e6011eaaf5c9`（11800B）；manifest/重组/trigger 绑定校验与 `fx30.py load-ramfx-chunked --dry-run` 通过。
+- 未验证/风险：真机未跑；HS 4K 23.98p 的 4:2:0 在 2560 高度没有成片证据（社区成片是 HS 4:2:2 23.98p）；关掉 OG 不会自动恢复原 4:2:2 码率（只在开 OG 时单向归一）；OG 激活后若从原生菜单改回 4:2:2，本补丁不做运行期拦截，仍可能重启。
+- 说明：与 HEAD 相比 module 从 129536B 变为 125440B 是 `-flto` 内联差异（同源 HEAD 重编可逐字节复现 `6a6b14c7…`/129536B），不是功能删减。
+
+### 2026-12-24：OG 激活期原生 HS 菜单 4:2:2 行禁用 + HS24 setter 拦截（构建通过，未真机验证）
+
+- 需求（用户）：原厂的 4:2:2 10-bit 菜单仍然会影响——上一版只在开 OG 时单向归一码率，OG 激活后用户仍可从原生菜单选回 4:2:2（23.98p 完全没有拦截，50p 虽已有 setter 拦截但菜单行照常可选，拒绝写入会造成 UI 状态不一致）。
+- 实现（`og4-native-guard.c`，全部走 guard 既有 `/proc/self/mem` 写通道，pre-image 不符即整体拒绝、OG 不开）：
+  1. **HS24 质量 setter 拦截**（新增第五个 parent hook：parent `0x43ece98` pid `0x3a5`）——armed 期间只允许 17/24/27（100M/50M/30M 4:2:0），其余静默拒绝并记 `FX30_RAMFX_OG_GUARD reject HS24 quality=<v>`；与既有 HS50 hook（12/21/26）同级。
+  2. **四行 4:2:2 菜单行 inhibit 覆盖**——把 HS24 100M/50M（rows `0x43edb40` slot0/2）与 HS50 200M/100M（rows `0x43f7468` slot0/2）的行 `+0x78` 可用性回调改写为模块内 `inhibit_always()`（恒返 1）。依据 `qemu/.../native-burst-menu-binary.md` 的结论：`+0x78` 是原生菜单 ENTER 前的逐值 inhibition 读取，非零即拒绝选择。关 OG 时随 guard 一并恢复。
+- 锚点静态核验（stock appFw.so 字节级，全部命中）：HS24 父结构 +0x64=0x3a5/+0x78=0x1de76b4/+0x80=0x1e4a654/+0xa8=0x1e2e718/+0x58=0x43edb40；四行 +0x40 value、+0x44 pid、+0x78 原回调（0x1e2e868/0x1e2e7f8/0x1e2e9f0/0x1e2e980）、+0x22=1 全部与 pre-image 一致。
+- 构建（WSL `/root/ramfx-build/hs420lock`，-Werror + GLIBC≤2.17 校验通过）：module `5334b7f7823a213dc5c2b0e6757c89ec72f46548a71b31ac917150af58bc3d44`（129792B，分片 61440/61440/6912），trigger `70a6ae10f67734fa03c667d1b8fcce64cd02d3a0e40bf5e3cf2cf5656afec47d`（11800B）；manifest/重组/trigger 绑定与离线 dry-run（simulated loads 1、残留 0）通过；`HS24 quality`、`row preimage failed` 字符串已确认在产物内。产物已同步 `ramfx/prebuilt/fx30-6.01`。
+- 未验证/风险：行 inhibit 非零在原生列表中的确切表现（灰显不可选还是 ENTER 拒绝）未在 QEMU/真机确认——两者都能阻止选中，但视觉表现以实测为准；5.7K OG 共用同一 guard，HS 422 行在 5.7K 激活期同样禁用（2560 高度 422 重启风险相同，行为一致属预期）；关 OG 全部恢复，不留痕迹。
+
+### 2026-12-24：200M 4:2:0（value 9）归一化 + guard 同值重写放行 + 5.7K 感知（构建通过，未真机验证）
+
+- **200M 4:2:0 10bit 实锤存在**：stock appFw 质量值枚举中 value 9 = 200M 4:2:0 10bit——小表 0x3a2/0x3a3/0x3a6（各两行 {2/4,9}+哨兵30）即 100p/120p 质量表，对应 S&Q 枚举 `XAVC_HS_4K_120P_100P_200M_420_10BIT`/`280M_422`；50p/60p 全家扫描确认原生无 200M 420 行（`50P+200M_420` 零命中）。另核实 XAVC HS 4K 原生速率 {0,1,4,5,6,8}，**无 25p/29.97p**（hevc30 项目就是为此而生）；5.7K OG 25p 标准配方只能是 PAL XAVC S 4K 25p。
+- **归一化映射（用户决定）**：hs50 映射 8→9（200M 422 直升 200M 420，不再降 150M）。value 9 在 50p 表无原生行，跳过行/inhibit 检查直接写+回读；被拒则回退 150M（stderr 记 `value9 refused`/`fallback`）再失败回滚原值报 `OG: HS 420 rejected`。`qualityhs50` 与 hs50og 菜单表同步加入 9（RAMFX Quality 页出现 `200M 4:2:0 10bit` 首行），guard 白名单同步放行 9。
+- **guard 修正一（同值重写放行）**：四个 setter hook（HS4K/S4K rate、HS50/HS24 quality）全部改为先放行同值重写——`hook_format_set` 原作者显然知道模式切换会经 setter 重写活动设置，rate/quality hook 不做同值放行就会丢写 → decl/current 脱同步。
+- **guard 修正二（61cc147 遗留硬编码）**：`hook_hs4k_rate_set` 的 `value!=1`（只许 50p）与 `ramfx_og_rate_ok`（NTSC 4/2、PAL 3/1）直接矛盾，对 23.98p 是致命的；改为镜像 `rate_allowed()`。
+- **guard 修正三（5.7K 感知）**：5.7K 设计是「原生 HS 质量路径」（23.98p 422 在 2560 有社区成片），og57 时 HS24/HS50 质量 hook 全透传、四行 inhibit 覆盖不应用；4K OG 行为不变。
+- **5.7K OG 25p 录制时重启分析结论**：未提交工作树对 PAL XAVC S 4K 25p 标准路径是惰性的（归一化只跑 HS/非57、quality_spec format7 分支未改、HS hook 全是休眠参数、og4-live.c 注入数据 HEAD 与工作树逐字节相同）——重启不是这两版改的；写入路径是全有或全无硬 guard（`nothing written` 中止），可排除半补丁。嫌疑在已提交历史（826c2fd NTSC 表大改、5.7K 编码路径本身从未上游验证过——pilot Tier 2 明确 NOT RUN ON ANY FX30，ramfx 线 C0580 成片后的回归点未定）。
+- 包（prebuilt/fx30-6.01）：module `5427a02baac25fd860a535e026d06849bb84613cdbc2103c1d43ba49998dcd64`（129792B，分片 61440/61440/6912），trigger `fc8d51639332141975081ff02cb3cf7ac8ac277a9e652c6b84fe7cc993268067`（11800B）；manifest/重组/绑定/dry-run 通过。
+- 未验证/风险：value 9 在 50p 上下文从未有任何机身跑过——setter 是否接受、编码器是否按 120p 参数错配、成片是否有效全部未知，首次开 OG 观察 stderr 的 fallback 标记；原生菜单 50p 列表没有 value 9 的行，选中后原厂菜单可能显示空白/异常（外观问题）；5.7K 重启根因未定位，本包不含针对性修复。
+
+### 2026-12-25：5.7K 录制重启根因定位与修复（待真机验证）
+
+- **根因**：`55a10a5`（12-22，4K-only playback）给 encoder() 加 `limit=og57_sel?sel_lm():sel_end()`，意图只跳过 5.7K 回放行；但 gen-og57-data.py 把录制关键的 `g_videoParamComb` 输入分辨率行（L1-comb×4）、L3-elst、L4-mp4size writer 行与回放行混在同一 LM 区段，一刀切把它们全砍了。没有 comb 行，libmpr 侧编码器输入仍是 3840×2160，开录时与 CP 输出的 5760×3840 错配 → 录制键按下瞬间重启。12-14 `65c54c9` 初版是全量应用（`p<raw+sel_end()`）且真机验证过首条 5760×3840 25p 290Mbps 成片，此后 5.7K 再未工作。
+- **pilot/upstream 对照结论**（A6700 video_modes）：切模式时一次性写全 av-cam 描述符+libmpr comb/writer+CP 表并显式 seq 0xCA 重建管线；录制路径零介入（rec_guard2/pb_guard 仅切换窗口）。ramfx 4K 的 av-cam 行已验证是 hs_s 设计完全超集（132/132 含 HEVC 29desc+70profile），HS+4K OG 重启是 upstream 也未解决的独立问题，与本次修复无关；value 9 系 120p 描述符键值，50p 引用可能错配，实验线放弃。
+- **修复**：encoder() 恢复 65c54c9 全量行为（删除 57 特判 limit）。5.7K 回放行随之恢复（回放仍是实验性，与录制无关）。
+- 包（prebuilt/fx30-6.01）：module `5602dec024f14daf0096753694e7d9ff2b8e566a90495be3077f8c251a7752b3`（129792B，分片 61440/61440/6912），trigger `c113623171f3f5b49c6525d4245926c1f1ac857d3b6d8c8de5ed3ba6ce374dd5`（11800B）；manifest/重组/绑定/dry-run 通过。未真机验证。
+
+### 2026-12-25 追加：5.7K NTSC 29.97p 禁止 + value 9 撤除
+
+- 真机确认 NTSC 29.97p（rate 2）5.7K OG 重启——无 OG 编码器描述符（设计仅 23.98p/25p），符合预期。`ramfx_og_rate_ok` 收紧：5.7K NTSC 仅 rate 4、PAL 仅 rate 3；4K OG 的 29.97p 保留 user-enabled 未验证状态。
+- value 9（200M 4:2:0）实验失败撤除：setter 接受但录制时重启（120p 描述符键值在 50p 错配）。hs50 归一化回退 8→12（200M 422→150M 420），hs50og 菜单/qualityhs50/guard 白名单同步撤 9。
+- 包（prebuilt/fx30-6.01）：module `f08dc4f111537cf372c82660992a8f31f6af0329cabd748bb0eceda2bfaec668`（129792B），trigger `abe20ed1226027eb542109a3ca6b7f9fbe4d95ce8e3fcd10c2553d35c9e7243e`；dry-run 通过。
+- HS 25p/29.97p 解锁实现配方已存 [hevc30-port-recipe.md](hevc30-port-recipe.md)，待新会话启动实现。
+
+### 2026-12-25 追加二：200M 420 路线拍板——描述符改装（待实现）
+
+- 用户决定走描述符改装路线，donor=原生 200M 422。机制与字段位置已并入 [hevc30-port-recipe.md](hevc30-port-recipe.md) 第 10 节。value9 路线已证死路（setter 接受、录时重启）并撤除。
+
+## 2026-12-24 200M 4:2:0 描述符改装 v1（未真机验证）
+
+**包**: module `526b9325f2eeaeb22a26c9afca56cf003aae260cd5f3e04b2954700954f5d52b` (129792B),
+trigger `fe3a3aa1a056316cabe2cc3bd8f616e3c626ac2aa53b6ef53106f28372cc4c4e`。dry-run 11/11 PASS。
+
+**机制**（上游 hs50_bitrate.h 的 FX30 移植，用户拍板"用 200M 422 改装"）：
+牺牲 HS 50p/59.94p 的 45M 4:2:0 档（菜单 value 26），把其三份编码器 profile 的
+率控参数（+0xac..+0xc3 共 24B：target/max/CPB 三对 scale+value-1）改写为原生
+200M 4:2:2 (class 21) 同帧率 profile 的参数。donor 与目标同帧率，HEVC 率控与色度无关。
+
+**FX30 av-cam profile 表结构**（本次逆出，av-cam.bin sha256 35a17d2b…）：
+- profile 结构体 stride 0x100，key u32 在 +0x20，率控 24B 在 +0xac，level u16 在 +0x86 附近
+- 文件偏移==内存偏移（AVBASE+0x390000 窗口内，与 og4-live.c encoder 行同一模型）
+- 50p(rate1)/59.94p(rate0) HEVC 4K 档位→class→码率→chroma 完整映射：
+  class21=200M/422(v8) key 101514/101515/101520/101521; class23=150M/420(v12) key 1018xx/1021xx;
+  class26=97M/422(v16); class31=75M/420(v21); class33=57M/422(隐藏); class35=45M/420(v26)
+- 改装目标 key/base：rate0: 102106@0x3c84e8, 101818@0x3c86e8, 101820@0x3c88e8;
+  rate1: 102107@0x3c85e8, 101819@0x3c87e8, 101821@0x3c89e8（六份全验 stock 字节一致）
+- donor 24B: `08000000ae2f000008000000a230000006000000310a0300` (200M/204M/204M)
+- stock 24B: `0000000094ba0a0006000000c52d0000040000006bdc0200` (45M/48M/48M)
+
+**实现**: `ramfx/modules/capture/hs200m.c` — constructor 自举一次性补丁，三重守卫
+（key 校验+stock 字节校验+回读校验），幂等，任何不符即跳过该 profile。stderr 记
+`FX30_RAMFX_HS200M patched=x already=y skipped=z`。build-camera.sh 通配自动收编。
+
+**v1 已知限制**：
+1. libmpr 显示常数未补丁——菜单仍显示 "45M"，实际录 200M（GetVideoBitrate/writer/
+   MovieRemain 三处 FX30 偏移待逆；上游 A6700 有对应机制 hs50_bitrate apply 层）
+2. 200M@50p ≈ 25MB/s 持续写入，V60/V90 卡必备；编码器负载/发热无先人数据
+3. 只覆盖 50p/59.94p；23.98p 的梯子不同（100/50/30M）未动
+4. 编码器是否真吃改装参数只能真机试——若录出文件码率 ~200Mbps 即成
+
+**真机验证方法**：导入后进 HS 50p（PAL）或 59.94p（NTSC），画质选 45M 4:2:0，
+录 10 秒，电脑上查文件码率。~45Mbps=未生效（查 stderr 日志），~200Mbps=成功，
+重启=编码器拒绝改装参数（拔电池恢复，上报）。
+
+## 2026-12-24 200M 422→420 色度转换 v2（替代 45M 改装方案，未真机验证）
+
+**包**: module `b7a7f1acc21982244e18971572ed58d292555ea1ab2f948a8d371e48761bf3de` (133888B),
+trigger `2e9738ecdd7c534fe66d6a7fd1b6b4a1fce721c9bee6f46a18c470160f1449d6`。dry-run 11/11 PASS。
+
+**用户拍板路线变更**：不牺牲 45M 档，直接把原生 200M 4:2:2 档（菜单 value 8）转成 4:2:0。
+码率不变 → 菜单标签/GetVideoBitrate/剩余时间全链路天生正确，零 libmpr 工作。
+
+**色度转换映射**（同 class 420/422 对字节 diff 逆出，key102000-vs-101702 class26 + rate3 对交叉验证）：
+- 描述符（stride 0x90）：+0x14 1→0，+0x83 2→1（其余差异仅 key 本身）
+- profile（stride 0x100）：+0x18 1→0，+0x8f 2→1，+0x9d 4→2，+0xa0 2→1（率控字段不动）
+
+**目标**（class21=200M 四 key，desc/prof 基址全验 stock）：
+101514(d0x3a2088/p0x3c66e8) 101515(d0x3a2118/p0x3c67e8) 101520(d0x3a2478/p0x3c6de8) 101521(d0x3a2508/p0x3c6ee8)
+rate0=59.94p(101514/101520) rate1=50p(101515/101521)，各两 key（用途未细分，全转）。
+
+**实现**：hs200m.c 重写——每 key 描述符 2 字节 + profile 4 字节，守卫同前（key 校验+
+stock 字节校验+幂等），日志 `FX30_RAMFX_HS200M 420conv patched=x already=y skipped=z`。
+45M 档恢复原厂（v1 retune 已撤）。
+
+**风险/未知数**：编码器输入管线的色度格式是否随描述符端到端协商——若管线按 422 喂帧而
+编码器配 420 输入，开录可能重启（拔电池恢复）。这是本版的核心实验点。
+
+**真机验证**：HS 50p/59.94p 选 **200M** 档录 10 秒 → 电脑查文件：HEVC 码流 chroma_format_idc
+（MediaInfo 显示 4:2:0 vs 4:2:2）+ 画面是否正常。4:2:0 且画面正常=成功；绿屏/花屏=色度
+平面错配（上报）；重启=管线拒绝（上报）。
+
+## 2026-12-24 文件合并 + 用户需求登记
+
+- hs200m.c 并入 quality.c（369 行），删除独立文件。产物哈希不变 `b7a7f1ac…`（同一二进制）。
+- **用户文件纪律：尽可能不新增文件，可合并则合并，但单文件不宜过长。**
+- **用户新需求（待设计实现）：OG/OS 激活期间严格限制原厂菜单可选的码率与帧率**——
+  即扩展 native-guard：不只拦 setter/隐藏 422 行，而是把 OG/OS 不支持的码率行/帧率行
+  全部做行级 inhibit（参考现有四行 422 的 +0x78 回调改写机制），让用户在原厂菜单里
+  根本选不到无效组合，而不是选了再拦。涉及帧率行（需定位速率表行的 inhibit 回调位）
+  和 5.7K/4K OG/HD OS 各自的码率白名单。排期在 hevc30 解锁之后或合并设计。
+
+## 2026-12-24 OG 帧率行级限制 + 29.97p 关门（未真机验证）
+
+**包**: module `2bc952ada42f9f72f7b16d3ba586442b658eb352d5486063a217ac1ad26ddc1b` (133888B),
+trigger `91e97019f28358bc8c5a0080812d8b0d3279f0e670dee99115933f44a7556e7b`。dry-run 11/11 PASS。
+含此前全部内容（200M 422→420 转换、5.7K libmpr 修复、guard 修正）。
+
+**用户需求落地：OG/OS 激活期原厂菜单行级限制**：
+1. **29.97p 全关门**（video-rates.h）：XAVC S 4K OG 29.97p 真机确认开录重启（无 OG 描述符），
+   `ramfx_og_rate_ok` NTSC 只剩 rate 4（23.98p）。两档 OG 严格 23.98/25p，PAL 50p 仅 4K。
+2. **帧率行级 inhibit**（og4-native-guard.c 新增）：arm 时遍历 HS/S 两张原生速率表
+   （HS 父 0x43dd5a8 rows 0x43df420×6、S 父 0x43d7398 rows 0x43db120×8，stride 0x98），
+   逐行校验 value(+0x40)/pid(+0x44)/原回调(+0x78) preimage（已离线逐字节核验 ALL-MATCH），
+   不在 `ramfx_og_rate_ok` 白名单的行 +0x78 改写为 inhibit_always——**原厂菜单直接灰掉选不到**。
+   白名单与 setter hook 完全同源；格式差异从行存在性自然得出（HS 表本无 25p/29.97p 行）。
+   disarm 全恢复。preimage 任何不符 → guard 整体拒绝 → OG 不开（fail-safe）。
+   行结构：HS 值{0,1,4,5,6,8} S 值{0,1,2,3,4,5,6,8}，禁用 5/6/8 高速档无害（S&Q 本就须退出）。
+3. 码率侧此前已齐（HS 422 四行 inhibit）；XAVC S 沿用原厂表无需限制；HD OS 全帧率合法无需限制。
+
+**真机验证点**：开 4K OG 后看帧率菜单——NTSC 应只剩 23.98p 可选（29.97/59.94 灰）、
+PAL 剩 25p+50p（XAVC S）或 25p（HS 表无 25p 行，实际只剩 50p 可选+23.98——按表自然得出）。
+5.7K：NTSC 只 23.98、PAL 只 25。
+
+## 2026-12-24 200M 兼容链路打通（用户决定：200M 行保留+自动 420，试不行再关）
+
+**包**: module `60ff4236ffff0b893048c215cd31f634ef6721661314410d65365263abf2b00f` (133840B),
+trigger `d8735c9ee83b2130cc06ed7f1a5effffd27f2a5bc9f416515b31881e44b5a382`。dry-run 11/11。
+
+用户用 CF-A 卡（卡速非问题），原厂 200M 4:2:2 可选——之前灰行是 OG guard 自己藏的。
+决定：200M 档全链路保留，配合 hs200m 转换即"选 200M = 录 200M 4:2:0 10bit"。
+
+**四处兼容改动**：
+1. og4-profile.c `qualityhs50`={8,12,21,26}（count 4）——OG 激活校验不再拒绝 value 8
+2. quality.c hs50og RAMFX 菜单加回首行 `200M 4:2:0 10bit`（slot0 value8，顺序与 values 对齐）
+3. quality.c hs50_420 归一化 {8,12}→{8,8}——200M 不再降档 150M；100M 422 仍降 75M
+4. og4-native-guard.c 删除 HS50 200M 行 inhibit（行在 OG 期恢复可选）+
+   hs50_quality_allowed 加 value 8
+
+**仍是实验**：hs200m 转换本身未真机验证——若录出仍 422/花屏/重启，用户会回报，届时
+回退路径=恢复降档+重新隐藏。100M 4:2:2（value 16）仍是真 422，行依然隐藏、setter 依然拦。
+
+## 2026-12-24 OG+Proxy 1920×1280 取证计划（修正版：CP 不可模拟，全程真机）
+
+前文（"OG + Proxy 1920×1280（3:2）几何调查"节）提出的"QEMU 内开 OG+Proxy 读 CP 实参"
+**不成立**：QEMU 无 CP CPU 模型，cpapp-b.bin 仅作为静态数据加载在 `0x108000`，CP 代码
+从不执行——`0x1a46e8` 的消息构造、`0x46c7d6` 的分支选择、`0x4644bc` 的 size table 运行期
+写入在 QEMU 里一概不发生；size table（`0x155d3bc`）在镜像文件范围之外，QEMU 中从未被填充。
+AP 侧 av-cam/libmpr 代码虽执行，但录制管线建构依赖 AP↔CP 握手，CP 不应答则走不到 proxy
+配置路径。结论：**proxy 几何链取证没有任何环节能在 QEMU 做**；QEMU 只剩 patch 写入机械
+（guard/rollback 对静态镜像字节）与菜单强制逻辑的验证价值。
+
+修正后的四阶段计划：
+
+**阶段 0（离线静态，零成本，先行）**：枚举 av-cam.bin（sha256 `35a17d2b…`）proxy
+profile/descriptor 表——proxy 编码使用哪些 profile key、表内是否存在任何 3:2 /
+1920×1280 proxy 行。分支决策：存在 → key 重定向路线；不存在 → donor 描述符改装路线
+（参照 200M 4:2:0）。已有基础：HS200M 逆出的 profile 表结构（stride 0x100、key @+0x20、
+文件偏移==内存偏移）。
+
+**阶段 1（真机，CP 内存快照 diff）**：stock+proxy 录制中 vs OG+proxy 录制中，用
+`sen_dma_transfer` 读方向（kit/ADC14 USB 服务会话已验证）或 pilot `cp_mem`（UIPC v4）
+抓取同一组 CP 区域快照（size table `0x155d3bc` 周边、proxy 消息缓冲区、`[r8+0x5a0]`
+栅格请求结构）做 diff。产出：proxy 独有的 1920×1080 携带点清单（区别于 HD 主记录共用项）。
+
+**阶段 2（真机，AP 侧进程内取证）**：libmpr `GetProxyProfile` 返回的 profile key、
+`SetProxyReadyParam` 拷入 RecAttribute/BufferAreaInfo 的几何字段实值。机制：模块本就在
+im.elf 进程内，`/proc/self/mem` 写通道与既有 libmpr 补丁同路径，可加日志 hook 或运行时
+直读 profile 配置对象 `+0x784/+0x86c/+0x870/+0x874/+0x868` 字段。
+
+**阶段 3（合并定位 → 补丁设计 → 验证）**：三段数据合并确定 1920×1080 从哪一环注入，
+再定补丁落点；补丁遵守 verify-write-verify-rollback 纪律；QEMU 仅验证写入机械，
+出片必须真机（MP4 头为准，不信 XML sidecar）。
+
+纪律：未取证前不写任何猜测性补丁（2026-12-24 entry11/13 实验已证伪猜测路线：patch
+可写通但 proxy 编码器不读那些条目）。
+
+## 2026-12-24 5.7K 机内回放结案（用户决定：禁用，不再做兼容）
+
+**问题**：5.7K PB 做不到吗？参考 pilot——他们也做不到，则禁用 5.7K PB 不再兼容。
+
+**pilot/上游 verdict（均确认做不到）**：
+- pilot 根本不开放 5.7K（Tier 2，从未在任何相机运行）；其回放修复 pilot_playback.c 是
+  4K 专用的 avdec8k 衍生（仅 3840×2560）。
+- 上游 PORT_NOTES 把 5.7K playback 列入 Not-known；avdec8k 即便对 4K 也"Not run on any
+  camera"。avdec8k 机制本身是把解码通道重定向到 7690×4320 行（尺寸上装得下 5760×3840），
+  但硬件解码缓冲分配与退出路径从未被证明，真机反馈为进预览后定格。
+
+**当前构建盘点：5.7K PB 无可再删**——解码侧配对本就未对 5.7K 启用：
+`playback_compatible()` 在 og57 选中时拒绝（"Check OG Mode"），`prepare_pair` 对 is57
+直接返回 NULL 跳过 `set_og_playback(1)`，菜单项就是"5.7K OG"无 PB 字样。
+
+**为什么"禁用后点视频跳出无法播放"做不到（结构性，非配置问题）**：
+1. 离线 Unicorn 实证（playback601.py）：只有 og57 修饰后的 libmpr 让 5760×3840 通过
+   Validator；stock libmpr 不过校验。即校验通过是 og57 补丁的副作用。
+2. og57 libmpr 全部 14 行均为录制关键行：L1-comb×4（g_videoParamComb 编码器请求栅格）、
+   L3-elst×1（录制编辑列表）、L4-mp4size×9（MP4 writer track/stsd/PROF 尺寸，全为 code
+   行）。**不存在只服务回放的行**，删任何一行即破坏录制（55a10a5 已证：砍 LM 区段后
+   开录瞬间重启）。
+3. 因此"OG 激活期点视频干净拒绝"无法靠删除实现；唯一路径是新增反向补丁（拦截校验或
+   让解码通道快速失败）——研究级工作、有殃及原厂回放的风险，与"不再做兼容"矛盾，不做。
+
+**实际行为分两半**：Standard/stock 模式下 5760×3840 不过校验 → 干净拒绝（用户期望的
+"无法播放"本来就在那里）；5.7K OG 激活期点开片段 → **死机**（2026-12-24 用户真机实证
+纠正：不是"定格后机身仍有响应"，是真死机，只能拔电池）。代价：拔电池 = ramfx 全丢 =
+拍摄中途须重新部署。操作纪律已写入 og-os-support-matrix.md §3.3。
+另已证"5.7K 不走 4K PB"（三层证据见 matrix §3.3）：定格现场是纯原厂解码器。
+
+**未检证实的残余未知**：avdec8k 解码补丁从未在 5.7K 下真正应用过（候选版仅解除前置
+冲突、"没有分配新的硬件解码缓冲"）——按用户决定此研究线关闭，不再追求。
+
+### 后续更正（同日，用户要求封死回放）：校验放行行已剔除
+
+上文"无法靠删除实现干净拒绝"的结论**被静态分析推翻并修正**：
+libmpr validator `0x222268` 是纯立即数级联比较（不读表），其"7680×4320 合法"比较由
+两条指令构建。上游 ogfile57 设计 14 行均不在 validator 内；ramfx packed57 blob 中
+**多出 2 行项目自加补丁**：`0x22235c`（宽 7680→5760）与 `0x222360`（高 4320→3840），
+正是把校验偷换成放行 5760×3840 的全部原因——纯回放兼容行，录制不依赖
+（上游录制设计本就不含它们；`0x22234c`/`0x22236c` 两处为 change=0 guard 行不改写内存）。
+**已实施**：解包 packed57 → 剔除该 2 行 → 重打包（literal-only，END57 20854→20826，
+行数 405→403，LM57 边界不变）写回 `og57-data.h` 并脚本自验（重解包/重解析/行数对齐）。
+待真机验证：① 5.7K OG 录制仍正常（排除 validator 也在录制管线路径的尾险）；
+② og57 下点 5.7K 片段 → 干净报无法播放；③ 4K OG+PB 回放不受影响。
+⚠ og57-data.h 生成器 gen-og57-data.py 不在仓库——本次为 blob 直接手术，
+若日后重新生成 blob 须重新剔除这 2 行。
+
+## 200M 4:2:0 转换——OG 交互核验与诊断强化包（2026-12-22 续）
+
+**用户真机回执：选 200M 4:2:2 10bit 开录重启（模式未指明，推定 OG）。** 离线核验结论：
+
+1. **ogfile50p 设计不冲掉转换**：482 个写入站点逐字节核对——设计对 class-21 key
+   （101515/101521）只写几何（desc +0x78/+0x80 高度 2160→2560；profile +0x06/+0x38/+0x8c
+   几何、+0x56、+0x9e level 5.1→6.0），与转换字节（desc+0x14/+0x83、prof+0x18/+0x8f/+0x9d/+0xa0）
+   **零重叠**；guard 行同样零重叠——OG 激活既不拦也不冲。
+2. **覆盖一致性**：200M 档拿到的 OG 写入模式与已验证出片的 45M 档**逐点相同**（+0x06/+0x38/+0x56/+0x8c/+0x9e）——几何不缺。
+3. **码率免责**：100M 422 OG 重启而 150M 420 OG 出片——决定变量是色度不是码率。
+4. **采集管线能力证据**（doc23/research-log48）：AVC 4:2:2 50p@2560 有成片——CP 能喂 422@2560@50，
+   HEVC 422 重启的 choke 在编码器内部，理论上 420 转换正好绕开。
+5. 结论：纸面链路自洽，重启只剩两解——(A) 帧格式错配致命（菜单值 8 把管线配成 422、
+   编码器按 420 期望，平面布局打架）；(B) 补丁未生效（constructor 时机/跳过）。
+   **判决实验：Standard 模式不开 OG 录 200M**——原厂 Standard 200M 是出厂功能绝不自重启，
+   重启即证 A 死刑；录出 420 即成功；录出 422 即补丁未生效。
+
+**本包诊断强化三件套**（quality.c / og4-profile.c）：
+- `hs200m_probe()` + RAMFX Quality 菜单 200M 行**动态标签**：转换在位显示
+  `200M 4:2:0 10bit`，未生效显示 `200M 4:2:2 10bit (stock)`——补丁状态机上可见，
+  不再只能靠 MediaInfo 事后猜。
+- `ramfx_quality_apply()` 入口重应用转换（幂等）。
+- OG 激活路径 `ramfx_og57_select` 成功后重应用转换（字节不相交，顺序安全）。
+
+包 module `0aedacdf15bc9e650f4e678f25b556046ebb195318fe04e24aa8271246a26613`（133840B），
+trigger `7888d7e44156c1ad6e1dab0c6d30cf69872e0ed599ec000c8db5f3d50606b4e2`，dry-run 11/11 PASS。
+
+**待真机判决**（按优先级）：① RAMFX 菜单标签读数（stock 还是 420）② Standard 200M 录一条
+（重启=A 死/按约定回退；420=成功；422=应用机制问题）③ OG 联动后测。
+
+## 200M 4:2:0 描述符转换——实验终局：证死，已回退（2026-12-22 终审）
+
+**真机判决（用户回执）**：RAMFX 菜单标签显示 `200M 4:2:0 10bit`（补丁确认在位，
+应用机制无问题），Standard 模式不开 OG 点录制**即重启**。原厂 Standard 200M 422
+是出厂功能绝不自重启——故重启必为转换所致，**帧格式错配理论证实**：
+
+菜单值 8 把采集管线端到端配成 422（CP 帧格式、平面布局均由录制模式的色度配置决定，
+该配置不在 av-cam 编码器描述符里），编码器描述符被转换后按 420 期望——开录即内存
+错配崩溃。**描述符字节转换改变不了管线色度，此路根本不通，不得重试。**
+
+与 value9 死路并列入库：**200M 420 在 FX30 上唯二试过的路线（键值借用、描述符转换）
+均已证死**。理论残余路线（找到并改装菜单值→CP 色度配置的下游映射）属开放逆向世界，
+按用户决定不投入。200M 420 需求正式关闭。
+
+**已回退（本包）**：
+- hs200m 转换全部移除（constructor/apply/probe/动态标签/targets）——quality.c 287 行
+- OG 兼容四件套还原：`qualityhs50` 回 `{12,21,26}` count3；hs50og 表撤 200M 行回 3 行；
+  归一化 `{8,8}`→`{8,12}`（开 OG 200M 再降 150M）；native-guard 恢复 200M 行 inhibit
+  （row_hooks 4 行）+ `hs50_quality_allowed` 除 8
+- 200M 恢复原始语义：Standard 原生 422 可用；OG 隐藏/降档/拦截（与 100M 422 同待）
+
+包 module `6c2605be980e25b5193c89cfbcbb34c489cfbfc2898c8880c24266d42077c843`（129784B），
+trigger `6784dc5a17ec5962dd213bc5519553b3968c3eea09bf8dcc99eaacd4ec9b6411`，dry-run 11/11 PASS。
+包内含此前的稳定成果：帧率行级限制+29.97 关门、5.7K libmpr 修复、guard 同值放行修正。
+
+### 2026-12-25：OG 拍摄后重启 Video Mode Check + Reset Playback Failed 修复（构建与离线测试通过，待真机验证）
+
+- **症状**：完成 OG 拍摄后关机再开，RAMFX Video Mode 显示 `Check` 且 OG 行不可选；Reset 报 `Playback Failed`。
+- **根因**：Warm boot/重启后 av-cam/CP 侧补丁字节仍可能保留，但模块侧事务状态复位为 `attempted=0`。`restore()` 只按 `attempted` 位图回滚，变成空操作；enable 路径又把“非 stock 基线”判为 foreign 并拒绝，导致既不能开也不能关。播放补丁同理：逻辑状态丢失后，Reset 只走正常事务，混合/残留字节会直接失败并中断 OG 恢复。
+- **OG 恢复**：`og4-cp-adapter.c` 新增 `adopt_target_stages()`，只在显式选择 Standard/关闭 OG 时探测 live 字节；对完全命中 stock/target 的阶段采用其 attempted 位并进入 recovery，再由既有逆序 restore 清零。先按当前 4K/5.7K 变体探测，若没有任何目标阶段且非全 stock，再试另一变体；未知/混合字节仍拒绝写入。`og4-profile.c` 移除“未拥有且 mode 非 0 就提前 -81”的分支，让显式 restore 能走到 live 探测/回收路径。
+- **Playback 恢复**：`og4-playback.c` 新增只读 `ramfx_playback_peek()` 和 `ramfx_playback_normalize_stock()`。Reset/恢复 Video 时先读 live 状态：全 stock 则清理逻辑状态；已知 active 状态先走原有有序开关；失败或逻辑状态已丢失时，新增 recovery 只接受 stock/target 两种值，按 geometry→decoder 的既有安全顺序写回 stock 并逐字回读，最终重新分类。任一未知字节不写并保留现场。`menu-recording.c` 不再让 playback 失败阻断 OG/OS 恢复，仍会把 playback 错误作为返回原因。
+- **验证**：`test-playback.c` 新增 stock/目标混合态归一化、未知字节拒绝、decoder 混合态恢复用例，120+ 场景通过；`test-playback-menu.c` 新增外部残留 playback、混合态归一化失败仍继续 OG 恢复、未拥有且 live 异常但不可证明归属时保守跳过的用例，exact/non-exact 两种编译均通过；完整 `build-camera.sh` / `build-package.sh` 通过，GLIBC 最高 2.17。
+- **包（prebuilt/fx30-6.01）**：module `1f2ea7b2798ab8d675bc39ea00283557cb0110306df5694b2e0881ab4bfafb96`（142072B，分片 61440/61440/19192），trigger `d5ff4e39bdba99168fc90ebe50859d972d39ce28360403c4d450b27c5c82faf4`（11800B）；manifest/重组/trigger 模块 SHA-256 绑定与离线包校验通过。
+- **注意**：本包同时把工作区已完成的 `og57-data.h` validator 行剔除版本（END57 20854→20826）同步进 WSL 构建源，module 尺寸因此较上一包增加；未改 `pilot/`。真机需验证：① OG 拍完关机重开后 Reset 能恢复 Stock 且 Video Mode 回到可选；② 4K OG+PB 重启后 Reset 不再报 Playback Failed；③ 5.7K OG 拍摄/回放不受影响。
+
+## 200M 4:2:0 retune 复活包（色度转换证死后的正路，2026-12-25）
+
+**背景**：色度转换（422→420 原位改装）真机证死——补丁确认在位（菜单标签证明），
+Standard 模式开录即重启，根因为管线色度配置不在编码器描述符内、错配致命。
+按用户拍板恢复 **v1 率控改装路线**（当时建包未上机即被转换路线替换）。
+
+**机制**（与上游 A6700 hs50_bitrate.h 同构）：牺牲 HS 50p/59.94p 原生 45M 4:2:0 档
+（value 26，菜单仍显示 45M），把其六份 class-35 profile 的率控 24B（+0xac..+0xc3）
+改写为原生 200M 4:2:2 class-21 的 donor 参数。**coherent 420 端到端**——菜单值、
+管线色度、编码器色度全部一致，色度转换撞过的错配墙物理上不存在。
+
+**离线核验（stock av-cam.bin 逐字节）**：
+- 4 份 donor（101514/101520/101515/101521）的率控 24B **完全相同** → 单字节串通吃
+- 6 份 target（102106/101818/101820/102107/101819/101821）的 stock 24B **完全相同**
+- **level 字节 +0x9e donor/target 均为 0x99**——v1 悬念的 level 超限不成立，
+  原生 200M 本来就用此 level，"只改 24B"方案被数据完全背书
+- OG 设计对这些 profile 的写入仅 +0x06/+0x38/+0x56/+0x8c/+0x9e 几何，与 +0xac 率控**零重叠**
+
+**实现**（quality.c 末尾合并段，守卫同前代已验证模式）：constructor 自举 +
+quality_apply 入口 + OG 激活事务后三处重应用，幂等；key 校验 + stock 24B 校验 +
+回读校验，任何不符跳过；stderr `FX30_RAMFX_HS200M retune patched=x already=y skipped=z`。
+og4-profile.c 同步外部声明与激活重应用（用户 ramfx_og4_status 修复保留）。
+
+**已知外观缺口（v2 尾巴，不阻塞验证）**：菜单/码率显示/剩余时间仍按 45M 算
+（libmpr 三处常数 FX30 偏移待逆）；23.98p 梯子（100/50/30M）未动。
+
+**包**：module `34de6293edd9c974cff530bbe6fa5b6e9bb78112e7e8e2969273de8c98a4bf91`
+（146168B，含用户 OG/PB 恢复修复），trigger `c87cb65f283115ac581e6be461983158b71cf6d985bf4f97a753dc198f4b628f`，
+dry-run 11/11 PASS。
+
+**真机验证**：HS 50p（PAL）或 59.94p（NTSC）画质选 **45M 4:2:0 10bit**（显示 45M 是正常的），
+录 10 秒，ffprobe 查码率：~200Mbps=成功；~45Mbps=未生效；重启=编码器拒绝（上报）。
+V60/V90 卡（CF-A 已证可用）。OG 50p HS 下同样选 45M 行即得 200M 420@2560——
+这是最终目标形态，原生验证通过后再测。
+**标签修订（同日追加）**：用户要求 RAMFX 菜单不显示原厂 45M——hs50/hs50og 表
+value-26 行改为**动态标签**：`hs200m_probe()` 实时校验六份 profile 率控块，
+在位显示 `200M 4:2:0 10bit`，未生效回落 `45M 4:2:0 10bit`（原生菜单标签不受影响，
+libmpr 字符串未动）。包 module `a23c1eca98467eccad636d453ab4c047b60f74a2853bf6fca3b1758b39820577`，
+trigger `5e21109ae2d815e77846e0007a4832f78d59546677fb3d624233bbf627db5a99`，dry-run 通过。
+
+## 2026-12-25 — 45M/200M 运行时可逆切换（用户要求"保留45M 允许ramfx切换"）
+
+retune 是双向可逆写（stock/donor 24B 均存档），实现为 RAMFX 菜单开关：
+
+- **路径**：RAMFX 菜单 → Recording → `HS 45M Rung`（新增第 6 行）→ 两行选择
+  - `200M 4:2:0 10bit` —— 写入 donor 率控（retune）
+  - `45M 4:2:0 10bit` —— 写回 stock 率控（恢复原生）
+- **机制**（quality.c）：`hs200m_mode` 静态状态变量（默认 1=retune，RAM-only 每次导入复位）；
+  对称守卫重写 `hs200m_rewrite(from,to)` 双向共用（key 校验+源字节校验+写后回读，任一不符跳过）；
+  `ramfx_hs200m_sync()` 按 mode 重放期望状态——constructor/quality_apply/OG 激活三处 hook 全部改调 sync，
+  **用户切回 stock 后不会再被 hook 强行重贴 200M**。
+- `ramfx_hs200m_select(mode)` 菜单 API，失败返回 "HS200M rewrite incomplete"（finish_action 显示）。
+- 标签链路自动诚实：Bitrate 子菜单行动态标签仍由 hs200m_probe() 实时校验内存驱动——
+  切 200M 显示 `200M 4:2:0 10bit`，切回 stock 显示 `45M 4:2:0 10bit`，无需额外逻辑。
+- 原生菜单仍显示 "45M"（libmpr 显示常数未动，已知外观缺口）。
+- OG 兼容不变：value 26 在 OG 白名单内，OG 设计写入与率控块零重叠。
+
+包：module 146168B `d700a099fd4037458285435134c50093bab2bf1e00b2752336ee2b38a3f531f5`，
+trigger `32294167cfd19e036daeafaf7861bbf2d8398ed63ba3f42aa415f809b92968c3`，dry-run selftest 11/11 PASS。
+**未真机验证**——验证点：① Recording 菜单出现 HS 45M Rung 行且两行可切；② 切 200M 后 Bitrate 行显示
+200M 且录出 ~200Mbps；③ 切回 45M 后 Bitrate 行显示 45M 且录出 ~45Mbps（证明恢复真实生效）；
+④ 切回 45M 后再做一次 quality apply/OG 激活，确认不被重贴 200M（Bitrate 行仍显示 45M）。
+
+## 2026-12-25 5.7K 回放封死：反用解码补丁设计（用户已拍板方案 A，待实现）
+
+**背景**：validator（0x222268）证非闸门（唯一调用方 0x2238ac 不检查其结果，
+1/3/4 为分辨率分类码非准入许可）；删 2 行 validator 补丁的 og57-data.h 手术
+对回放死机无影响（.so 已验证含新 blob，真机仍死机）。手术无害但无用，
+保留与否未定（若录制正常可留）。真闸门在 av-cam 分类链或不存硬闸门，
+追下去是开放式逆向，放弃。
+
+**用户拍板的方案 A：反用解码补丁，把死机变成"开不了"**。
+
+设计要点（实现时按此执行）：
+- **目标位点**（av-cam create-ch，PB 同款，见 pb-data.h pb_sites_dec）：
+  `0x21717c` stock {a2,8f,80,52}、`0x217188` stock {b4,8f,80,52}、
+  `0x2171f8` stock {e2,8f,80,52}、`0x217204` stock {f5,8f,80,52}
+  ——四条 mov 指令构建解码通道 id（0x47d/0x47f）。PB 把它们改成 0x47c/0x47e
+  重定向到 8K 行；**本方案改为无效 id（候选 0xffff）使通道分配当场失败**，
+  失败发生在解码启动前，不会 wedge 硬件。
+- imm 在指令 bits[20:5]，实现时按 stock 字节改 imm 字段重算低两字节即可
+  （参考 stock vs PB changed 的差分位置，正是 imm 低位）。
+- **触发时机**：仅 og57 激活期间应用，随 OG 撤销还原。og57 下 PB 保证关闭
+  （prepare_pair 跳过），无状态冲突；og57 激活期回放本来就是废的
+  （comb 行已改 5760×3840，stock 片段也过不了分类），零功能损失。
+- **写入机械**：照抄 quality.c hs200m 模式（/dev/mem mmap 0x217000 页，
+  stock guard 校验 + 写入 + 读回 + 失败跳过），比 PB 状态机简单——
+  不需要 PB 的多状态管理，只有"埋雷/还原"两态。挂入点：og4-profile.c
+  apply_impl 的 want57 分支（apply 后埋雷、restore 前拆除）。
+  ⚠ 注意 av-cam 页 0x217000 在 og 补丁窗口（0x390000+）之外，须独立 mmap
+  AVCAM_PHYS+0x217000（参照 og4-playback.c pb_session 的映射法）。
+- **未决问题（真机一轮定生死）**：通道分配失败后播放器是否干净报
+  "无法播放"（可能优雅报错，也可能换种崩法）；缩略图等路径是否绕过
+  create-ch（封不全的可能）。
+- **阻塞性待测数据**（用户下次上机）：① Standard/原厂下点 5.7K 片段是否
+  干净拒绝（决定埋雷只需覆盖 og57 还是全局）；② 剔除版 5.7K 录制是否正常
+  （决定 og57-data.h 手术去留）。
+
+## 2026-12-25 5.7K 回放封死：反用解码补丁已实现（待真机验证）
+
+设计（见上条）已落地为代码：
+
+- **og4-playback.c 新增 `ramfx_pb57_block(int kill)`**：/dev/mem 事务把
+  create-ch 四个通道 id（pb_sites_dec 四位点，stock 0x47d/0x47f）改写为
+  无效 id 0xffff（mov imm 字段重写，rd 保持 2/20/2/21）。
+  - hs200m 式对称内存驱动改写：stock↔kill 双向、幂等、foreign 字节
+    （如 PB 残留 0x47c/0x47e）跳过绝不覆盖
+  - **关键复刻 pb_session 技巧**：映射 VA 必须与内核别名 PB_KVA+page
+    2MB 同余（reservation+MAP_FIXED），否则 VIPT icache 上 ic ivau 打不中
+    内核执行路径的缓存行；写完做 dc cvau + ic ivau 全线维护（dec_sync 同款）
+  - fixture 构建中 asm 被 RAMFX_PB_FIXTURE 守卫剔除
+- **og4-profile.c 接线**：og57 apply 成功后 `ramfx_pb57_block(1)`；
+  4K apply 成功后 `ramfx_pb57_block(0)`（兼直切清理）；任何 disable 路径
+  先 `ramfx_pb57_block(0)` 再 candidate_select(0)。全部 best-effort——
+  埋雷失败不影响 OG 主功能（stderr FX30_RAMFX_PB57 行可查）。
+- **验证状态**：aarch64 语法编译两文件通过、fixture host 编译通过、
+  链接由构造保证（同一 link line）。**未真机**：通道分配失败后播放器
+  是否干净报错、缩略图路径是否绕过 create-ch，两项真机一轮定生死。
+- 注意：这是内存补丁非录制改动，拔电池全复原；og57 激活期回放本为零
+  功能（comb 行已改），埋雷无功能损失。
