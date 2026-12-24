@@ -2,7 +2,9 @@
 
 `pilot/fx30_pilot.py` 是主机侧工具：管理 SD 卡上的 Pilot 模块、导出日志、核对本地固件哈希、读取 PDT 快照。它不需要 USB、Zadig 或 PMCA 环境。
 
-边界：工具**不安装 Pilot 框架**，不连接相机，不写 AP、CP、固件或 WBI。相机必须已经装有兼容的 Pilot 框架；只把模块拷到 SD 卡不会让原厂固件加载它。
+边界：**本工具不安装 Pilot 框架**，不连接相机，不写 AP、CP、固件或 WBI。相机必须已经装有兼容的 Pilot 框架；只把模块拷到 SD 卡不会让原厂固件加载它。
+
+真机框架的安装/还原（AP/CP/WBI 固件写入）由独立工具 `pilot/pilot_flash.py` 负责，经 `fx30.py` 主菜单第 6 项第 3 个子菜单进入。两者完全分开：SD 工具无 USB 写入能力，注入工具不做 SD 卡模块管理；日志分别在 `pilot/local/sd-logs/` 与 `pilot/local/flash-logs/`。
 
 ## 准备
 

@@ -1,16 +1,269 @@
+/* FX30 6.01 Creative Look engine ported from the RAMFX formal line (cl.c).
+ * Full CP matrix-pack transaction with rollback and load-time recovery:
+ * Original / FL2+FL3 / Fujifilm / Leica. Verify-before-write throughout;
+ * a failed transfer may have landed, so nothing is ever blindly retried. */
 #define _GNU_SOURCE
-#include "../probe.h"
-#include "state.h"
+#include "pilot.h"
+#include "pilot_ui.h"
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#if defined(__aarch64__) && defined(__GLIBC__)
+__asm__(".symver dlsym,dlsym@GLIBC_2.17");
+#endif
 PILOT_DECLARE_MODULE_MODEL();
-static void check(PilotUiOption *opt,void *user)
+
+/* stock_indices, stock_matrices, fl2fl3, fuji, leica: generated tables,
+ * byte-identical to ramfx/modules/creative-look/cl-data.h. */
+#include "cl-data.h"
+
+enum { CL_ORIGINAL = 0, CL_FL2_FL3 = 1, CL_FUJIFILM = 2, CL_LEICA = 3,
+       INDEX = 0x01329a40, AUX = 0x0132dc80, GRID = 0x01329aa8,
+       STRIDE = 768, MATRIX = 576, WINDOW = 640, MAP_BYTES = 128 };
+
+static const PilotCpMemApi *cp;
+static atomic_int current;
+static const unsigned char *const packs[] = {NULL, fl2fl3, fuji, leica};
+static const unsigned char zeros[MATRIX];
+static unsigned char before[7][WINDOW], after[7][WINDOW];
+static char detail[40] = "Look Idle";
+
+/* ---------- CP transport: stable reads, verified compare-write ---------- */
+static int read_window(void *ctx, unsigned address, unsigned char *out, unsigned size)
+{
+    (void)ctx;
+    unsigned char again[WINDOW];
+    if (size > WINDOW) return 0;
+    if (cp->read(address, out, size) != PILOT_STATUS_OK) return 0;
+    if (cp->read(address, again, size) != PILOT_STATUS_OK) return 0;
+    return memcmp(out, again, size) == 0;
+}
+
+static int replace(void *ctx, unsigned address, const unsigned char *expected,
+                   const unsigned char *desired, unsigned size)
+{
+    (void)ctx;
+    unsigned char line[WINDOW];
+    if (size > WINDOW) return 0;
+    if (!read_window(ctx, address, line, size) || memcmp(line, expected, size)) return 0;
+    if (!memcmp(expected, desired, size)) return 1;
+    if (cp->write(address, desired, size) != PILOT_STATUS_OK) return 0;
+    return read_window(ctx, address, line, size) && !memcmp(line, desired, size);
+}
+
+/* ---------- engine: byte-faithful port of ramfx cl.c ---------- */
+int pilot_cl_current(void) { return atomic_load(&current); }
+
+static const unsigned char *matrix(int pack, unsigned slot)
+{
+    if (!pack || (pack == 1 && slot >= 4)) return zeros;
+    return packs[pack] + slot * MATRIX;
+}
+
+static void indices(unsigned char *map, int pack)
+{
+    static const unsigned char offsets[] = {0,1,6,21,22,27,41,42,43,44,45,46,47,48};
+    static const unsigned char combined[] = {22,24,23,22,24,23,26,25,27,28,26,25,27,28};
+    memcpy(map, stock_indices, sizeof stock_indices);
+    if (pack == 1) {
+        map[43] = 22; map[44] = 24; map[47] = 23; map[48] = 25;
+    } else if (pack) {
+        for (unsigned i = 0; i < sizeof offsets; ++i) map[offsets[i]] = combined[i];
+    }
+}
+
+/* A newly loaded module can start with an already populated CP table.
+   Fuji and Leica share indices, so require exactly one complete match. */
+static int identify_pack(void *ctx, const unsigned char *map,
+                         int (*read_window_fn)(void *, unsigned, unsigned char *, unsigned))
+{
+    unsigned char expected[sizeof stock_indices], buf[WINDOW];
+    unsigned candidates = 0;
+    for (int p = 1; p <= 3; ++p) {
+        indices(expected, p);
+        if (!memcmp(map, expected, sizeof expected)) candidates |= 1u << p;
+    }
+    for (unsigned i = 0; candidates && i < 7; ++i) {
+        if (!read_window_fn(ctx, AUX + i*STRIDE, buf, WINDOW)) return 0;
+        for (int p = 1; p <= 3; ++p)
+            if ((candidates & (1u << p)) && memcmp(buf + 40, matrix(p, i), MATRIX))
+                candidates &= ~(1u << p);
+    }
+    for (int p = 1; p <= 3; ++p)
+        if (candidates == (1u << p)) return p;
+    return 0;
+}
+
+/* The transport compares the entire aligned window before each write and reads it back. */
+static int cl_transaction(void *ctx, int pack,
+                          int (*read_fn)(void *, unsigned, unsigned char *, unsigned),
+                          int (*replace_fn)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned))
+{
+    int old = pilot_cl_current();
+    if (old < CL_ORIGINAL || old > CL_LEICA || pack < CL_ORIGINAL || pack > CL_LEICA)
+        return -2;
+    unsigned char original[MAP_BYTES], stock[MAP_BYTES], target[MAP_BYTES], buffer[WINDOW];
+    if (!read_fn(ctx, INDEX, original, MAP_BYTES)) return -1;
+    memcpy(stock, original, MAP_BYTES);
+    indices(stock + 30, old);
+    if (!old && memcmp(original, stock, MAP_BYTES)) {
+        old = identify_pack(ctx, original + 30, read_fn);
+        indices(stock + 30, old);
+    }
+    if (memcmp(original, stock, MAP_BYTES)) {
+        unsigned first = 0, count = 0;
+        for (unsigned i = 0; i < sizeof stock_indices; ++i) {
+            if (original[30+i] == stock[30+i]) continue;
+            if (!count++) first = i;
+        }
+        snprintf(detail, sizeof detail, "CL i%02u got%02X exp%02X n%02u",
+                 first, (unsigned)original[30+first], (unsigned)stock[30+first], count);
+        return -1;
+    }
+    indices(stock + 30, 0);
+    memcpy(target, stock, MAP_BYTES);
+    indices(target + 30, pack);
+    for (unsigned i = 0; i < 5; ++i) {
+        if (!read_fn(ctx, GRID - 40 + 2*i*STRIDE, buffer, WINDOW) ||
+            memcmp(buffer + 40, stock_matrices + i*MATRIX, MATRIX)) {
+            snprintf(detail, sizeof detail, "CL grid%u mismatch", i);
+            return -1;
+        }
+    }
+    for (unsigned i = 0; i < 7; ++i) {
+        if (!read_fn(ctx, AUX + i*STRIDE, before[i], WINDOW) ||
+            memcmp(before[i] + 40, matrix(old, i), MATRIX)) {
+            snprintf(detail, sizeof detail, "CL aux%u mismatch", i);
+            return -1;
+        }
+        memcpy(after[i], before[i], WINDOW);
+        memcpy(after[i] + 40, matrix(pack, i), MATRIX);
+    }
+    if (old != pilot_cl_current()) {
+        if (!read_fn(ctx, INDEX, buffer, MAP_BYTES) ||
+            memcmp(buffer, original, MAP_BYTES)) return -1;
+        atomic_store(&current, old);
+    }
+    if (pack == old) return 0;
+    /* Disconnect live auxiliary slots before reusing them. Publish the new map last. */
+    unsigned attempted = 0;
+    if (old && !replace_fn(ctx, INDEX, original, stock, MAP_BYTES)) goto rollback;
+    while (attempted < 7) {
+        unsigned i = attempted++;
+        if (memcmp(before[i], after[i], WINDOW) &&
+            !replace_fn(ctx, AUX + i*STRIDE, before[i], after[i], WINDOW)) goto rollback;
+    }
+    if (!replace_fn(ctx, INDEX, stock, target, MAP_BYTES)) goto rollback;
+    atomic_store(&current, pack);
+    snprintf(detail, sizeof detail, "Look Applied");
+    return 0;
+rollback:
+    if (!read_fn(ctx, INDEX, buffer, MAP_BYTES)) goto recovery;
+    if (!attempted && !memcmp(buffer, original, MAP_BYTES)) return -1;
+    if (memcmp(buffer, stock, MAP_BYTES) &&
+        !replace_fn(ctx, INDEX, target, stock, MAP_BYTES)) goto recovery;
+    while (attempted) {
+        unsigned i = --attempted;
+        unsigned address = AUX + i*STRIDE;
+        if (!read_fn(ctx, address, buffer, WINDOW)) goto recovery;
+        if (memcmp(buffer, before[i], WINDOW) &&
+            !replace_fn(ctx, address, after[i], before[i], WINDOW)) goto recovery;
+    }
+    if (old && !replace_fn(ctx, INDEX, stock, original, MAP_BYTES)) goto recovery;
+    snprintf(detail, sizeof detail, "Look Failed");
+    return -1;
+recovery:
+    atomic_store(&current, -1);
+    snprintf(detail, sizeof detail, "Restart Required");
+    return -2;
+}
+
+static int cl_select(int pack)
+{
+    return cl_transaction(NULL, pack, read_window, replace);
+}
+
+/* ---------- menu ---------- */
+static const char *const look_labels[] = {"Original", "FL2/FL3", "Fujifilm", "Leica"};
+
+static void show(PilotUiOption *opt, const char *text)
+{
+    if (opt->kind == PILOT_UI_OPT_ACTION) opt->action_text = text;
+    (void)pilot_ui_show_text(text, 3000);
+}
+
+static void on_look(PilotUiOption *opt, void *user)
 {
     (void)user;
-    uint8_t data[128];
-    opt->action_text=reader->read(0x1329a40,data,sizeof data)==PILOT_STATUS_OK ? looks_state(data) : "Read failed";
-    (void)pilot_ui_show_text(opt->action_text,2500);
+    int pack = opt->value;
+    if (pilot_cl_current() < 0) { show(opt, "Restart Required"); return; }
+    int rc = cl_select(pack);
+    if (!rc) {
+        opt->value = pack;
+        show(opt, look_labels[pack]);
+        return;
+    }
+    opt->value = pilot_cl_current() >= 0 ? pilot_cl_current() : 0;
+    show(opt, pilot_cl_current() < 0 ? "Restart Required" :
+         detail[0] ? detail : "Look Failed");
 }
-static PilotUiOption option={.label="Looks: Check Index",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=check};
-__attribute__((visibility("default"))) PilotStatus pilot_module_init(const PilotApi *api)
+
+static void on_check(PilotUiOption *opt, void *user)
 {
-    return register_probe(api,"pilot_looks.so",&option);
+    (void)user;
+    unsigned char map[MAP_BYTES];
+    int cur = pilot_cl_current();
+    if (cur < 0) { show(opt, "Restart Required"); return; }
+    if (!read_window(NULL, INDEX, map, MAP_BYTES)) { show(opt, "CP read failed"); return; }
+    unsigned char expected[sizeof stock_indices];
+    unsigned candidates = 0;
+    for (int p = 0; p <= 3; ++p) {
+        indices(expected, p);
+        if (!memcmp(map + 30, expected, sizeof expected)) candidates |= 1u << p;
+    }
+    if (!candidates) { show(opt, "Unknown index map"); return; }
+    int live = identify_pack(NULL, map + 30, read_window);
+    if (live) {
+        atomic_store(&current, live);
+        show(opt, look_labels[live]);
+    } else if (candidates == 1) {
+        show(opt, look_labels[0]);
+    } else {
+        show(opt, detail);
+    }
+}
+
+static void on_restore(PilotUiOption *opt, void *user)
+{
+    (void)user;
+    int cur = pilot_cl_current();
+    if (cur < 0) { show(opt, "Restart Required"); return; }
+    if (!cur) { show(opt, "Already Original"); return; }
+    int rc = cl_select(CL_ORIGINAL);
+    show(opt, !rc ? "Original restored" :
+         pilot_cl_current() < 0 ? "Restart Required" : "Look Restore Failed");
+}
+
+static PilotUiOption options[] = {
+    {.label="Creative Look", .kind=PILOT_UI_OPT_ENUM, .choices=look_labels,
+     .choice_count=4, .on_change=on_look},
+    {.label="Check Look State", .kind=PILOT_UI_OPT_ACTION, .action_text="Read",
+     .on_change=on_check},
+    {.label="Restore Original Look", .kind=PILOT_UI_OPT_ACTION, .action_text="Restore",
+     .on_change=on_restore},
+};
+
+__attribute__((visibility("default")))
+PilotStatus pilot_module_init(const PilotApi *api)
+{
+    if (!api || api->abi_version < PILOT_ABI_VERSION || api->struct_size < sizeof(*api))
+        return PILOT_STATUS_INVALID_ARGUMENT;
+    if (!(api->feature_flags & PILOT_FEATURE_CP_MEMORY) || !api->cp_mem ||
+        api->cp_mem->struct_size < sizeof(*api->cp_mem) ||
+        !api->cp_mem->read || !api->cp_mem->write)
+        return PILOT_STATUS_UNSUPPORTED;
+    cp = api->cp_mem;
+    return pilot_ui_register_options("pilot_looks.so", options,
+                                     sizeof(options) / sizeof(options[0]));
 }

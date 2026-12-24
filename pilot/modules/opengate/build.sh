@@ -15,21 +15,28 @@ EXTRA_DEFS=()
 if [[ "${PILOT_OG_QEMU_TEST:-0}" == 1 ]]; then
     EXTRA_DEFS+=(-DPILOT_OG_QEMU_TEST=1)
 fi
+# Experimental: permit proxy while OG is active. Keep opt-in until the
+# proxy-specific 3:2 CP geometry sites are independently validated.
+if [[ "${PILOT_OG_PROXY_TEST:-0}" == 1 ]]; then
+    EXTRA_DEFS+=(-DPILOT_OG_PROXY_TEST=1)
+fi
 
 TMP="$(mktemp -d /tmp/pilot-opengate.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$(dirname "$OUT")"
-"$CC" -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
-    -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
-    -D"$MODEL_MACRO" "${EXTRA_DEFS[@]}" \
-    -I "$UPSTREAM/patch" -I "$UPSTREAM/modules/menu_ui" -I "$ROOT" -c "$ROOT/pilot_opengate.c" \
-    -o "$TMP/pilot_opengate.o"
+for src in pilot_opengate pilot_playback; do
+    "$CC" -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
+        -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
+        -D"$MODEL_MACRO" "${EXTRA_DEFS[@]}" \
+        -I "$UPSTREAM/patch" -I "$UPSTREAM/modules/menu_ui" -I "$ROOT" -c "$ROOT/$src.c" \
+        -o "$TMP/$src.o"
+done
 
 "$CC" -shared -nostdlib -Wl,-soname,pilot_opengate.so \
     -Wl,--no-undefined -Wl,--no-as-needed -Wl,--build-id=none \
     -Wl,-z,max-page-size=0x1000 \
-    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_opengate.o" \
+    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_opengate.o" "$TMP/pilot_playback.o" \
     -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
 
 readelf -h "$OUT" | grep AArch64 >/dev/null

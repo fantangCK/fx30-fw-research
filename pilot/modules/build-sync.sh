@@ -22,9 +22,11 @@ declare -a specs=(
   'looks:modules/looks/build.sh:pilot_looks.so'
   'fwverify:modules/fwverify/build.sh:pilot_fwverify.so'
 )
+declare -a files=()
 for spec in "${specs[@]}"; do
     IFS=: read -r _ script file <<<"$spec"
     bash "$script" "$out/$file"
+    files+=("$file")
 done
 
 cd "$out"

@@ -10,6 +10,7 @@ static void log_line(const char *s) {
     if (api && api->log && api->log->print) (void)api->log->print(s);
 }
 
+__attribute__((visibility("default")))
 PilotStatus pilot_module_init(const PilotApi *p)
 {
     uint8_t cpb[4] = {0};

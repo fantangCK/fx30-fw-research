@@ -13,9 +13,11 @@
 
 ## 1. 红线（违反等于毁机，无例外）
 
-1. **RAM-only 纪律**：本仓库一切相机写入都是运行时内存。不写 flash、不写固件分区、
-   不装启动加载器。`reference/fx30-open-gate-test/AGENTS.md` 的 loader 规则适用于
-   任何"开机自动运行"的东西——**本项目不做 loader**。
+1. **固件写入唯一通道（2026-12-24 用户明确扩展）**：真机框架注入/还原只允许走
+   `pilot/pilot_flash.py`（上游 `tools/pilot.py flash` 链路，自动备份到
+   `pilot/local/device-state/`）。禁止手写 flash 分区、禁止自造启动加载器。
+   其余一切相机写入仍是运行时内存：不写 PDT 以外的持久区、不装 loader。
+   CP UIPC v4 刷写属高风险档，须用户显式选择。
 2. **相机 glibc 2.25**：所有模块必须 GLIBC≤2.17（pthread_create/dlopen/dlsym 在
    glibc 2.34 并入 libc 是血泪坑）。验证：
    `objdump -T x.so | grep -o 'GLIBC_2\.[0-9]*' | sort -Vu | tail -1`
@@ -102,7 +104,8 @@ CL 矩阵/gamma、自定义肤质和 `fx30_cl_capture.py` 捕获管线归 `ramfx
 
 CL 捕获和 CL 内存地图不是 pilot 下一步；那条线由 ramfx/共享 tools 侧单独推进。
 
-不要做：cardspeed 任何构建/测试；5.7K 进菜单；任何 flash 写入；loader。
+不要做：cardspeed 任何构建/测试；5.7K 进菜单；绕过 `pilot/pilot_flash.py` 的任何
+flash 写入；自造 loader。（框架注入/还原本身已于 2026-12-24 开放，见 §1 第 1 条。）
 
 ## 8. 证据分级原则（沿用上位文档）
 

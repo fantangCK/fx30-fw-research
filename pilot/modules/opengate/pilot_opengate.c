@@ -552,8 +552,9 @@ static void hook_rec24_set(uint32_t v)
 static void hook_proxy_set(uint32_t v)
 {
     if (g_mode == VM_OG4K && v != 1u) {  /* menu enum: 0=On, 1=Off */
-        toast("Open Gate: Proxy Recording must stay off");
-        return;
+        /* Direct-camera validation lane: preserve Proxy Recording while OG
+         * geometry is active instead of rejecting it or forcing it off. */
+        vlog("OG proxy requested; preserving native proxy state");
     }
     orig_proxy_set(v);
 }
@@ -724,7 +725,8 @@ static int og_restore_settings(const struct og_settings_snapshot *s)
 }
 
 /* Normalize the destination recording banks before touching sensor/encoder
- * state. S&Q and Proxy are hard preflight refusals; format/rate are forced to
+ * state. S&Q is a hard preflight refusal. Proxy remains enabled in the OG
+ * geometry-validation lane. Format/rate are forced to
  * the camera-proven OG combination. Invalid or absent bitrate state is moved
  * to the conservative stock 100M 4:2:0 8bit row. */
 static int og_prepare_settings(struct og_settings_snapshot *snap)
@@ -734,7 +736,9 @@ static int og_prepare_settings(struct og_settings_snapshot *snap)
     if (!og_resolve_cells()) return -77;
     og_snapshot_settings(snap);
     if (fx_exposure_category() == 2u) return -71;   /* S&Q */
-    if (fx_get(FX_PROXY_GET)() != 1u) return -72;   /* 1=Off in the FX30 menu enum */
+    if (fx_get(FX_PROXY_GET)() != 1u) {
+        vlog("OG proxy accepted; preserving native proxy state");
+    }
 
     uint32_t want_fmt = FX_FMT_XAVC_S_4K;
     if (fx_get(FX_FMT_GET)() != want_fmt) {
@@ -831,16 +835,72 @@ static int hdos_apply(int apply)
     return rc < 0 ? rc : 0;
 }
 
+/* ---------- in-camera playback fix (RAMFX formal pairing) ----------
+ * 4K OG always pairs with the playback fix: the kernel av-cam decoder rows
+ * are patched so OG clips play back in-camera. Entering OG enables the fix
+ * (stock -> decoder -> geometry); leaving OG disables it first. The engine
+ * lives in pilot_playback.c; all verification/rollback discipline is there. */
+extern int pilot_pb_probe(int requested);
+extern const char *pilot_pb_detail(void);
+
+/* log sink for the playback engine (same module, internal linkage) */
+void og_logln(const char *msg);
+void og_logln(const char *msg) { vlog(msg); }
+
+/* cross-module state for pilot_recording-style consumers:
+ * 0 stock, 1 OG4K, 2 HDOS; negative while a transition is busy. */
+__attribute__((visibility("default")))
+int pilot_opengate_mode(void)
+{
+    return g_busy ? -1 : g_mode;
+}
+
+static int g_pb_active;      /* 1 playback fix confirmed on, 0 off/unknown */
+
+/* set_og_playback equivalent. The probe refuses direct 0 <-> 2 changes, so
+ * cross through decoder-only state 1 only when actually needed. */
+static int pb_set(int enabled)
+{
+    const int target = enabled ? 2 : 0;
+    int state = pilot_pb_probe(target);
+    if (state == 2 - target) {
+        state = pilot_pb_probe(1);
+        if (state == 1) state = pilot_pb_probe(target);
+        else if (state >= 0) return -2;   /* playback state mismatch */
+    }
+    if (state < 0) return -1;
+    if (state != target) return -2;
+    g_pb_active = enabled;
+    return 0;
+}
+
 /* ---------- mutually-exclusive state machine (through stock) ----------
  * g_state_lock must be held by the caller. */
 static int transition_locked(int to)
 {
     if (to == g_mode) return 0;
     if (g_mode == VM_OG4K) {
+#ifdef PILOT_OG_QEMU_TEST
+        if (!g_qemu_puremem)
+#endif
+        {
+            /* RAMFX pairing: the playback fix comes off before the OG layers.
+             * If it cannot be verified off, stay in the consistent OG+PB
+             * state instead of stranding a half-disabled pair. */
+            int prc = pb_set(0);
+            if (prc) {
+                vlogf("playback restore failed", prc);
+                toast(prc == -1 ? pilot_pb_detail() : "Playback state mismatch");
+                return -100 + prc;
+            }
+        }
         enforcement_restore();
         update_format_labels(VM_STOCK);
         int rc = og4k_apply(0);
         if (rc) {
+            /* Layers are inconsistent now; playback already being off is the
+             * safe direction (stock decode). A retry of Restore Stock is
+             * idempotent because the disable probe no-ops when already off. */
             (void)enforcement_apply();
             update_format_labels(VM_OG4K);
             return rc;
@@ -861,6 +921,22 @@ static int transition_locked(int to)
                 enforcement_restore();
                 int rrc = og4k_apply(0);
                 if (rrc) vlogf("enforcement rollback layers", rrc);
+            }
+        }
+#ifdef PILOT_OG_QEMU_TEST
+        if (!rc && !g_qemu_puremem) {
+#else
+        if (!rc) {
+#endif
+            /* RAMFX pairing: 4K OG always pairs with the playback fix. If the
+             * pair cannot be completed, the whole entry rolls back. */
+            int prc = pb_set(1);
+            if (prc) {
+                vlogf("playback enable failed", prc);
+                enforcement_restore();
+                int rrc = og4k_apply(0);
+                if (rrc) vlogf("playback rollback layers", rrc);
+                rc = prc == -2 ? -202 : -201;
             }
         }
         if (rc) {
@@ -942,10 +1018,9 @@ static int monitor_enforce_locked(void)
     }
 
     if (*g_cell_proxy != 1u) {
-        violation = 1;
-        fx_set(FX_PROXY_SET)(1u);
-        if (*g_cell_proxy != 1u) failed = 1;
-        else vlog("monitor corrected proxy");
+        /* Do not auto-disable proxy: this is the direct-camera OG proxy
+         * validation path. */
+        vlog("monitor leaves OG proxy on");
     }
 
     if (!violation) return 0;
@@ -1104,6 +1179,9 @@ static void on_apply(PilotUiOption *opt, void *user)
         else if (rc == -70) toast("Open Gate refused: appFw not ready");
         else if (rc == -77) toast("Open Gate refused: appFw cells not ready");
         else if (rc <= -90 && rc >= -93) toast("Open Gate rollback incomplete");
+        else if (rc == -201) toast(pilot_pb_detail());
+        else if (rc == -202) toast("Playback state mismatch");
+        else if (rc == -101 || rc == -102) { /* playback restore failure already toasted */ }
         else toast("Video mode switch failed - rolled back");
         vlogf("mode switch failed", rc);
     }
@@ -1115,7 +1193,7 @@ static void on_og_quality(PilotUiOption *opt, void *user)
     const unsigned choice = (unsigned)(intptr_t)user;
     pthread_mutex_lock(&g_state_lock);
     if (g_mode != VM_OG4K || !og_resolve_cells() ||
-        *g_cell_fmt != FX_FMT_XAVC_S_4K || *g_cell_proxy != 1 ||
+        *g_cell_fmt != FX_FMT_XAVC_S_4K ||
         *g_cell_expo == 2 || *g_cell_region > 1 ||
         !rate_ok_for_region(*g_cell_fps, *g_cell_region)) {
         opt->action_text = "Enable matching OG mode first";
@@ -1167,6 +1245,19 @@ static void on_mode_status(PilotUiOption *opt, void *user)
     pthread_mutex_unlock(&g_state_lock);
 }
 
+extern int pilot_pb_state(void);
+static void on_pb_status(PilotUiOption *opt, void *user)
+{
+    (void)user;
+    pthread_mutex_lock(&g_state_lock);
+    int state = pilot_pb_state();
+    if (state == 2) opt->action_text = "OG geometry";
+    else if (state == 1) opt->action_text = "Decoder only";
+    else if (state == 0) opt->action_text = "Stock";
+    else opt->action_text = pilot_pb_detail();
+    pthread_mutex_unlock(&g_state_lock);
+}
+
 static void on_screen(PilotUiOption *opt, void *user)
 {
     (void)user;
@@ -1213,6 +1304,8 @@ static PilotUiOption g_og_opts[] = {
      .sub_count = sizeof(g_og_quality_opts) / sizeof(g_og_quality_opts[0])},
     {.label = "3:2 rear screen", .kind = PILOT_UI_OPT_BOOL, .value = 1, .on_change = on_screen},
     {.label = "Enforcer monitor", .kind = PILOT_UI_OPT_BOOL, .value = 1, .on_change = on_enforcer},
+    {.label = "Playback fix", .kind = PILOT_UI_OPT_ACTION,
+     .action_text = "Read", .on_change = on_pb_status},
 #ifdef PILOT_OG_QEMU_TEST
     {.label = "QEMU skip sensor patches", .kind = PILOT_UI_OPT_BOOL, .value = 0,
      .on_change = on_qemu_puremem},
