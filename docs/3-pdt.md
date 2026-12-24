@@ -175,3 +175,4 @@ python tools/pdt_lossless_raw.py restore dumps/pdt_before_YYYYMMDD_HHMMSS.bin --
 3. 固件版本和快照长度/校验和。
 4. 是否使用了旧文档中的数组目标 `0x913a4`。
 5. 是否有写前完整快照可恢复。
+

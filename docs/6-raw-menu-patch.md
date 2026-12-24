@@ -104,3 +104,4 @@ FX30_APPFW_BURST=1 FX30_RAW_MENU=1 python3 tools/stage-ui.py
 - 菜单设置当前不保证跨重启持久化。
 - 真机固件部署属于高风险路线；必须保留原件、使用明确恢复链路，并在刷入后清理 WBI，否则相机可能从旧 Warm Boot Image 恢复。
 - 仓库不开放相机端固件部署步骤。
+

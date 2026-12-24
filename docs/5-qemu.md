@@ -299,3 +299,4 @@ QEMU 验证只说明菜单链、取值链或运行时内存行为。真机固件
 会话 `ramfx-native-20261213-111751-YGny` 在约 1,018 秒宿主时间时仍有串口和按键注入回执，但 LCD 不再响应，触控请求未消费。此前的 QEMU 临时 Lmat 修改已恢复至 Stock。guest `im.elf` PID 229 的 UI 线程 331（AppFw）实际堆栈为 `osal_valloc_msg_wait → uipc_oom → vpool_alloc`，主线程仍在 `osal_rcv_msg_tmo`。宿主 QEMU 仍运行，取证前未观察到内核崩溃。这确认了本次 UI 停顿的阻塞点，尚未确认池的 ID 或导致等待的资源所有权链。
 
 冻结后尝试读取 `/proc/osal/minfo`、`/proc/osal/uipc` 触发另一次内核 Oops，后续采样应避开这两个节点。导航器在原已就绪的触控连续三次探测失败后，会保存 `ui-stall-*.txt`，用 `/proc/<pid>/task/<tid>/wchan` 与 `stack` 记录等待线程，并降低后续探测频率。网页会显示停滞提示。该改动用于定位问题和保留现场，消息池的根因仍待核实。
+

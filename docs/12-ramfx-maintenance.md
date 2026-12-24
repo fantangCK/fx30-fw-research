@@ -40,3 +40,4 @@ bash ramfx/build-package.sh --diagnostics CAMERA_LIB_ROOT OUTPUT_DIR
 - `ramfx/release/fx30-6.01-ramfx-formal/`：当前正式相机测试包。
 - `ramfx/docs/playback.md`：合并后的 R8/PB/OG 播放记录。
 - `r7-candidate` 与 `package-20261221-5.7k-cl` 是旧候选和旧打包快照，已移除；正式源码以 `modules/` 和统一构建脚本为准。
+

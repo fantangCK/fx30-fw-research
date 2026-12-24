@@ -62,3 +62,4 @@ python tools/fx30_tool.py og putback --yes
 - XML sidecar 仍可能写 3840×2160/16:9；以 MP4 正片头为主要判断对象。
 - HDMI、S&Q、60/120p、HD、Proxy、长录和自动对焦边缘区域都需要单独验证。
 - guard 会检查目标内存是否仍是 stock；不符时停止。每个 write step 写后读回，异常时撤销本步骤。
+

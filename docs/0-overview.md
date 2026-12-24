@@ -1,0 +1,38 @@
+# 0 — FX30 固件逆向项目总览
+
+本目录按研究顺序编号。研究时间线和 Codex 会话索引见 [1-研究日记](1-research-diary.md)。专题文档只保留各自的详细证据；重复结论统一引用权威文档。
+
+## 文档顺序
+
+1. [研究日记与 Codex 会话索引](1-research-diary.md)
+2. [Open Gate](2-open-gate.md)
+3. [PDT 注入与快照恢复](3-pdt.md)
+4. [静态 RAW 的 14 位读出调查](4-raw-adc.md)
+5. [QEMU 部署与操作](5-qemu.md)
+6. [RAW 菜单补丁](6-raw-menu-patch.md)
+7. [ADC14 模式请求与 ARW 标签取证](7-adc14-mode-trace.md)
+8. [ADC14 真机测试指南](8-adc14-real-camera-guide.md)
+9. [CP RAW14 静态分析](9-fx30-cp-raw14-static.md)
+10. [ARW14 样片分析](10-arw14-analysis-2026-12-23.md)
+11. [外接闪光灯交互链](11-flash.md)
+12. [RAMFX 维护与构建入口](12-ramfx-maintenance.md)
+13. [已验证内容索引](13-tested-content-index.md)
+14. [版本交接与快速验收](14-version-validation.md)
+
+## 当前结论
+
+- **ADC14 运行时模式：正式成功加入。** 2026-12-23 的 V9.4 真机记录已确认 Force selector A000 生效，回读 `ID 0000A000 / Index 25`，A000 下条纹显著减少；原理、证据链和边界统一写在 [7-adc14-mode-trace.md](7-adc14-mode-trace.md)，其他文档不重复展开。
+- **ADC14 ≠ 已证明最终 14-bit ARW。** 仍需完成 A100/A000 同场景成对 ARW、黑场、有效位统计和连续拍摄不回跳验证；不要把 A000 模式成功重复表述为 ADC 位深最终验收。
+- RAW 菜单 v2 三槽 15 字节补丁已在 QEMU 验证菜单显示和选中链；真机出片仍未完成。
+- 无损压缩 RAW 已有真机出片记录；无压缩 RAW 仍是实验项。
+- QEMU 长运行 slab 崩溃根因已定位并通过 initrd/DDR 布局修复。
+- 空闲黑屏由原厂节能计时触发，不是 RAMFB/GPE 故障。
+
+## 证据等级
+
+- **正式成功**：有真机或可复现的完整验证记录。
+- **有条件成立**：路径已确认，但最终产物或边界仍待验收。
+- **实验中**：只记录路线和失败原因。
+
+真机部署前必须清理 WBI；QEMU 结果不能代替真实拍摄验收。
+

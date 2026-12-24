@@ -51,7 +51,7 @@ python tools/arw_check.py dumps/arw
 
 用户给出的 fx30-fw-research 在 GitHub API 返回 404。本地 origin 为 [fantangCK/fx30-fw-search](https://github.com/fantangCK/fx30-fw-search)，API 最新提交 81ea455，本地 ae08e05。按相关路径审阅 README、补丁器、设置记录、RAMFX、子模块和反汇编证据，未逐文件审阅全部历史或取得指定名称的远端私有内容。
 
-本地 appFw.so 的 SHA-256 为 `72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883`。三个互斥槽 387/38d/393 的支持表文件偏移为 0x37e0894、0x37e089c、0x37e08a4。各配父项和三叶项，共 15 处 00→01。产品列 7 的菜单可见性和 BKID 0x02cf01d3 的压缩枚举是两层设置。后者在 PDT 0x913a2，05 有损、01 无损、00 未压缩实验值。邻近 0x913a4 数组不随 setter 改变。以上值只用于格式对照。[补丁器](../tools/patch_appfw_rawmenu.py) · [全部文件坐标](raw-menu-patch.md) · [PDT 记录](pdt.md)
+本地 appFw.so 的 SHA-256 为 `72d9136ff0ace1a10220f3da354fb61b1b8aa61236b62f5a42d5cbe4afb24883`。三个互斥槽 387/38d/393 的支持表文件偏移为 0x37e0894、0x37e089c、0x37e08a4。各配父项和三叶项，共 15 处 00→01。产品列 7 的菜单可见性和 BKID 0x02cf01d3 的压缩枚举是两层设置。后者在 PDT 0x913a2，05 有损、01 无损、00 未压缩实验值。邻近 0x913a4 数组不随 setter 改变。以上值只用于格式对照。[补丁器](../tools/patch_appfw_rawmenu.py) · [全部文件坐标](6-raw-menu-patch.md) · [PDT 记录](3-pdt.md)
 
 **版本核对**。Windows 归档和 Ubuntu menu-root 中的 cpapp-b.bin 都是 17,220,776 字节，SHA-256 为 `fc4cda0ea998e3f8a11563198415e8a20884edebf12ad052b408be8d2ea48226`，仓库识别为 Pilot。上游 stock 证据对应 `2877ba56332e9157bfea7610b2ac8561e6edfbea9c26ff8bafa0531f8fe3a247`。下表为本地直接读取并与上游结构交叉核对的文件坐标。两份镜像的整体等价性未验证。[版本识别](../ramfx/tools/fx30_lmat.py) · [原版反汇编](../reference/fx30-qemu/docs/analysis/opengate-sensor-binary.md)
 
@@ -191,3 +191,4 @@ IMX571 第 126 页的推荐静态路径使用全阵列同时开始积分的 glob
 3. PDT（持久）与 CP（RAM-only）的时序：PDT 先写可冷启动；CP 强制必须是拍摄前最后一个 USB 会话，拍摄前不得冷启动。
 
 **真机流程**（`fx30_adc14_test.py run` 交互引导）：probe(STOCK) → force-a000 → probe(ADC14-FORCED) → 拔 USB 拍 PWM 条纹 → force-a100 → probe(ADC12-FORCED) → 同参数拍对照组 → restore → probe(STOCK) → PDT 恢复。跨会话结果文件用 kit 的 CLEAR_SHA 机制清理（`tools/adc14/state.json` 记录上一会话结果哈希），因为中途不能冷启动。
+

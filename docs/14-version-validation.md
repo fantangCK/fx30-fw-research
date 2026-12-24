@@ -12,7 +12,7 @@
 | PDT 无压缩 RAW | 主菜单 6 → 4 | 实验项 | 同 RAW 流程，独立确认样片编码 |
 | PDT 隐藏连拍 | 主菜单 6 → 1 | `burst` / `single` 有真机验证记录 | 成对字段读回，测持续张数和帧率，恢复 Single 或快照 |
 | 固件菜单补丁 | `tools/patch_appfw_rawmenu.py`、`tools/firmware_menu_patch.py` | RAW 三槽补丁已在 QEMU 验证菜单和选择 | 用原件校验，生成独立副本，验证三项可见并可选择 |
-| RAW / ADC 对照 | 主菜单 6 → 4 | 暗纹换算及 CP `0xA000/0xA100` 为离线工作，联动待验证 | 同一 RAW 格式比较原模式、候选模式和实拍证据 |
+| RAW / ADC 对照 | 主菜单 6 → 4 | ADC14 A000 运行时选择已通过 V9.4 真机验证；最终 14-bit ARW 仍待成对样片验收 | 只按 `docs/7-adc14-mode-trace.md` 的未完成项目复测 |
 | Open Gate | 主菜单 3，开发选项有检查、导出与 dry-run | 公开 kit 有 FX30 6.01 录制验证 | 按对应格式和制式测试，检查回滚、样片尺寸和帧率 |
 | Pilot SD / OG / 超采 | 主菜单 6 → 2，独立 `pilot/` 工具 | 见 Pilot 各自的机型、制式和样片记录 | 单独验包、装载与撤销；RAMFX 回归不调用 Pilot |
 | QEMU 及 RAMFX 原厂菜单 | `ramfx/start.sh`、`qemu/start.sh` | 启动、输入、菜单挂载、RAW/Burst setter 读回有 QEMU 证据 | 验键、触控、菜单往返与退出，记录 guest 稳定性 |
@@ -43,13 +43,13 @@ bash ramfx/start.sh --native-menu --web
 
 启动通过需要 `FX30_GUEST_READY`、`FULL_SOUND_OWNER_READY`、`FX30_SESSION_APP_STARTED`，并看到 `FX30_RAMFX_MENU PUBLISHED`。网页操作前查 `NAVLOOP_START` 和 `TOUCH_READY`。进 RAMFX 后测试选择、返回并重新打开，检查高亮、提交槽号及读回相符。网页按键显示已注入只说明注入链收到了请求，验收还需确认画面发生预期变化。
 
-如果画面冻结，先保留 `console.log`、`navdriver.log`、截图及 `IMLOG`。查看 guest 异常、串口和触控探针。如果按键接收线程仍有活动、串口可用、触控探针失败，按 UI 处理停滞记录。此前的 Leica 扫描遇过该症状，根因尚未定位。黑屏另查省电计时。修改内存布局前读 [QEMU 启动与 slab 取证](qemu.md)。
+如果画面冻结，先保留 `console.log`、`navdriver.log`、截图及 `IMLOG`。查看 guest 异常、串口和触控探针。如果按键接收线程仍有活动、串口可用、触控探针失败，按 UI 处理停滞记录。此前的 Leica 扫描遇过该症状，根因尚未定位。黑屏另查省电计时。修改内存布局前读 [QEMU 启动与 slab 取证](5-qemu.md)。
 
 ### USB 状态与真机回滚
 
 PDT 逻辑为 MSC → Senser 认证 → HASP 与版本读取 → 保存快照 → 预览或写入 → 读回 → `StopSenser`。失败时也尝试退出服务会话。下一次操作前确认重新枚举为 MSC，避免将上一次连接记录当作本次状态。
 
-PDT 写入后按脚本提示断开 USB、取出电池至少 30 秒、重新开机，并使用样片或帧率证据核实。PDT 回滚用明确的原厂值或完整快照。RAMFX 的菜单挂载随进程消失，菜单调用原厂 setter 后留下的设置需另验恢复。持久固件部署前按仓库纪要清理 WBI。见 [PDT](pdt.md)、[RAW 菜单补丁](raw-menu-patch.md) 和 [RAW ADC](raw-adc.md)。
+PDT 写入后按脚本提示断开 USB、取出电池至少 30 秒、重新开机，并使用样片或帧率证据核实。PDT 回滚用明确的原厂值或完整快照。RAMFX 的菜单挂载随进程消失，菜单调用原厂 setter 后留下的设置需另验恢复。持久固件部署前按仓库纪要清理 WBI。见 [PDT](3-pdt.md)、[RAW 菜单补丁](6-raw-menu-patch.md) 和 [RAW ADC](4-raw-adc.md)。
 
 ## 4. Creative Look 回归
 
@@ -94,3 +94,5 @@ PDT 写入后按脚本提示断开 USB、取出电池至少 30 秒、重新开�
 | 通过、失败、未测及对应截图或日志 |  |
 | 写入前快照、读回、恢复结果 |  |
 | 本轮放行范围与未完成项 |  |
+
+

@@ -126,3 +126,4 @@ img=qemu/workspace/archive-2026-12/cpapp-b-stock.bin
 ```
 
 后续静态取证的优先点是回溯 `12d3f8/0253f8` 的 `RdcImage+0x78` 写入者及实际内存分配，再核对 `70be34/603e34` 的虚调用落点，而不是继续用文件白电平反推 ADC。
+
