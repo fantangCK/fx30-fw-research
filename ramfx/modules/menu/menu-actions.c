@@ -78,6 +78,9 @@ uint32_t confirm(void *ctrl, void *event)
     case ACT_FAN:
         finish_action(ctrl,slot,ramfx_fan_select(app_base,r->value));
         return 1;
+    case ACT_ISO_NR:
+        finish_action(ctrl,slot,ramfx_iso_nr_select(app_base,r->value));
+        return 1;
     case ACT_ADC14:
         /* Show the synchronous probe result without leaving this level. */
         {
@@ -204,8 +207,7 @@ uint32_t confirm(void *ctrl, void *event)
             return 1;
         }
         struct ramfx_record_state live;
-        const char *reason=NULL;
-        if (!reason) reason=mode_block(slot,og,os,ramfx_record_read(app_base,&live)?&live:NULL);
+        const char *reason=mode_block(slot,og,os,ramfx_record_read(app_base,&live)?&live:NULL);
 #ifdef RAMFX_QEMU_PLAYBACK
         if (!reason && (playback_uncertain || playback_state>0)) reason="Restore Standard";
 #endif
@@ -240,6 +242,5 @@ uint32_t confirm(void *ctrl, void *event)
     }
     return 1;
 }
-
 
 

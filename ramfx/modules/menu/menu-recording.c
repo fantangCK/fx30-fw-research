@@ -3,13 +3,12 @@
 extern int ramfx_og57_selected(void);
 extern const char *ramfx_og4_issue(void);
 #include <string.h>
-#include <unistd.h>
 /* recording action helpers; included by native-menu.c to preserve the current ABI build. */
 void record_notice(unsigned slot,const char *reason)
 {
     MENU_LOG("RAMFX R8: %s\n",reason);
     if (strstr(reason,"cold boot") || strstr(reason,"Cold boot")) reason="Restart Required";
-    else if (strstr(reason,"proxy") || strstr(reason,"Proxy")) reason="Check Proxy";
+    else if (strstr(reason,"proxy")) reason="Disable Proxy";
     else if (strstr(reason,"Still")) reason="Switch to Still";
     else if (strstr(reason,"Movie")) reason="Switch to Movie";
     else {
@@ -87,8 +86,7 @@ const char *restore_video(void)
         if (reason) return reason;
     }
 #endif
-    const char *reason=NULL;
-    if (!reason) reason=ramfx_og_select_profile(app_base,RAMFX_OG_STOCK);
+    const char *reason=ramfx_og_select_profile(app_base,RAMFX_OG_STOCK);
     if (!reason && ramfx_os_state()) reason=ramfx_os_select_current(app_base,0);
     return reason;
 }
@@ -158,6 +156,5 @@ const char *select_pair(int is57)
     return "Standard Restored";
 }
 #endif
-
 
 

@@ -4,8 +4,8 @@
 #include "menu-types.h"
 
 /* Menu data only: behavior lives in feature modules and native-menu.c dispatch. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_RESET, LV_OG, LV_DIAG, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_FAN, LV_FAN_CONFIRM, LV_ADC14, LV_SENSOR, LV_TRACE, LEVEL_COUNT };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_RESET, ACT_CANCEL, ACT_FAN, ACT_ADC14 };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_RESET, LV_OG, LV_DIAG, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_FAN, LV_FAN_CONFIRM, LV_ISO_NR, LV_ADC14, LV_SENSOR, LV_TRACE, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_RESET, ACT_CANCEL, ACT_FAN, ACT_ADC14, ACT_ISO_NR };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_QUALITY };
 #define SLOT_COUNT 6
 static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
@@ -24,6 +24,12 @@ static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
         {"Minimum", ACT_FAN, 1, AV_ALWAYS},
         {"Off in Rec", ACT_FAN, 2, AV_ALWAYS},
         {"Always Off", ACT_OPEN, LV_FAN_CONFIRM, AV_ALWAYS},
+    },
+    [LV_ISO_NR] = {
+        {"High", ACT_ISO_NR, 0, AV_ALWAYS},
+        {"Normal", ACT_ISO_NR, 1, AV_ALWAYS},
+        {"Low", ACT_ISO_NR, 2, AV_ALWAYS},
+        {"Off", ACT_ISO_NR, 3, AV_ALWAYS},
     },
     [LV_FAN_CONFIRM] = {
         {"Cancel", ACT_CANCEL, 0, AV_ALWAYS},
@@ -66,6 +72,7 @@ static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
 #endif
     [LV_VERSION] = {
         {"Fan Control", ACT_OPEN, LV_FAN, AV_ALWAYS},
+        {"High ISO NR", ACT_OPEN, LV_ISO_NR, AV_ALWAYS},
 #ifdef RAMFX_ADC14_LAB
 #ifdef RAMFX_PARAMS_V6
         {"ADC14 Params V6", ACT_OPEN, LV_ADC14, AV_ALWAYS},
@@ -184,18 +191,18 @@ static const uint8_t level_count[LEVEL_COUNT] = {
 #ifdef RAMFX_DIAGNOSTICS
 #ifdef RAMFX_SENSOR_LAB
 #ifdef RAMFX_SENSOR_TRACE
-    [LV_VERSION] = 6, [LV_SENSOR] = 6, [LV_TRACE] = 6,
+    [LV_VERSION] = 7, [LV_SENSOR] = 6, [LV_TRACE] = 6,
 #else
-    [LV_VERSION] = 5, [LV_SENSOR] = 6,
+    [LV_VERSION] = 6, [LV_SENSOR] = 6,
 #endif
 #else
-    [LV_VERSION] = 4,
+    [LV_VERSION] = 5,
 #endif
     [LV_DIAG] = 6,
 #else
-    [LV_VERSION] = 2,
+    [LV_VERSION] = 3,
 #endif
-    [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2, [LV_ADC14] = 5, [LV_RESET] = 2,
+    [LV_FAN] = 4, [LV_FAN_CONFIRM] = 2, [LV_ISO_NR] = 4, [LV_ADC14] = 5, [LV_RESET] = 2,
     [LV_RAW] = 3, [LV_BURST] = 5,
 #ifdef RAMFX_LOOK_SWAP
     [LV_LOOKS] = 5,
