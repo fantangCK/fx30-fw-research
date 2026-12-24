@@ -766,13 +766,18 @@ def pilot_menu():
 # --- RAMFX package and menu ---
 
 FORMAL_RAMFX_PACKAGE = ROOT / "ramfx" / "release" / "fx30-6.01-ramfx-formal"
+PREBUILT_RAMFX_PACKAGE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01"
 DEBUG_RAMFX_PACKAGE = ROOT / "ramfx" / "test" / "adc14-v94"
 
 
 def selected_ramfx_package(debug=False, package=None):
     if package is not None:
         return Path(package)
-    return DEBUG_RAMFX_PACKAGE if debug else FORMAL_RAMFX_PACKAGE
+    if debug:
+        return DEBUG_RAMFX_PACKAGE
+    # Prefer the local prebuilt package when present. This is the package
+    # intended for fx30.py loading; formal remains a fallback for clean trees.
+    return PREBUILT_RAMFX_PACKAGE if PREBUILT_RAMFX_PACKAGE.is_dir() else FORMAL_RAMFX_PACKAGE
 
 
 def export_ramfx(output_dir):
