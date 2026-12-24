@@ -873,4 +873,10 @@ stock 镜像身份（均从 `qemu/firmware/fdat.bin` 提取并 sha256 复核一�
 - 勘误：前两次重建包在 WSL 命令里 `B=` 变量丢失，实际写到了 `/fx30-6.01`，没有落到 `ramfx/prebuilt/fx30-6.01`；真机导入的一直是 129528B 的旧实验包（`1daecc93…`），所以带 `OG: Proxy=` 诊断的版本并未上机。
 - 代码先提交留档（`feat(ramfx): split module sources and add OG+Proxy HD experiment`），随后删除 `og-proxy-cp.c`、`og-proxy-sites.h`、`OG-PROXY-EXPERIMENT.md`、`test-og-proxy.c` 及菜单/构建/puremem 接线；`ramfx_proxy_hd_*`、`PXY-*`、`OG: Proxy=` 诊断全部移除，`record_notice` 恢复原归一化。
 - `ramfx/prebuilt/fx30-6.01` 改用引入 Proxy 实验之前的正式分包（WSL `/root/ramfx-build/formal`，2026-12-24 10:54）：module `e578d695e276dbb816c964e00d57ef0cd068fd0bb5fa1e72b354c3baec2ad4da`（125432B，含 High ISO NR，无 `PXY-`/`Proxy-HD`），trigger `6d4d0a58a675260586d8825bf637241f04216d6b34da6adf2746ca8d016c42c2`，分片 61440/61440/2552B，manifest 与重组一致、trigger 已绑定模块 SHA-256，离线 dry-run 通过；`fx30-6.01-og-proxy` 目录已删除。注意：本工作区源码树没有 `iso-nr.c`（High ISO NR 只在 WSL `/root/ramfx-src`），从工作区直接构建无法复现该功能。
+
+### 2026-12-24：WSL 清理与源码同步
+
+- 停掉 11:10 遗留的 QEMU（pid 121，占用约 4GB），清理 `/tmp` 里 403 个 `fx30-qmp-*` 目录、5.1G 的 `/tmp/fx30-fw-search-build` 及本会话的构建副本；`/tmp` 由 7.3G 降到 1.1G，保留 `fx30-camera-root` 作为构建夹具。
+- 把 `/root/ramfx-src` 独有的 High ISO NR 实现导回工作区（`modules/camera/iso-nr.c`、`features.h` 声明、`menu-layout.h` 的 `High ISO NR` 行、`menu-actions.c` 的 `ramfx_iso_nr_select` 调用、`native-menu-head.c`），同时用 WSL 的 pre-proxy 版本覆盖 `menu-actions.c`/`menu-recording.c` 等文件，确保无任何 Proxy 代码。
+- 同步后 `/root/ramfx-src` 与工作区一致（仅 WSL 侧多一个 `build-camera-head.sh`）。两侧分别构建均复现 release 正式包：module `64924f63052f2878efb162de3046ae826a7ee9316935418d65072bd3cc25102a`，trigger `8a09660ada421080fdc567f7b9ca05ea57dd99edb001b808617924d2c3c55f49`（含 High ISO NR，无 `PXY-`/`Proxy-HD`）。
 - 保留：4K OG 主记录补丁、5.7K OG、High ISO NR。Proxy 几何结论不变：1920×1080 条目与 HD 主记录共用，无 Proxy 专用静态 site。
