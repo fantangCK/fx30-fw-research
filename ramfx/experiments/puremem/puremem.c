@@ -223,10 +223,8 @@ static void hook_rec24_set(uint32_t v)
 static void hook_proxy_set(uint32_t v)
 {
     if (g_mode == VM_OG4K && v != 1u) {
-        /* OG proxy experiment: keep the native proxy state. The OG CP output
-         * geometry is active, so this path is intended for direct camera
-         * validation of the 1080p proxy raster. */
-        pm_log("OG proxy enabled; keeping native proxy state");
+        pm_log("reject proxy enable");
+        return;
     }
     orig_proxy_set(v);
 }
@@ -299,7 +297,7 @@ static int pm_verify_profile(void)
 {
     const volatile uint32_t *general=fx_ptr(0x293c9e4u)();
     if (!general || *general!=1 || fx_exposure_category()==2u) return -71;
-    /* Proxy is intentionally allowed for the OG 1080p geometry experiment. */
+    if (fx_get(FX_PROXY_GET)()!=1u) return -72;
     if (fx_region()>1) return -79;
     if (fx_get(FX_FMT_GET)()!=FX_FMT_XAVC_S_4K) return -73;
     const uint32_t rate=fx_get(FX_FPS_S4K_GET)();
@@ -386,7 +384,7 @@ int ramfx_og_quality(int choice, int apply)
     pthread_mutex_lock(&g_state_lock);
     int result = 0;
     if (g_mode == VM_OG4K && pm_resolve_cells() && fx_rate_ok(*g_cell_fps) &&
-        *g_cell_fmt == FX_FMT_XAVC_S_4K && *g_cell_expo != 2) {
+        *g_cell_fmt == FX_FMT_XAVC_S_4K && *g_cell_proxy == 1 && *g_cell_expo != 2) {
         int pal = *g_cell_region == 1;
         uint32_t allowed[] = {FX_REC_60M, FX_REC_100M420, pal ? FX_REC_140M422 : FX_REC_100M422};
         if (choice >= 0 && choice < 3) {

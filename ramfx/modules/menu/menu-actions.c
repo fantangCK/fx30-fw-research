@@ -2,17 +2,6 @@
 #include <string.h>
 #include <stddef.h>
 /* Menu action dispatcher; feature work is delegated to module APIs. */
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-/* Commit Proxy-HD and, only when the readback verified the 1280 line,
- * report the resulting geometry. */
-static const char *proxy_hd_commit(int report)
-{
-    int applied=0;
-    const char *reason=ramfx_proxy_hd_sync(report,&applied);
-    if (reason) return reason;
-    return applied ? "OG ready: Proxy-HD 1920x1280" : NULL;
-}
-#endif
 uint32_t confirm(void *ctrl, void *event)
 {
     if (ctrl != list_owner || !our_group())
@@ -191,13 +180,7 @@ uint32_t confirm(void *ctrl, void *event)
 #if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)
         if (slot==1 || slot==2) {
             if (mode_slot(og,os)==(int)slot && playback_matches(slot==2)) {
-                /* Movie is established: this click is the Proxy-HD commit
-                 * point, and it is retried on every later click. */
-                const char *proxy=NULL;
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-                proxy=proxy_hd_commit(1);
-#endif
-                finish_action(ctrl,slot,proxy);
+                finish_action(ctrl,slot,NULL);
                 return 1;
             }
             snprintf(action_text[slot],sizeof(action_text[slot]),"Preparing...");
@@ -217,22 +200,11 @@ uint32_t confirm(void *ctrl, void *event)
             return 1;
         }
         if (mode_slot(og,os)==(int)slot) {
-            const char *proxy=NULL;
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-            proxy=proxy_hd_commit(1);
-#endif
-            finish_action(ctrl,slot,proxy);
+            finish_action(ctrl,slot,NULL);
             return 1;
         }
         struct ramfx_record_state live;
         const char *reason=NULL;
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-        /* Proxy is optional.  Read it before OG so an enabled Proxy is carried
-         * into the OG transaction; an unreadable state counts as OFF instead of
-         * blocking the OG menu (no Proxy toggle required). */
-        int proxy_state=ramfx_proxy_hd_state(app_base);
-        if (proxy_state < 0) proxy_state=0;
-#endif
         if (!reason) reason=mode_block(slot,og,os,ramfx_record_read(app_base,&live)?&live:NULL);
 #ifdef RAMFX_QEMU_PLAYBACK
         if (!reason && (playback_uncertain || playback_state>0)) reason="Restore Standard";
@@ -241,20 +213,6 @@ uint32_t confirm(void *ctrl, void *event)
             if (slot==3) reason=ramfx_os_select_current(app_base,1);
             else reason=ramfx_og_select_profile(app_base,slot==2 ? RAMFX_OG_57K :
                                                slot ? RAMFX_OG_S4K : RAMFX_OG_STOCK);
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-            /* 4K OG and 5.7K OG both use the Proxy-HD experiment.  The profile
-             * is only prepared here: while the Movie pipeline is not up yet the
-             * commit defers to the next 4K OG+PB / 5.7K click in Movie. */
-            if ((slot==1 || slot==2) && proxy_state > 0) {
-                const char *proxy=ramfx_proxy_hd_sync(0,NULL);
-                if (proxy) {
-                    /* Never leave an OG profile half-applied after a proxy
-                     * transaction failure. */
-                    (void)restore_video();
-                    reason=proxy;
-                }
-            }
-#endif
         }
         if (reason && !strcmp(reason,"OG ready: switch to Movie")) {
             snapshot_labels();

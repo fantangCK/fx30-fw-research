@@ -866,3 +866,11 @@ stock 镜像身份（均从 `qemu/firmware/fdat.bin` 提取并 sha256 复核一�
 - 静态验证：`ramfx/tools/test-og-proxy.c` PASSED；`RAMFX_OG_PROXY_EXPERIMENT=1` 与默认两套 aarch64 `build-camera.sh` 均通过（GLIBC≤2.17 由脚本强制）；`build-package.sh` 分包通过（module 129536B / trigger 绑定模块 SHA-256）。未做 QEMU/真机运行验证，不改变“1920×1080 条目与 HD 主记录共用、无独立 Proxy site”的结论。
 - 真机第二轮反馈“跳了 Check Proxy”。静态解出 `0x1de976c` 只是加锁后 `ldr` 直读 Proxy 设置单元（`adrp 0x8220000 + 0xfe<<12 + 0x344` → `0x831e884`），不是额外门控；`record_notice` 把 `-72`（`get(0x1de976c)!=1`）统一改写成 `Check Proxy` 吞掉了原值。现改为显示真实值 `OG: Proxy=<n> (on/off)`，`OG: ` 前缀不再被归一化。
 - 交付包已重建至 `ramfx/prebuilt/fx30-6.01`（`fx30-6.01-og-proxy` 同步为同一份）：module 129536B SHA-256 `272defd7393627f4ff0e705e608984a057c4cb8f9c4e6e06b0792f01f3f7f63d`，trigger 11800B SHA-256 `af513601bf2c7acc8c509abc6ae43927f3b948ba27b699aadefbeca3113291e2`，3 片各 61440/61440/6656B。`python fx30.py load-ramfx-chunked ramfx/prebuilt/fx30-6.01 --dry-run` 通过（simulated loads 1; 残留 0）。真机 `--go` 导入仍需在相机上单独执行并验收。
+
+### 2026-12-24：移除 OG+Proxy HD 实验
+
+- 真机两轮 Proxy 录像仍是 1920×1080，菜单停在 `Check Proxy`；按用户要求撤掉该实验。
+- 勘误：前两次重建包在 WSL 命令里 `B=` 变量丢失，实际写到了 `/fx30-6.01`，没有落到 `ramfx/prebuilt/fx30-6.01`；真机导入的一直是 129528B 的旧实验包（`1daecc93…`），所以带 `OG: Proxy=` 诊断的版本并未上机。
+- 代码先提交留档（`feat(ramfx): split module sources and add OG+Proxy HD experiment`），随后删除 `og-proxy-cp.c`、`og-proxy-sites.h`、`OG-PROXY-EXPERIMENT.md`、`test-og-proxy.c` 及菜单/构建/puremem 接线；`ramfx_proxy_hd_*`、`PXY-*`、`OG: Proxy=` 诊断全部移除，`record_notice` 恢复原归一化。
+- 默认模块回到 125432B；`ramfx/prebuilt/fx30-6.01` 用移除后的代码重建：module `ca5ac216ee247e417fe4023602bb8194ffeb425107b4da7bab6d22304108c441`，trigger `8ec89f018520116734fa5c658119922e488d600b923182a7eb3124cace562ce2`，离线 dry-run 通过；`fx30-6.01-og-proxy` 目录已删除。
+- 保留：4K OG 主记录补丁、5.7K OG、High ISO NR。Proxy 几何结论不变：1920×1080 条目与 HD 主记录共用，无 Proxy 专用静态 site。

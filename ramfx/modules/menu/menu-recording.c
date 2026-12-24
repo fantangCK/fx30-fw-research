@@ -2,68 +2,14 @@
 #include "menu-feature-runtime.h"
 extern int ramfx_og57_selected(void);
 extern const char *ramfx_og4_issue(void);
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-extern int ramfx_og_proxy_cp(int op);
-const char *ramfx_proxy_hd_set(int apply)
-{
-    int rc=-1;
-    /* CP may still be settling immediately after OG profile construction. */
-    for (unsigned attempt=0; attempt<5; ++attempt) {
-        rc=ramfx_og_proxy_cp(apply ? 1 : 0);
-        if (!rc) return NULL;
-        if (rc == -2) break;
-    }
-    if (rc == -2) return apply ? "PXY-GUARD" : "PXY-RESTORE";
-    return apply ? "PXY-RETRY" : "PXY-UNDO";
-}
-int ramfx_proxy_hd_state(uintptr_t base)
-{
-    typedef unsigned (*get_fn)(void);
-    if (!base) return -1;
-    /* Prefer the native getter; the pointer cell is only a fallback. */
-    unsigned v=((get_fn)(base+0x1de976cu))();
-    if (v==0u || v==1u) return (int)v;
-    typedef const volatile unsigned *(*cell_fn)(void);
-    const volatile unsigned *cell=((cell_fn)(base+0x2935738u))();
-    return cell ? (*cell ? 1 : 0) : -1;
-}
-const char *ramfx_proxy_hd_check(uintptr_t base)
-{
-    return ramfx_proxy_hd_state(base) < 0 ? "Proxy state unavailable" : NULL;
-}
-/* Commit the Proxy-HD geometry only once the Movie pipeline owns the CP size
- * line (OG mode already 4K/5.7K).  Right after the profile is prepared the
- * request is deferred: nothing is written and nothing is reported as done.
- * Returns NULL when Proxy is off, deferred, or applied (`*applied` = 1 only
- * after the whole 64B line was read back at 1920x1280); fatal reasons else. */
-const char *ramfx_proxy_hd_sync(int report, int *applied)
-{
-    if (applied) *applied = 0;
-    int state=ramfx_proxy_hd_state(app_base);
-    if (state < 0) state=0;   /* unreadable Proxy counts as OFF, never blocks OG */
-    if (!state) return NULL;
-    int og=ramfx_og_mode();
-    if (og != RAMFX_OG_S4K && og != RAMFX_OG_57K) return NULL;
-    int rc=-1;
-    for (unsigned attempt=0; attempt<5; ++attempt) {
-        rc=ramfx_og_proxy_cp(1);
-        if (!rc || rc == -2) break;
-    }
-    if (!rc) { if (applied) *applied=1; return NULL; }
-    if (rc == -2) return "PXY-GUARD";
-    return report ? "PXY-RETRY" : NULL;
-}
-#endif
 #include <string.h>
 #include <unistd.h>
 /* recording action helpers; included by native-menu.c to preserve the current ABI build. */
 void record_notice(unsigned slot,const char *reason)
 {
     MENU_LOG("RAMFX R8: %s\n",reason);
-    /* "OG ready:" lines are status, not failures: show them verbatim. */
-    if (!strncmp(reason,"OG ready:",9)) {
-    } else if (strstr(reason,"cold boot") || strstr(reason,"Cold boot")) reason="Restart Required";
-    else if ((strstr(reason,"proxy") || strstr(reason,"Proxy")) && strncmp(reason,"OG: ",4)) reason="Check Proxy";
+    if (strstr(reason,"cold boot") || strstr(reason,"Cold boot")) reason="Restart Required";
+    else if (strstr(reason,"proxy") || strstr(reason,"Proxy")) reason="Check Proxy";
     else if (strstr(reason,"Still")) reason="Switch to Still";
     else if (strstr(reason,"Movie")) reason="Switch to Movie";
     else {
@@ -142,10 +88,6 @@ const char *restore_video(void)
     }
 #endif
     const char *reason=NULL;
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-    /* Return the shared HD size entries before dropping the OG gate. */
-    reason=ramfx_proxy_hd_set(0);
-#endif
     if (!reason) reason=ramfx_og_select_profile(app_base,RAMFX_OG_STOCK);
     if (!reason && ramfx_os_state()) reason=ramfx_os_select_current(app_base,0);
     return reason;
@@ -154,23 +96,8 @@ const char *restore_video(void)
 #if defined(RAMFX_QEMU_PLAYBACK) && defined(RAMFX_PB_EXACT)
 const char *prepare_pair(int is57)
 {
-    int proxy_state=0;
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-    proxy_state=ramfx_proxy_hd_state(app_base);
-    if (proxy_state < 0) proxy_state=0;
-#endif
     const char *reason=ramfx_og_select_profile(app_base,is57 ? RAMFX_OG_57K : RAMFX_OG_S4K);
     if (reason && strcmp(reason,"OG ready: switch to Movie")) return reason;
-#ifdef RAMFX_OG_PROXY_EXPERIMENT
-    /* Proxy is optional.  The Movie pipeline rebuilds the CP size line on
-     * mode entry, so the commit is deferred until OG mode is established. */
-    if (proxy_state) {
-        const char *proxy=ramfx_proxy_hd_sync(0,NULL);
-        if (proxy) return proxy;
-    }
-#else
-    (void)reason;
-#endif
     struct ramfx_record_state live;
     if (ramfx_og_mode()!=-3 || !!ramfx_og57_selected()!=is57 ||
         !ramfx_record_read(app_base,&live) || !playback_record_ok(&live,is57))
@@ -184,10 +111,6 @@ const char *select_pair(int is57)
     int previous=og==-3 ? !!ramfx_og57_selected() : -1;
     if (playback_uncertain || og==-2) return "Restart Required";
     if (og==-1) return ramfx_og4_issue();
-    int proxy_state=ramfx_proxy_hd_state(app_base);
-    /* Proxy is optional. A cold/native-uninitialised state must not block OG;
-     * treat it as OFF until the native state becomes readable. */
-    if (proxy_state < 0) proxy_state=0;
     if (previous==is57 && playback_matches(is57)) return NULL;
     if (og!=RAMFX_OG_STOCK && previous<0) return "Switch to Still";
     struct ramfx_record_state live;
