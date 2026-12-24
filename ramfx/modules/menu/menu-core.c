@@ -289,7 +289,6 @@ const char *mode_block(unsigned slot, int og, int os,
 #endif
     if ((og != RAMFX_OG_STOCK && og != -3) || os) return "Use Standard";
     if (slot == 1 || slot == 2) {
-        if (slot == 1 && v->format == 6) return "OG: HS unsupported";
         if (!playback_record_ok(v,slot==2)) return "Check Frame Rate";
         return NULL;
     }

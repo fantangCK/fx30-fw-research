@@ -42,6 +42,8 @@ const char *ramfx_og_select(int enable);
 int ramfx_os_state(void);
 const char *ramfx_os_select(int enable);
 const char *ramfx_os_select_current(uintptr_t base, int enable);
+int ramfx_hs_geom_apply(void);
+int ramfx_hs_geom_restore(void);
 unsigned ramfx_quality_match(int og, int os, unsigned format, unsigned region, unsigned rate);
 unsigned ramfx_quality_current(uintptr_t base);
 const char *ramfx_quality_title(unsigned profile);

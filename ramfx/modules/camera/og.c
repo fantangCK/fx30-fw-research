@@ -19,7 +19,9 @@ const char *ramfx_og_select(int enable)
     case -71: return "Exit S&Q";
     case -74: return "Check Frame Rate";
     case -75: return "OG: select quality";
-    case -77: return "OG: HS unsupported";
+    case -78: return "OG: HS table guard";
+    case -87: return "OG: HS no mpr";
+    case -88: return "OG: HS table io";
     case -79: return "Check Region";
     case -80: return ramfx_og4_failure();
     case -85: return "OG guard unavailable";

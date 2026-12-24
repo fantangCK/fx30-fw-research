@@ -38,9 +38,8 @@ static int quality_spec(struct quality_spec *s){
         return 0;
     }
     if(format==6){
-        /* XAVC HS 4K main record reboots the camera once 4K OG owns the CP
-         * geometry; only the 5.7K oversample (which requires HS) stays legal. */
-        if(!ramfx_og57_selected())return -77;
+        /* HEVC opens with the CP output size, so the HEVC comb rows and the
+         * MP4 track height are aligned by ramfx_hs_geom_* in apply_impl. */
         s->rate=get(0x1de727c);
         return 0;
     }
@@ -74,6 +73,7 @@ int ramfx_og_mode(void){
 int ramfx_og_apply(int enable);
 static int apply_impl(int enable,int want57){
     if(!enable && !ramfx_og4_owned()){
+        ramfx_hs_geom_restore();
         if(ramfx_og4_guard_active())return ramfx_og4_guard_restore()?-86:0;
         return ramfx_og_mode()==0?0:-81;
     }
@@ -92,12 +92,21 @@ static int apply_impl(int enable,int want57){
             if(guard_rc)return -86;
             return -80;
         }
+        if(get(0x1de69f4)==6 && !ramfx_og57_selected()){
+            int geom=ramfx_hs_geom_apply();
+            if(geom){
+                ramfx_og4_candidate_select(0);
+                ramfx_og4_guard_restore();
+                return geom==-1?-87:geom==-2?-78:-88;
+            }
+        }
         return 1;
     }
     int rc=ramfx_og4_candidate_select(0);
     if(rc==-2)return -81;
     if(rc)return -80;
     if(ramfx_og4_guard_restore())return -86;
+    ramfx_hs_geom_restore();
     return 0;
 }
 int ramfx_og_apply(int enable){return apply_impl(enable,0);}
