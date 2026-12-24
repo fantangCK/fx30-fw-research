@@ -57,7 +57,6 @@ static int profile(void){
     if((unsigned)ramfx_og_region()>1)return -79;
     unsigned expo=value(0x294e2c0);
     if(expo==2 || expo==~0u)return -71;
-    if(get(0x1de976c)!=1)return -72;
     struct quality_spec s;
     int rc=quality_spec(&s);
     if(rc)return rc;
