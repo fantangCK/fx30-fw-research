@@ -145,3 +145,4 @@
 - **S16**（Preview/Screen 计划）：把预置代码字节 guard 从硬门控改为「站点一致性优先」——先检查 30 个站点是否整组 stock/target，guard 不匹配但站点整组一致时日志 `guard overridden at page 0x…` 并继续；站点混合或异常仍拒绝写入。这样 XAVC HS / S-I 等编码引起的同页无关字节变化不再触发 `S16 guard mismatch`。
 - **4K OG 全编码**：`quality_spec()` 在非 5.7K 场景返回 `count=0`，`profile()` 跳过质量枚举校验（4K OG 只改 CP 输出几何，与编码无关）；5.7K 仍要求 XAVC HS 4K、region 1、rate 1，提示改为 `5.7K needs XAVC HS 4K`。
 - 新包：module `0e4c2b46…`（125432B）/ trigger `e3ff7961…`，prebuilt/fx30-6.01 已更新，离线 dry-run 通过，WSL 源码已同步。真机验证待做。
+- **删除 OG 的 Proxy 前置检查**：4K OG 不再要求 `get(0x1de976c)==1`，`Turn proxy off first` 文案一并移除（该条件在 Proxy-HD 实验里被反转，与旧文案矛盾）。最终 prebuilt：module `79728e9a…`（129528B）/ trigger `276de53c…`，校验与 dry-run 通过。
