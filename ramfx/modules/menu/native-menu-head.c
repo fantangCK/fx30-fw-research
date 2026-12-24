@@ -612,8 +612,8 @@ static void snapshot_labels(void)
 #endif
         if (cur_level == LV_CAT) {
             if (r->value == LV_OG)
-                snprintf(rec_label,sizeof(rec_label),"Video Mode: %s", og == -3 ? "Ready" : mode < 0 ? "Check" :
-                         mode == 2 ? "5.7K" : mode == 1 ? "4K" : mode == 3 ? "OS" : "Standard");
+                snprintf(rec_label,sizeof(rec_label),"Video Mode: %s", mode < 0 ? "Check" :
+                         mode == 2 ? "5.7K OG" : mode == 1 ? "4K OG" : mode == 3 ? "OS" : "Standard");
             else if (r->value == LV_REC)
                 snprintf(rec_label,sizeof(rec_label),"Recording: %s",valid ? ramfx_record_rate_label(current.rate) : "--");
             else if (r->value == LV_RAW || r->value == LV_BURST || r->value == LV_LOOKS) {

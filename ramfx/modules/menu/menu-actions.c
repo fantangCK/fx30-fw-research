@@ -1,4 +1,5 @@
 #include "menu-actions.h"
+extern const char *ramfx_hs200m_select(int mode);
 #include <string.h>
 #include <stddef.h>
 /* Menu action dispatcher; feature work is delegated to module APIs. */
@@ -77,6 +78,9 @@ uint32_t confirm(void *ctrl, void *event)
         return 1;
     case ACT_FAN:
         finish_action(ctrl,slot,ramfx_fan_select(app_base,r->value));
+        return 1;
+    case ACT_HS200M:
+        finish_action(ctrl,slot,ramfx_hs200m_select((int)r->value));
         return 1;
     case ACT_ADC14:
         /* Show the synchronous probe result without leaving this level. */

@@ -4,8 +4,8 @@
 #include "menu-types.h"
 
 /* Menu data only: behavior lives in feature modules and native-menu.c dispatch. */
-enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_RESET, LV_OG, LV_DIAG, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_FAN, LV_FAN_CONFIRM, LV_ADC14, LV_SENSOR, LV_TRACE, LEVEL_COUNT };
-enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_RESET, ACT_CANCEL, ACT_FAN, ACT_ADC14 };
+enum { LV_CAT, LV_RAW, LV_BURST, LV_LOOKS, LV_RESET, LV_OG, LV_DIAG, LV_QUALITY, LV_REC, LV_REC_RES, LV_REC_CODEC, LV_REC_RATE, LV_VERSION, LV_FAN, LV_FAN_CONFIRM, LV_ADC14, LV_SENSOR, LV_TRACE, LV_HS200M, LEVEL_COUNT };
+enum { ACT_OPEN, ACT_RAW, ACT_BURST, ACT_LOOK, ACT_OG_MODE, ACT_OS_MODE, ACT_QUALITY, ACT_INFO, ACT_REC_PICK, ACT_RESET, ACT_CANCEL, ACT_FAN, ACT_ADC14, ACT_HS200M };
 enum { AV_ALWAYS, AV_RAW, AV_BURST, AV_QUALITY };
 #define SLOT_COUNT 6
 static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
@@ -120,6 +120,11 @@ static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
         {"Frame Rate", ACT_OPEN, LV_REC_RATE, AV_ALWAYS},
         {"Bitrate", ACT_OPEN, LV_QUALITY, AV_QUALITY},
         {"TV System", ACT_INFO, 0, AV_ALWAYS},
+        {"HS 45M Rung", ACT_OPEN, LV_HS200M, AV_ALWAYS},
+    },
+    [LV_HS200M] = {
+        {"200M 4:2:0 10bit", ACT_HS200M, 1, AV_ALWAYS},
+        {"45M 4:2:0 10bit", ACT_HS200M, 0, AV_ALWAYS},
     },
     [LV_REC_RES] = {
         {"", ACT_REC_PICK, 0, AV_ALWAYS},
@@ -202,7 +207,7 @@ static const uint8_t level_count[LEVEL_COUNT] = {
 #else
     [LV_LOOKS] = 4,
 #endif
-    [LV_REC] = 5
+    [LV_REC] = 6, [LV_HS200M] = 2
 };
 
 #endif

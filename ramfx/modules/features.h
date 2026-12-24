@@ -49,6 +49,7 @@ unsigned ramfx_quality_count(unsigned profile);
 const char *ramfx_quality_label(unsigned profile, unsigned slot);
 int ramfx_quality_selected(uintptr_t base, unsigned profile, unsigned slot);
 const char *ramfx_quality_apply(uintptr_t base, unsigned profile, unsigned slot);
+const char *ramfx_hs_quality_420(uintptr_t base);
 struct ramfx_record_state { unsigned region,format,rate; };
 unsigned ramfx_record_resolution(unsigned format);
 unsigned ramfx_record_equivalent(unsigned format,unsigned resolution);

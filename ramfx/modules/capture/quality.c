@@ -5,6 +5,13 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <fcntl.h>
+
+int ramfx_hs200m_sync(void);
+const char *ramfx_hs200m_select(int mode);
+static int hs200m_probe(void);
 
 enum { STOCK, OG, HD_OS, HS_AP };
 enum { HS4K = 6, S4K = 7, SHD = 8, SI4K = 9, SIHD = 10, DCI = 11 };
@@ -33,8 +40,8 @@ static const struct table hs50 = {0x3a4,0x43f6b30,0x43f7468,0x1de4ed8,0x1de763c,
     ROW(0,8,0x1e2e9f0,"200M 4:2:2 10bit"),ROW(1,12,0x1e2e9b8,"150M 4:2:0 10bit"),
     ROW(2,16,0x1e2e980,"100M 4:2:2 10bit"),ROW(3,21,0x1e2e948,"75M 4:2:0 10bit"),ROW(4,26,0x1e2e910,"45M 4:2:0 10bit")}};
 static const struct table hs50og = {0x3a4,0x43f6b30,0x43f7468,0x1de4ed8,0x1de763c,0x1e4a6d0,0x1e2e8a0,3,{
-    ROW(1,12,0x1e2e9b8,"150M 4:2:0 10bit"),ROW(3,21,0x1e2e948,"75M 4:2:0 10bit"),
-    ROW(4,26,0x1e2e910,"45M 4:2:0 10bit")}};
+    ROW(1,12,0x1e2e9b8,"150M 4:2:0 10bit"),
+    ROW(3,21,0x1e2e948,"75M 4:2:0 10bit"),ROW(4,26,0x1e2e910,"45M 4:2:0 10bit")}};
 static const struct table hd50 = {0x3ab,0x43f3680,0x43f55d8,0x1de55d0,0x1de7984,0x1e4a36c,0x1e2e130,3,{
     ROW(0,23,0x1e2e210,"50M 4:2:2 10bit"),ROW(1,25,0x1e2e1d8,"50M 4:2:0 8bit"),ROW(2,28,0x1e2e1a0,"25M 4:2:0 8bit")}};
 static const struct table si24 = {0x3b3,0x43ee858,0x43efb78,0x1de5d98,0x1de7d44,0x1e49f8c,0x1e2db10,1,{
@@ -192,7 +199,14 @@ unsigned ramfx_quality_count(unsigned id)
 const char *ramfx_quality_label(unsigned id,unsigned i)
 {
     const struct profile *p=profile(id);
-    return p && i<p->table->count ? p->table->options[i].label : "";
+    if (!p || i>=p->table->count) return "";
+    /* The 45M rung is retuned to 200M in the encoder rate-control block by
+     * the hs200m patch; the label reports the live state so the menu never
+     * claims the stock bitrate when the retune is in place or missing. */
+    if (p->table->options[i].value==26 &&
+        (p->table==&hs50 || p->table==&hs50og))
+        return hs200m_probe() ? "200M 4:2:0 10bit" : "45M 4:2:0 10bit";
+    return p->table->options[i].label;
 }
 
 int ramfx_quality_selected(uintptr_t b,unsigned id,unsigned i)
@@ -205,6 +219,7 @@ int ramfx_quality_selected(uintptr_t b,unsigned id,unsigned i)
 
 const char *ramfx_quality_apply(uintptr_t b,unsigned id,unsigned i)
 {
+    ramfx_hs200m_sync();
     const struct profile *p=profile(id);
     if (!p || i>=p->table->count || id!=ramfx_quality_current(b)) return "Reopen Quality for this mode";
     if (p->mode==OG) return ramfx_og_quality((int)i,1) ? NULL : "OG quality rejected";
@@ -236,3 +251,179 @@ const char *ramfx_quality_apply(uintptr_t b,unsigned id,unsigned i)
     return "Quality rejected";
 }
 
+/* XAVC HS 4K records in open gate as 4:2:0 10-bit only: the 4:2:2 rungs share
+ * the nominal bitrate but reboot the encoder at the 2560 open-gate height.
+ * Native HS 23.98p has a 4:2:0 sibling at 100M/50M.  At 50p the 4:2:2 rungs
+ * fall to the next lower 4:2:0 rung (200M -> 150M, 100M -> 75M). */
+struct hs_rung { unsigned value, target; };
+static const struct hs_rung hs24_420[] = {
+    {16,17},{17,17},{23,24},{24,24},{27,27}
+};
+static const struct hs_rung hs50_420[] = {
+    {8,12},{12,12},{16,21},{21,21},{26,26}
+};
+
+const char *ramfx_hs_quality_420(uintptr_t b)
+{
+    if (!b) return "OG: HS quality read";
+    if (((get_fn)(b+0x1de69f4))()!=HS4K) return NULL;
+    const struct table *t;
+    const struct hs_rung *map;
+    unsigned n, rate;
+    switch (rate=((get_fn)(b+0x1de727c))()) {
+    case RATE24: t=&hs24; map=hs24_420; n=sizeof hs24_420/sizeof *hs24_420; break;
+    case RATE50: t=&hs50; map=hs50_420; n=sizeof hs50_420/sizeof *hs50_420; break;
+    default: return NULL;   /* not a native HS 4K rate; the frame-rate gate reports it */
+    }
+    if (!anchors_match(b,t)) return "OG: HS quality guard";
+    get_fn get=(get_fn)(b+t->get);
+    const unsigned before=get();
+    unsigned target=0;
+    for (unsigned i=0;i<n;i++) if (map[i].value==before) target=map[i].target;
+    if (!target) return "OG: HS select bitrate";
+    if (target==before) return NULL;
+    const struct row *row=NULL;
+    for (unsigned i=0;i<t->count;i++) if (t->options[i].value==target) row=t->options+i;
+    if (!row || ((get_fn)(b+t->inhibit))() || ((get_fn)(b+row->inhibit))())
+        return "OG: HS 420 locked";
+    ((set_fn)(b+t->set))(target);
+    const unsigned after=get();
+    fprintf(stderr,"FX30_RAMFX_HS_420 rate=%u before=%u target=%u after=%u\n",
+            rate,before,target,after);
+    if (after==target) return NULL;
+    ((set_fn)(b+t->set))(before);
+    return "OG: HS 420 rejected";
+}
+
+/* ---- HS 200M 4:2:0 rate-control retune (45M rung -> 200M) ---- */
+#define HS200M_AVBASE 0x401000000UL
+#define HS200M_WINOFF 0x390000
+#define HS200M_WINLEN 0x3f000
+
+/* class 35 = the 45M 4:2:0 10-bit rungs of HS 4K 50p/59.94p, sacrificed for a
+ * 200M 4:2:0 mode.  The donor tuple is the native 200M 4:2:2 class-21
+ * rate-control block at +0xac (target/max/CPB as scale+value pairs):
+ * identical in all four class-21 profiles and level-neutral (+0x9e is 0x99
+ * on both sides), so only these 24 bytes move per profile.  The tier stays
+ * a coherent native 4:2:0 configuration end to end — menu value, pipeline
+ * chroma and encoder all agree — which is exactly what the in-place chroma
+ * conversion could not provide. */
+static const struct { uint32_t key, prof; } hs200m_targets[] = {
+    { 102106, 0x3c84e8 }, { 101818, 0x3c86e8 }, { 101820, 0x3c88e8 },
+    { 102107, 0x3c85e8 }, { 101819, 0x3c87e8 }, { 101821, 0x3c89e8 },
+};
+static const uint8_t hs200m_donor[24] = {
+    0x08,0x00,0x00,0x00, 0xae,0x2f,0x00,0x00, 0x08,0x00,0x00,0x00,
+    0xa2,0x30,0x00,0x00, 0x06,0x00,0x00,0x00, 0x31,0x0a,0x03,0x00
+};
+static const uint8_t hs200m_stock[24] = {
+    0x00,0x00,0x00,0x00, 0x94,0xba,0x0a,0x00, 0x06,0x00,0x00,0x00,
+    0xc5,0x2d,0x00,0x00, 0x04,0x00,0x00,0x00, 0x6b,0xdc,0x02,0x00
+};
+
+static uint32_t rd32(volatile uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, (const void *)p, 4);
+    return v;
+}
+
+/* Runtime switch state: 1 = the 45M rung carries the 200M donor rate-control
+ * block, 0 = the rung is stock 45M.  RAM-only, so every import starts in the
+ * retuned state; the RAMFX menu flips it live. */
+static int hs200m_mode = 1;
+
+/* Symmetric guarded rewrite of all six class-35 rate-control blocks from
+ * `from` to `to` (either direction).  Idempotent; any key or byte mismatch
+ * skips that profile, so a foreign memory layout is never written. */
+static int hs200m_rewrite(const uint8_t *from, const uint8_t *to, const char *tag)
+{
+    int fd = open("/dev/mem", O_RDWR | O_SYNC);
+    if (fd < 0) {
+        fprintf(stderr, "FX30_RAMFX_HS200M no /dev/mem\n");
+        return 0;
+    }
+    volatile uint8_t *av = mmap(NULL, HS200M_WINLEN, PROT_READ | PROT_WRITE,
+                                MAP_SHARED, fd, HS200M_AVBASE + HS200M_WINOFF);
+    if (av == MAP_FAILED) {
+        fprintf(stderr, "FX30_RAMFX_HS200M mmap failed\n");
+        close(fd);
+        return 0;
+    }
+    int patched = 0, already = 0, skipped = 0;
+    for (unsigned i = 0; i < sizeof(hs200m_targets) / sizeof(hs200m_targets[0]); i++) {
+        volatile uint8_t *p = av + (hs200m_targets[i].prof - HS200M_WINOFF);
+        if (rd32(p + 0x20) != hs200m_targets[i].key) {
+            fprintf(stderr, "FX30_RAMFX_HS200M key mismatch for %u\n", hs200m_targets[i].key);
+            skipped++;
+            continue;
+        }
+        volatile uint8_t *rc = p + 0xac;
+        if (memcmp((const void *)rc, to, 24) == 0) {
+            already++;
+            continue;
+        }
+        if (memcmp((const void *)rc, from, 24) != 0) {
+            fprintf(stderr, "FX30_RAMFX_HS200M %s source bytes mismatch for %u\n", tag, hs200m_targets[i].key);
+            skipped++;
+            continue;
+        }
+        memcpy((void *)rc, to, 24);
+        if (memcmp((const void *)rc, to, 24) == 0)
+            patched++;
+        else
+            skipped++;
+    }
+    munmap((void *)av, HS200M_WINLEN);
+    close(fd);
+    fprintf(stderr, "FX30_RAMFX_HS200M %s patched=%d already=%d skipped=%d\n", tag, patched, already, skipped);
+    return skipped == 0;
+}
+
+/* Re-assert the currently selected mode; every hook site calls this so a
+ * user switch to stock 45M is never overridden by a later re-application. */
+int ramfx_hs200m_sync(void)
+{
+    return hs200m_mode ? hs200m_rewrite(hs200m_stock, hs200m_donor, "retune")
+                       : hs200m_rewrite(hs200m_donor, hs200m_stock, "restore");
+}
+
+/* RAMFX menu switch: mode 1 retunes the 45M rung to 200M, mode 0 restores
+ * the stock 45M rate control.  Returns NULL when the full rewrite landed. */
+const char *ramfx_hs200m_select(int mode)
+{
+    hs200m_mode = mode ? 1 : 0;
+    return ramfx_hs200m_sync() ? NULL : "HS200M rewrite incomplete";
+}
+
+/* Read-only retune state probe: 1 when all six class-35 profiles carry the
+ * donor rate-control block, 0 otherwise.  Drives the Quality menu label. */
+static int hs200m_probe(void)
+{
+    int fd = open("/dev/mem", O_RDONLY);
+    if (fd < 0)
+        return 0;
+    volatile uint8_t *av = mmap(NULL, HS200M_WINLEN, PROT_READ,
+                                MAP_SHARED, fd, HS200M_AVBASE + HS200M_WINOFF);
+    if (av == MAP_FAILED) {
+        close(fd);
+        return 0;
+    }
+    int ok = 1;
+    for (unsigned i = 0; i < sizeof(hs200m_targets) / sizeof(hs200m_targets[0]); i++) {
+        volatile uint8_t *p = av + (hs200m_targets[i].prof - HS200M_WINOFF);
+        if (rd32(p + 0x20) != hs200m_targets[i].key ||
+            memcmp((const void *)(p + 0xac), hs200m_donor, 24) != 0) {
+            ok = 0;
+            break;
+        }
+    }
+    munmap((void *)av, HS200M_WINLEN);
+    close(fd);
+    return ok;
+}
+
+__attribute__((constructor)) static void hs200m_constructor(void)
+{
+    ramfx_hs200m_sync();
+}
