@@ -155,3 +155,4 @@
 - **S / 5.7K 重启回归**：git 历史中唯一改 OG 写入策略的是 `b4e1775`（S16 guard 由硬门控改为“站点一致即绕过”），导致 guard 不符时仍写入非预期页面。已恢复硬 guard（`guard overridden` 计数 0），保留其余编码/HD OS/删 NR/HS 阻断改动。prebuilt：module `d7b315b1…`（129536B）/ trigger `3ab9ad73…`。
 - **按 pilot 已验证规格收紧**：4K OG 仅 XAVC S 4K + NTSC 23.98p / PAL 25p / PAL 50p（NTSC 30p 移除，pilot 明确禁止）；HS 4K 仍阻断；HD OS 恢复 XAVC S HD 要求。数据层已含 `ogsq_fx30_v2` + `ogfile2560_hs_s_fx30_v2` + `ogfile50p_fx30_v1` 全部站点。prebuilt：module `a3a03cfd…`（125440B）/ trigger `84d808d4…`。
 - **NTSC 29.97p 重新放行**：`ramfx_og_rate_ok` 恢复 region 0 的 rate 2；质量档沿用 25p/30p 表。pilot 未验证该编码路径，输出视为未验证。prebuilt：module `40a54376…` / trigger `282d34c4…`。
+- **提示保真 + 4K 码率要求**：`record_notice` 豁免改为 `OG` 前缀，`-81` → `OG: stock recovery`，`-75` → `OG: 4K 100/150/200M`。30p 若仍显示 `OG: stock recovery`，即 CP 表无 30p 变体（pilot：30p 编码器未配置），需新抓数据。prebuilt：module `05f9318b…` / trigger `62eca332…`。
