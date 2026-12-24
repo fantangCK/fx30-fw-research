@@ -4,6 +4,9 @@ dumps/
 .venv/
 /tools/arw/bin/
 
+# 编译产物 .so 默认不入库、不上传 GitHub（本地保留即可重建）。
+*.so
+
 # qemu/ 是本地模拟器与固件产物区（qemu/README.md 说明布局与再生成）。
 # 固件二进制、分区镜像、qemu 构建树、运行日志都不进仓库。
 qemu/*
@@ -14,6 +17,9 @@ qemu/*
 !qemu/kit/**
 reference/pilot/
 /pilot/modules/qemu-frames/
+
+# 证据材料（截图/日志/帧/探针输出）一律只留本地，不入库不上传。
+**/evidence/
 
 # RAMFX evidence outputs stay local.
 /ramfx/evidence/**/*.png
@@ -40,3 +46,6 @@ android/fx30-installer/backup-*/
 android/fx30-installer/*.log
 android/fx30-installer/*.jks
 android/fx30-installer/*.keystore
+
+# prebuilt 目录与 release/ 重复，全部由本地构建再生。
+ramfx/prebuilt/

@@ -28,6 +28,13 @@ dumps/                    # 固件 dump（不入库）
 - ramfx 会话除非用户明确要求切到 pilot 线，不得修改/构建/验证 `pilot/`；反之亦然。
 - `ramfx/start.sh` 删除测试 rootfs 中可能残留的 pilot framework artifact 是隔离措施，不是依赖。
 
+例外已发生（2026-12 用户明确要求的一次性单向移植）：ramfx 正式版功能已全量移植进
+pilot 模块——looks=完整 CL 引擎（cl-data.h 字节一致）、adc14=事务+selector、stills=RAW↔ADC14
+联动、opengate 合并机内回放修复（pb_data/pb_exact 字节一致+pilot_playback.c，进 OG 末尾配对、
+离 OG 先拆）。recording 未独立移植（opengate/recording.inc 已有等价实现）。未移植：5.7K OG、
+HS AP、传感器诊断、LOOK_TONE、QEMU 回放实验件。对应关系见 pilot/docs-ramfx-sync.md。
+该移植不反转分离纪律：此后 ramfx/pilot 仍各自独立演进，不回链维护。
+
 ## WSL /root 布局（2026-12-12 整理后）
 
 ```
@@ -109,6 +116,9 @@ tools/patch_appfw_rawmenu.py: patch_bytes(source, expected_sha256) -> (patched, 
 2. `Backup_sync_all` 持久化链路（参数/语言跨重启保存）
 3. vpool_alloc 渲染停顿根治（上游未解）
 4. 节能黑屏后的唤醒/恢复显示路径仍未完全建模
+5. OG+Proxy 1920×1280：四阶段取证计划见 ramfx/docs/ramfx-history.md 末节。
+   QEMU 无 CP 执行能力，CP 侧取证必须真机；阶段 0 离线枚举 av-cam proxy profile 先行。
+   未取证前不写任何猜测性补丁（entry11/13 实验已证伪该路线）
 
 **QEMU 空闲黑屏已破案（2026-12-11）**：默认 `パワーセーブ 開始時間=5分` 触发原厂节能流程；
 黑屏时间与该计时一致，菜单设为 `切` 后超过原黑屏窗口仍亮屏。黑屏动作表现为

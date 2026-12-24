@@ -14,7 +14,8 @@
 	branch = main
 [submodule "reference/pilot-fx30"]
 	path = pilot/upstream
-	url = https://github.com/giggity-flip/Pilot-fx30
+	url = https://github.com/Himpq/Pilot
+	branch = main
 [submodule "reference/wildcard"]
 	path = reference/wildcard
 	url = https://github.com/Mehanna98/Project-Wildcard-a6700

@@ -99,6 +99,9 @@
 4. 节能黑屏后的唤醒/恢复显示路径。
 5. RAW/ADC：将 A000/A100、菜单状态、真实曝光、CP 接收位宽、首个 Bayer 缓冲和最终 ARW 一一对应。
 6. 真机无压缩 RAW 和固件修改后的 WBI 清理/冷启动/出片验收。
+7. OG+Proxy 1920×1280（3:2）：proxy 在 OG 下仍输出纵向压扁的 16:9。四阶段取证计划见
+   `ramfx/docs/ramfx-history.md` 末节——QEMU 无 CP 执行能力，CP 侧取证必须真机；
+   阶段 0（离线枚举 av-cam proxy profile 表，判定 3:2 描述符是否存在）先行。
 
 ## 4. 关键经验
 
@@ -158,3 +161,5 @@
 - **提示保真 + 4K 码率要求**：`record_notice` 豁免改为 `OG` 前缀，`-81` → `OG: stock recovery`，`-75` → `OG: 4K 100/150/200M`。30p 若仍显示 `OG: stock recovery`，即 CP 表无 30p 变体（pilot：30p 编码器未配置），需新抓数据。prebuilt：module `05f9318b…` / trigger `62eca332…`。
 - **HS 4K 全帧率放行**：删除 `-77`，HS 不做质量校验，slot 1 允许 format 6/7；HS 4K 在 23.98/29.97/25/50p 可选，风险为录制即重启（重启丢补丁）。prebuilt：module `77b896dd…` / trigger `2f808992…`。
 - **OG 编码门控改为分辨率类别**：slot 1 允许 6/7/10，拒绝 HD 编码并显示实际 id（`OG: fmt <id> not 4K`），用于区分编码读错与旧模块。prebuilt：module `6a6b14c7…` / trigger `e24922e9…`。
+- **4K OG HS 码率自动归一到 4:2:0 10-bit**：开 4K OG 且编码为 XAVC HS 时，`ramfx_hs_quality_420` 按原生表把码率从 4:2:2 档落到 4:2:0 档（23.98p：100M/50M 兄弟档；50p：200M→150M、100M→75M），先做 stock 结构锚点校验、写完回读，失败回滚并提示 `OG: HS ...`；5.7K 保持原生路径。prebuilt：module `d513a533…`（125440B）/ trigger `11928395…`，真机未验证。
+- **OG 激活期原生 HS 422 行禁用 + HS24 setter 拦截**：guard 新增 HS24 质量 setter hook（仅放行 17/24/27），并把 HS24/HS50 共四行 4:2:2 的行级 inhibition 回调（+0x78）在 OG 激活期改写为恒 1，原生菜单无法再选中 422，关 OG 恢复；锚点经 stock appFw.so 字节级核验。prebuilt：module `5334b7f7…`（129792B）/ trigger `70a6ae10…`，真机未验证。
