@@ -879,4 +879,10 @@ stock 镜像身份（均从 `qemu/firmware/fdat.bin` 提取并 sha256 复核一�
 - 停掉 11:10 遗留的 QEMU（pid 121，占用约 4GB），清理 `/tmp` 里 403 个 `fx30-qmp-*` 目录、5.1G 的 `/tmp/fx30-fw-search-build` 及本会话的构建副本；`/tmp` 由 7.3G 降到 1.1G，保留 `fx30-camera-root` 作为构建夹具。
 - 把 `/root/ramfx-src` 独有的 High ISO NR 实现导回工作区（`modules/camera/iso-nr.c`、`features.h` 声明、`menu-layout.h` 的 `High ISO NR` 行、`menu-actions.c` 的 `ramfx_iso_nr_select` 调用、`native-menu-head.c`），同时用 WSL 的 pre-proxy 版本覆盖 `menu-actions.c`/`menu-recording.c` 等文件，确保无任何 Proxy 代码。
 - 同步后 `/root/ramfx-src` 与工作区一致（仅 WSL 侧多一个 `build-camera-head.sh`）。两侧分别构建均复现 release 正式包：module `64924f63052f2878efb162de3046ae826a7ee9316935418d65072bd3cc25102a`，trigger `8a09660ada421080fdc567f7b9ca05ea57dd99edb001b808617924d2c3c55f49`（含 High ISO NR，无 `PXY-`/`Proxy-HD`）。
+
+### 2026-12-24：S16 guard 放行 + 4K OG 全编码
+
+- S16 是 Preview/Screen 计划：原先把预置的代码字节 guard 当硬门控，同页无关字节随编码/模式变化即 `S16 guard mismatch; nothing written`。现在先统计 30 个站点是否整组 stock/target；guard 不匹配但站点整组一致时记录 `guard overridden at page 0x…` 后继续，站点混合/异常仍拒绝写入（返回 -2）。
+- 4K OG 解除编码限制：`quality_spec` 在非 5.7K 时返回 `count=0`，`profile` 跳过质量枚举校验；`ramfx_og_quality` 对该情况为无操作。5.7K 仍要求 XAVC HS 4K（format 6、region 1、rate 1），`-73` 文案改为 `5.7K needs XAVC HS 4K`。
+- 新包（prebuilt/fx30-6.01）：module `0e4c2b46adf433bcb3bf4586b3e4a66517658e0e5972fe4f7380984f79e0bb38`（125432B），trigger `e3ff7961bf7e31126d934e84f6b390a8e2fb3f57da4c2eb684cc122c799ddf7b`；manifest/trigger 绑定校验与离线 dry-run 通过，含 High ISO NR、无 Proxy 代码，未真机验证。
 - 保留：4K OG 主记录补丁、5.7K OG、High ISO NR。Proxy 几何结论不变：1920×1080 条目与 HD 主记录共用，无 Proxy 专用静态 site。

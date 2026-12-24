@@ -139,3 +139,9 @@
 - **结论**（沿用同日静态调查）：CP 尺寸表中 1920×1080 条目与 HD 主记录共用，不存在只服务 Proxy 的独立 geometry site；Proxy 几何是「CP Proxy 格式消息 + av-cam Proxy profile + libmpr SetProxyReadyParam」三段运行期数据链，没有可安全 guard/回读/回滚的单点静态补丁。未取得 1920×1280 出片证据。
 - **决定**：移除 OG+Proxy HD 实验（`og-proxy-cp.c`、`og-proxy-sites.h`、`OG-PROXY-EXPERIMENT.md`、`test-og-proxy.c` 及菜单/构建接线），保留已验证的 4K OG 主记录补丁与 High ISO NR。实验代码先提交留档，再做删除提交。
 - 最后一次实验包的存档哈希（不随移除保留）：module 129536B `272defd7393627f4ff0e705e608984a057c4cb8f9c4e6e06b0792f01f3f7f63d`，trigger 11800B `af513601bf2c7acc8c509abc6ae43927f3b948ba27b699aadefbeca3113291e2`。
+
+## 2026-12-24 晚：S16 guard 放行 + 4K OG 允许全部编码
+
+- **S16**（Preview/Screen 计划）：把预置代码字节 guard 从硬门控改为「站点一致性优先」——先检查 30 个站点是否整组 stock/target，guard 不匹配但站点整组一致时日志 `guard overridden at page 0x…` 并继续；站点混合或异常仍拒绝写入。这样 XAVC HS / S-I 等编码引起的同页无关字节变化不再触发 `S16 guard mismatch`。
+- **4K OG 全编码**：`quality_spec()` 在非 5.7K 场景返回 `count=0`，`profile()` 跳过质量枚举校验（4K OG 只改 CP 输出几何，与编码无关）；5.7K 仍要求 XAVC HS 4K、region 1、rate 1，提示改为 `5.7K needs XAVC HS 4K`。
+- 新包：module `0e4c2b46…`（125432B）/ trigger `e3ff7961…`，prebuilt/fx30-6.01 已更新，离线 dry-run 通过，WSL 源码已同步。真机验证待做。
