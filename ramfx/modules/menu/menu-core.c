@@ -159,7 +159,9 @@ static uint32_t quality_available(void) { return ramfx_quality_current(app_base)
 extern int ramfx_og57_selected(void);
 #ifdef RAMFX_QEMU_PLAYBACK
 #ifdef RAMFX_PB_EXACT
-/* 4K OG always pairs with PB; 50p stability is intentionally not gated. */
+/* 4K OG always pairs with PB; 50p stability is intentionally not gated.
+   5.7K never pairs: playback is hard-blocked while og57 is active, so PB
+   would only perturb av-cam memory for zero benefit. */
 int playback_matches(int is57)
 {
     return !playback_uncertain && (is57 ? playback_state<=0 : playback_state==1);

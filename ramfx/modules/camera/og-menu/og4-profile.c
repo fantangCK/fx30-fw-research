@@ -7,6 +7,7 @@ extern int ramfx_og4_status(void),ramfx_og4_owned(void),ramfx_og4_candidate_sele
 extern int ramfx_og57_select(int),ramfx_og57_selected(void);
 extern int ramfx_og4_guard_apply(uintptr_t),ramfx_og4_guard_restore(void),ramfx_og4_guard_active(void);
 extern int ramfx_hs200m_sync(void);
+extern int ramfx_og57_pbblock(int);
 static uintptr_t fw;
 typedef const volatile unsigned *(*cell)(void);
 typedef unsigned (*getter)(void);
@@ -84,6 +85,11 @@ int ramfx_og_apply(int enable);
 static const char *hs_issue;
 const char *ramfx_og_hs_issue(void){return hs_issue;}
 static int apply_impl(int enable,int want57){
+    /* The playback block may exist only while og57 is active. Restore it at
+     * the head of every teardown and every 4K activation attempt, before any
+     * gate can bail out: a lingering block kills playback system-wide, so no
+     * early return is allowed to skip this. */
+    if(!enable || !want57)ramfx_og57_pbblock(0);
     if(!enable && !ramfx_og4_owned()){
         if(ramfx_og4_guard_active())return ramfx_og4_guard_restore()?-86:0;
         if(ramfx_og_mode()==0)return 0;
@@ -110,6 +116,20 @@ static int apply_impl(int enable,int want57){
             int guard_rc=ramfx_og4_guard_restore();
             if(guard_rc)return -86;
             return -80;
+        }
+        /* og57 hard-freezes the camera if movie playback starts while active.
+         * Without the playback block there is no protection, so a block failure
+         * refuses the whole activation and rolls everything back. */
+        if(want57){
+            int pb=ramfx_og57_pbblock(1);
+            if(pb<0){
+                ramfx_og4_candidate_select(0);
+                int guard_rc=ramfx_og4_guard_restore();
+                if(guard_rc)return -86;
+                if(pb==-2)return -88;
+                if(pb==-3)return -89;
+                return -87;
+            }
         }
         return 1;
     }

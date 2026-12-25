@@ -26,6 +26,9 @@ const char *ramfx_og_select(int enable)
     case -80: return ramfx_og4_failure();
     case -85: return "OG guard unavailable";
     case -86: return "OG guard restore failed";
+    case -87: return "OG: no libmpr";
+    case -88: return "OG: pb table mismatch";
+    case -89: return "OG: pb table io";
     case -81: return "OG: stock recovery";
     default: return "OG settings unavailable";
     }
