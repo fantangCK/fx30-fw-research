@@ -28,6 +28,9 @@ void ramfx_cl_mark_success(void);
 #endif
 int ramfx_cl_transaction(void *ctx, int pack, int (*read_window)(void *, unsigned, unsigned char *, unsigned),
                          int (*replace)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned));
+int ramfx_cl_reconcile(void *ctx, int (*read_window)(void *, unsigned, unsigned char *, unsigned),
+                       int (*replace)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned));
+int ramfx_cl_sync(void);
 int ramfx_og_active(void);
 enum { RAMFX_OG_STOCK, RAMFX_OG_S4K, RAMFX_OG_HS_AP, RAMFX_OG_57K };
 int ramfx_og_mode(void);
@@ -49,6 +52,8 @@ unsigned ramfx_quality_count(unsigned profile);
 const char *ramfx_quality_label(unsigned profile, unsigned slot);
 int ramfx_quality_selected(uintptr_t base, unsigned profile, unsigned slot);
 const char *ramfx_quality_apply(uintptr_t base, unsigned profile, unsigned slot);
+int ramfx_hs200m_sync(void);
+int ramfx_hs200m_current(void);
 const char *ramfx_hs_quality_420(uintptr_t base);
 struct ramfx_record_state { unsigned region,format,rate; };
 unsigned ramfx_record_resolution(unsigned format);

@@ -5,11 +5,18 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <fcntl.h>
 
+#if defined(__GLIBC__) && defined(__aarch64__)
+__asm__(".symver pthread_mutex_lock,pthread_mutex_lock@GLIBC_2.17");
+__asm__(".symver pthread_mutex_unlock,pthread_mutex_unlock@GLIBC_2.17");
+#endif
+
 int ramfx_hs200m_sync(void);
+int ramfx_hs200m_current(void);
 const char *ramfx_hs200m_select(int mode);
 static int hs200m_probe(void);
 
@@ -376,37 +383,65 @@ static int hs200m_rewrite(const uint8_t *from, const uint8_t *to, const char *ta
     }
     munmap((void *)av, HS200M_WINLEN);
     close(fd);
-    fprintf(stderr, "FX30_RAMFX_HS200M %s patched=%d already=%d skipped=%d\n", tag, patched, already, skipped);
+    if (patched || skipped)
+        fprintf(stderr, "FX30_RAMFX_HS200M %s patched=%d already=%d skipped=%d\n", tag, patched, already, skipped);
     return skipped == 0;
 }
 
-/* Re-assert the currently selected mode; every hook site calls this so a
- * user switch to stock 45M is never overridden by a later re-application. */
-int ramfx_hs200m_sync(void)
+static pthread_mutex_t hs200m_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int hs200m_sync_unlocked(void)
 {
     return hs200m_mode ? hs200m_rewrite(hs200m_stock, hs200m_donor, "retune")
                        : hs200m_rewrite(hs200m_donor, hs200m_stock, "restore");
+}
+
+/* Re-assert the currently selected mode; every hook site calls this so a
+ * user switch to stock 45M is never overridden by a later re-application.
+ * The watchdog, constructor, quality action and OG activation can otherwise
+ * race while rewriting the same six profile blocks. */
+int ramfx_hs200m_sync(void)
+{
+    pthread_mutex_lock(&hs200m_lock);
+    int rc = hs200m_sync_unlocked();
+    pthread_mutex_unlock(&hs200m_lock);
+    return rc;
+}
+
+int ramfx_hs200m_current(void)
+{
+    pthread_mutex_lock(&hs200m_lock);
+    int mode = hs200m_mode;
+    pthread_mutex_unlock(&hs200m_lock);
+    return mode;
 }
 
 /* RAMFX menu switch: mode 1 retunes the 45M rung to 200M, mode 0 restores
  * the stock 45M rate control.  Returns NULL when the full rewrite landed. */
 const char *ramfx_hs200m_select(int mode)
 {
+    pthread_mutex_lock(&hs200m_lock);
     hs200m_mode = mode ? 1 : 0;
-    return ramfx_hs200m_sync() ? NULL : "HS200M rewrite incomplete";
+    int rc = hs200m_sync_unlocked();
+    pthread_mutex_unlock(&hs200m_lock);
+    return rc ? NULL : "HS200M rewrite incomplete";
 }
 
 /* Read-only retune state probe: 1 when all six class-35 profiles carry the
  * donor rate-control block, 0 otherwise.  Drives the Quality menu label. */
 static int hs200m_probe(void)
 {
+    pthread_mutex_lock(&hs200m_lock);
     int fd = open("/dev/mem", O_RDONLY);
-    if (fd < 0)
+    if (fd < 0) {
+        pthread_mutex_unlock(&hs200m_lock);
         return 0;
+    }
     volatile uint8_t *av = mmap(NULL, HS200M_WINLEN, PROT_READ,
                                 MAP_SHARED, fd, HS200M_AVBASE + HS200M_WINOFF);
     if (av == MAP_FAILED) {
         close(fd);
+        pthread_mutex_unlock(&hs200m_lock);
         return 0;
     }
     int ok = 1;
@@ -420,6 +455,7 @@ static int hs200m_probe(void)
     }
     munmap((void *)av, HS200M_WINLEN);
     close(fd);
+    pthread_mutex_unlock(&hs200m_lock);
     return ok;
 }
 

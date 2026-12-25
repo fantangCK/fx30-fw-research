@@ -125,7 +125,10 @@ void snapshot_labels(void)
         } else if (cur_level == LV_REC) {
             if (!valid) label="Read Failed";
             else if (r->action == ACT_INFO) label=current.region ? "TV System: PAL" : "TV System: NTSC";
-            else if (r->value == LV_REC_RES) {
+            else if (r->value == LV_HS200M) {
+                snprintf(rec_label,sizeof(rec_label),"HS Rung: %s",ramfx_hs200m_current() ? "200M" : "45M");
+                label=rec_label;
+            } else if (r->value == LV_REC_RES) {
                 unsigned res=ramfx_record_resolution(current.format);
                 label=mode==2 ? "Resolution: 5.7K" : res==0 ? "Resolution: HD" :
                       res==1 ? "Resolution: 4K" : "Resolution: DCI";
@@ -138,6 +141,12 @@ void snapshot_labels(void)
         } else if (r->action==ACT_QUALITY) {
             label=ramfx_quality_label(quality_profile,r->value);
             active=ramfx_quality_selected(app_base,quality_profile,r->value);
+        } else if (r->action==ACT_HS200M) {
+            if (r->value == 2) {
+                snprintf(rec_label,sizeof(rec_label),"Toggle: %s",ramfx_hs200m_current() ? "200M" : "45M");
+                label=rec_label;
+            } else
+                active=ramfx_hs200m_current()==(int)r->value;
         } else if (r->action==ACT_REC_PICK) {
             unsigned val=rec_items[i];
             if (cur_level==LV_REC_RES) {

@@ -61,6 +61,7 @@ void restore_level(void *ctrl, const char *why);
 void open_level(void *ctrl, const struct level_frame *caller, int level, const char *why);
 struct level_frame capture_level(uint32_t slot);
 int sync_raw_adc(int loading);
+void ramfx_start_raw_adc_watchdog(void);
 const char *set_og_playback(int enabled);
 const char *mode_block(unsigned slot, int og, int os, const struct ramfx_record_state *v);
 const void *presentation_setting(void *model, uint32_t gid);

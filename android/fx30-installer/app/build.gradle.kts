@@ -11,8 +11,8 @@ android {
         applicationId = "com.fx30.ramfx"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.0.4"
+        versionCode = 10
+        versionName = "1.0.7"
     }
 
     buildTypes {

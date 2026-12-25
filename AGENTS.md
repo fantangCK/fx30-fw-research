@@ -35,6 +35,17 @@ pilot 模块——looks=完整 CL 引擎（cl-data.h 字节一致）、adc14=事
 HS AP、传感器诊断、LOOK_TONE、QEMU 回放实验件。对应关系见 pilot/docs-ramfx-sync.md。
 该移植不反转分离纪律：此后 ramfx/pilot 仍各自独立演进，不回链维护。
 
+
+## RAMFX watchdog 设计纪律（2026-12-25 用户明确要求）
+
+做 ramfx 新项目或新功能时必须同步评估电源键 suspend/resume、WBI 暖启动与拔电池冷启动后的状态：
+
+- AP 原生设置/PDT 状态与 CP/av-cam RAM patch 要分开分析；只有 RAM-only 效果才需要 watchdog。
+- 适合 watchdog 的功能必须同时满足：目标状态明确、重放幂等、先 live probe、foreign/mixed 状态拒绝写、写入时机安全或有严格门控。
+- 不允许把多阶段 pipeline 事务（OG/HD OS/playback 类）做成盲目后台重放；这类功能优先显式 Reset/recovery。
+- 目标状态不能只依赖易失 static 变量，除非已明确只覆盖 AP 内存保留的 suspend/resume 场景；否则需要原生设置、PDT 或其他持久来源。
+- 新 watchdog 必须有 host fixture/静态验证、并发保护、失败退避，并在 release notes 标明哪些场景仍需真机验收。
+
 ## WSL /root 布局（2026-12-12 整理后）
 
 ```

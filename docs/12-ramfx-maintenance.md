@@ -25,6 +25,42 @@ bash ramfx/build-package.sh --diagnostics CAMERA_LIB_ROOT OUTPUT_DIR
 - `RAMFX_PARAMS_V5=1`、`RAMFX_PARAMS_V6=1`、`RAMFX_SELECT_V7=1`、`RAMFX_WATCH_V8=1`：按依赖链逐级启用 ADC selector 诊断。
 - `RAMFX_RELEASE=1`、`RAMFX_PB_EXACT=1`、`RAMFX_CL_DIAG=1`：相机测试/播放诊断组合。
 
+
+## RAMFX watchdog 开发准则
+
+新 RAMFX 项目或新功能在设计阶段必须同步评估重启/恢复模型，不能等功能完成后再补 watchdog。先回答状态保存在哪里、什么情况下会丢、丢失后是否有可信目标状态，再决定是否允许后台恢复。
+
+### 1. 先按状态位置分类
+
+- **AP 原生设置 / PDT**：通常不需要 watchdog；优先让原生设置、PDT 或用户显式操作恢复。
+- **AP RAM patch**：进程或暖启动可能丢失，需确认加载链和幂等性。
+- **av-cam RAM patch**：电源键 suspend/resume 后可能丢失，可考虑 watchdog，例如 HS200M。
+- **CP RAM 状态**：电源键 suspend/resume 后可能回 stock，可考虑 watchdog，例如 ADC14 selector 和 Creative Look pack。
+- **模块 static 变量**：只能代表 AP 内存仍保留的场景；若要覆盖 WBI 暖启动或更宽的恢复路径，必须另有原生设置、PDT 或持久化来源。
+
+### 2. 允许做 watchdog 的必要条件
+
+- 目标状态明确，并且重启后仍有可信来源。
+- 写入前必须 live probe，不能仅凭模块 static 状态重放事务。
+- exact match 时只读不写；只有缺失或确定属于已知 stock/target 状态时才写。
+- 写入必须幂等，重复执行不产生额外副作用。
+- mixed、foreign、未知或不完整状态必须拒绝覆盖，并保留人工 Reset/recovery 路径。
+- 事务必须定义 clean failure、rollback 和 incomplete transaction 语义；incomplete/unknown 不得被后续 watchdog 盲目覆盖。
+- 共享 CP DMA、`/dev/mem` 或 encoder/profile 资源时必须序列化；菜单操作、OG 激活和 watchdog 不能并发写同一资源。
+- 必须有 cadence、失败退避和 boot-time/suspend-resume jump 检测；steady-state 不应刷日志或反复写硬件。
+
+### 3. 不适合盲目 watchdog 的功能
+
+OG、HD OS、playback 这类多阶段 pipeline/mode-sensitive 事务，不得由后台线程不看管线时机直接重放。此类功能优先使用显式 Reset/reapply、live adoption，或只做只读 inconsistency detector 并提示用户手动恢复。
+
+### 4. 最小验证要求
+
+- host fixture 覆盖 exact stock/target、暖重启回 stock、重复执行幂等、foreign/mixed 拒绝、读失败、clean failure 和 incomplete transaction。
+- host cadence 测试覆盖首次 tick、周期、失败退避和 suspend/resume jump。
+- 若功能跨线程，检查 mutex/serial session；若复用 CP DMA，必须走统一锁。
+- release notes 必须标明 watchdog 覆盖的是电源键 suspend/resume、WBI 暖启动、进程重启还是冷启动；不能把拔电池冷启动宣传成可恢复场景。
+- QEMU 只能验证菜单、内存路径和调度逻辑；真实 CP/av-cam 行为必须真机验收。
+
 ## 当前保留产物
 
 - `ramfx/release/fx30-6.01-ramfx-formal/`：当前 ADC14 相机测试包。

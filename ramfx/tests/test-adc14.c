@@ -1,5 +1,5 @@
 /* cc -std=c11 -Wall -Wextra -Werror tests/test-adc14.c modules/adc14.c */
-#include "../modules/adc14.h"
+#include "../modules/adc14/adc14.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

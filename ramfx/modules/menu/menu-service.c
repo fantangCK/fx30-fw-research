@@ -254,7 +254,10 @@ __attribute__((constructor)) void ramfx_service_constructor(void)
 
     puremem_rc = ramfx_og4_init(app_base);
 #ifndef RAMFX_OG_MSC_TEST
-    if (!puremem_rc) (void)sync_raw_adc(1);
+    if (!puremem_rc) {
+        (void)sync_raw_adc(1);
+        ramfx_start_raw_adc_watchdog();
+    }
 #endif
     write_service_result("PUBLISHED", puremem_rc ? "profile_failed" : "profile_ready", base, appfw_path, self_path, pin_state, puremem_rc);
     if (app_handle)

@@ -1,5 +1,5 @@
 /* Build with -DRAMFX_ADC14_LAB and adc14.c. Feed the stock 64-byte line on stdin. */
-#include "../modules/adc14.h"
+#include "../modules/adc14/adc14.h"
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>

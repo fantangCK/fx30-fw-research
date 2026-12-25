@@ -15,7 +15,7 @@ int main(void) {
             for(single=0;single<2;single++)
                 for(unsigned i=0;i<sizeof(formats)/sizeof(*formats);i++) {
                     raw=formats[i];
-                    assert(!strcmp(ramfx_raw_target(0),available && single && output<=2 && raw<=1 ? "A000":"Stock"));
+                    assert(!strcmp(ramfx_raw_target(0),available && output<=2 && raw<=1 ? "A000":"Stock"));
                 }
     }
     return 0;

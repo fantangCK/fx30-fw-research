@@ -79,9 +79,11 @@ uint32_t confirm(void *ctrl, void *event)
     case ACT_FAN:
         finish_action(ctrl,slot,ramfx_fan_select(app_base,r->value));
         return 1;
-    case ACT_HS200M:
-        finish_action(ctrl,slot,ramfx_hs200m_select((int)r->value));
+    case ACT_HS200M: {
+        int mode = r->value == 2 ? !ramfx_hs200m_current() : (int)r->value;
+        finish_action(ctrl,slot,ramfx_hs200m_select(mode));
         return 1;
+    }
     case ACT_ADC14:
         /* Show the synchronous probe result without leaving this level. */
         {
@@ -235,11 +237,13 @@ uint32_t confirm(void *ctrl, void *event)
         finish_action(ctrl,slot,raw_ok ? NULL : "RAW/ADC14 Unavailable");
         return 1;
     }
-    case ACT_BURST:
-        finish_action(ctrl,slot,ramfx_burst_available(app_base) &&
-            (ramfx_burst_selected(app_base,r->value) || ramfx_burst_select(app_base,r->value))
-            ? NULL : "Drive Unavailable");
+    case ACT_BURST: {
+        int burst_ok = ramfx_burst_available(app_base) &&
+            (ramfx_burst_selected(app_base,r->value) || ramfx_burst_select(app_base,r->value));
+        if (burst_ok) (void)sync_raw_adc(0);
+        finish_action(ctrl,slot,burst_ok ? NULL : "Drive Unavailable");
         return 1;
+    }
     }
     return 1;
 }

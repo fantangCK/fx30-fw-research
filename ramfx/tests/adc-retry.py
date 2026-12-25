@@ -3,16 +3,19 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-src = (Path(__file__).resolve().parents[1] / 'modules/menu/native-menu.c').read_text()
-fn = src[src.index('static int sync_raw_adc('):src.index('static _Alignas',src.index('static int sync_raw_adc('))]
+src = (Path(__file__).resolve().parents[1] / 'modules/menu/menu-core.c').read_text()
+start = src.index('int sync_raw_adc(')
+end = src.index('\n}\n', start) + 3
+fn = src[start:end]
+assert 'ramfx_burst_' not in fn
 code = r'''
 #include <assert.h>
 #define MENU_LOG(...) ((void)0)
 static unsigned app_base, delays, calls, ready, changed;
 static int results[3];
 static void usleep(unsigned us){assert(us==250000 && ++delays<=2);}
-static int ramfx_raw_available(unsigned b){return delays>=ready;}
-static unsigned ramfx_raw_adc_mode(unsigned b){return changed && delays ? 3 : 4;}
+static int ramfx_raw_available(unsigned b){(void)b;return delays>=ready;}
+static unsigned ramfx_raw_adc_mode(unsigned b){(void)b;return changed && delays ? 3 : 4;}
 static int ramfx_adc14_change(unsigned m){assert(m==4 && calls<3);return results[calls++];}
 ''' + fn + r'''
 static void check(int loading,int a,int b,int c,int ok,unsigned tries,unsigned waits){
@@ -32,5 +35,6 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp) / 'retry'
-    subprocess.run(['cc','-x','c','-','-o',str(exe)],input=code,text=True,check=True)
-    subprocess.run([str(exe)],check=True)
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-x', 'c', '-', '-o', str(exe)],
+                   input=code, text=True, check=True)
+    subprocess.run([str(exe)], check=True)

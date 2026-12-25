@@ -123,6 +123,7 @@ static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
         {"HS 45M Rung", ACT_OPEN, LV_HS200M, AV_ALWAYS},
     },
     [LV_HS200M] = {
+        {"HS Rung Toggle", ACT_HS200M, 2, AV_ALWAYS},
         {"200M 4:2:0 10bit", ACT_HS200M, 1, AV_ALWAYS},
         {"45M 4:2:0 10bit", ACT_HS200M, 0, AV_ALWAYS},
     },
@@ -207,7 +208,7 @@ static const uint8_t level_count[LEVEL_COUNT] = {
 #else
     [LV_LOOKS] = 4,
 #endif
-    [LV_REC] = 6, [LV_HS200M] = 2
+    [LV_REC] = 6, [LV_HS200M] = 3
 };
 
 #endif

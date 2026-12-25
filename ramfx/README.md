@@ -7,10 +7,14 @@
 - `Uncompressed` / `Lossless` → ADC14 `A000/A000`
 - `Compressed` → Stock `A000/A100`
 - RAMFX 加载时自动按当前 RAW 模式同步，不需要再次点击 RAW 项
-- 切回 Compressed 时同时恢复 CP 表和两个 selector 字节
+- 驻留 watchdog 会按当前 RAW 状态复查；电源键暖重启导致 CP selector 丢失时可自动恢复（拔电池冷启动仍会移除 RAMFX，不属于可恢复场景）
+- 切回 Compressed 时同时恢复 CP 表和两个 selector 字节；Stock 已正确后不会每秒持续写 CP
 - 重复选择当前 RAW 模式为幂等操作，不应出现 `RAW/ADC14 Unavailable`
 - 正式版不包含 Diagnostics、ADC14 Test、Sensor Trace，也不含 Beta 标签
 - Creative Look 启用 recovery：加载 RAMFX 前已有 Look 状态时，首次操作不应再出现 `Look Failed`
+- Creative Look watchdog 会先 live probe index/grid/aux 状态；电源键暖重启导致 CP look pack 回 stock 时，按 RAMFX 中仍保存的 pack 幂等重放，mixed/foreign 状态拒绝写
+- HS200M watchdog 会按 RAMFX 中的 45M/200M 选择复查六块 class-35 率控；电源键暖重启导致 av-cam 率控回 stock/半丢失时自动恢复，用户切回 45M 后不会被强行重写为 200M
+- `Recording` 页的 HS Rung 行直接显示当前模式；子菜单首行是 Toggle，即使后续行在个别菜单状态下不显示也仍能切换 45M/200M
 
 正式包：`release/fx30-6.01-ramfx-formal/`
 
@@ -48,11 +52,12 @@ Stage: completed
 
 ## 真机验收
 
-1. 先设置 `Lossless`，加载 RAMFX 后不重新点击；若相机以 RAW+Burst 启动，RAMFX 会先切到 Single，再确认 ADC14 为 `A000/A000`。
+1. 先设置 `Lossless` 或 `Uncompressed`，无论 Single 还是 Burst，加载 RAMFX 后确认 ADC14 为 `A000/A000`。RAMFX 不修改用户 Drive Mode。
 2. 切换 `Compressed`，确认恢复 `Stock A000/A100`。
 3. 再切回 `Lossless` 或 `Uncompressed`，确认仍为 `A000/A000`。
-4. 进行实际拍摄并检查 ARW；QEMU 只能验证菜单和内存路径，不能替代真机出片验证。
-5. 固件修改前必须清理 WBI；本 RAMFX MSC 载荷是临时内存注入，不等于固件刷写。
+4. 保持 `Lossless` 或 `Uncompressed`，用相机电源键正常关机再开机，等待约 1 秒后确认 ADC14/A000 联动恢复，并实际拍摄检查 ARW bit depth；Burst 组合另记录帧率和是否黑屏。
+5. QEMU 只能验证菜单和内存路径，不能替代真机出片验证；QEMU 也不能验证真实 CP selector 效果。
+6. 固件修改前必须清理 WBI；本 RAMFX MSC 载荷是临时内存注入，不等于固件刷写。
 
 ## 目录纪律
 

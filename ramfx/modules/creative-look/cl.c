@@ -129,6 +129,68 @@ static int identify_pack(void *ctx, const unsigned char *map,
 }
 #endif
 
+/* Identify the live CP pack without trusting the module-local `current`.
+ * The index bytes are only a partial discriminator (Fuji and Leica share a
+ * map), so a non-stock candidate must also match every auxiliary matrix.
+ * Returns 0..3 for a complete stock/custom state, or -1 for read failure,
+ * mixed state, or foreign bytes. */
+static int identify_live_pack(void *ctx, int (*read_window)(void *, unsigned, unsigned char *, unsigned))
+{
+    unsigned char original[MAP_BYTES], expected[MAP_BYTES], buf[WINDOW];
+    if (!read_window(ctx, INDEX, original, MAP_BYTES)) return -1;
+    unsigned candidates = 0;
+    for (int p = 0; p <= 3; ++p) {
+        memcpy(expected, original, MAP_BYTES);
+        indices(expected + 30, p);
+        if (!memcmp(original, expected, MAP_BYTES)) candidates |= 1u << p;
+    }
+    if (!candidates) return -1;
+    for (unsigned i = 0; i < 5; ++i) {
+        if (!read_window(ctx, GRID - 40 + 2*i*STRIDE, buf, WINDOW) ||
+            memcmp(buf + 40, stock_matrices + i*MATRIX, MATRIX)) return -1;
+    }
+    for (unsigned i = 0; i < 7; ++i) {
+        if (!read_window(ctx, AUX + i*STRIDE, buf, WINDOW)) return -1;
+        for (int p = 0; p <= 3; ++p)
+            if ((candidates & (1u << p)) && memcmp(buf + 40, matrix(p, i), MATRIX))
+                candidates &= ~(1u << p);
+    }
+    for (int p = 0; p <= 3; ++p)
+        if (candidates == (1u << p)) return p;
+    return -1;
+}
+
+/* Reconcile the desired menu pack with the live CP state.  This is the only
+ * entry point suitable for a resume watchdog: if the CP table was reset while
+ * AP memory survived, the live stock state is adopted as the transaction
+ * baseline before re-applying the desired pack.  Mixed/foreign CP bytes are
+ * left untouched. */
+int ramfx_cl_reconcile(void *ctx, int (*read_window)(void *, unsigned, unsigned char *, unsigned),
+                       int (*replace)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned))
+{
+    int live = identify_live_pack(ctx, read_window);
+    if (live < 0) return -1;
+    int desired = ramfx_cl_current();
+    if (desired < 0) {
+        /* A previous transaction ended in an unknown state, but the live
+         * probe has now proved a complete pack.  Adopt it rather than
+         * overwriting a state the user may have recovered manually. */
+        atomic_store(&current, live);
+        return 0;
+    }
+    if (live == desired) return 0;
+    atomic_store(&current, live);
+    int rc = ramfx_cl_transaction(ctx, desired, read_window, replace);
+    if (rc == -1) {
+        /* A clean refusal/rollback can be retried after CP becomes ready.
+         * Preserve the user's desired pack as the watchdog state; the next
+         * reconcile will probe and adopt the live baseline again.  A -2
+         * incomplete/unknown transaction still wins and disables rewriting. */
+        atomic_store(&current, desired);
+    }
+    return rc;
+}
+
 /* The transport compares the entire aligned window before each write and reads it back. */
 int ramfx_cl_transaction(void *ctx, int pack, int (*read_window)(void *, unsigned, unsigned char *, unsigned),
                          int (*replace)(void *, unsigned, const unsigned char *, const unsigned char *, unsigned))

@@ -7,11 +7,21 @@
 #include <link.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <time.h>
 #include "menu-log.h"
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <unistd.h>
+
+#if defined(__GLIBC__) && defined(__aarch64__)
+__asm__(".symver pthread_create,pthread_create@GLIBC_2.17");
+__asm__(".symver pthread_detach,pthread_detach@GLIBC_2.17");
+#endif
+
+#if !defined(RAMFX_ADC14_LAB) && !defined(RAMFX_SENSOR_TRACE) && !defined(RAMFX_RAW_ADC_NO_WATCHDOG)
+#define RAMFX_RAW_ADC_WATCHDOG 1
+#endif
 
 #define LABEL_RID 0x02fffd00u
 #define EMPTY_RID 0x02fffd01u
@@ -271,7 +281,7 @@ static void *list_owner;
 static int list_closing;
 static void *view_owner;
 static uintptr_t app_base;
-/* Event-driven only: service initialization and explicit RAW Type selection. */
+/* Initial/explicit RAW synchronization; the resident watchdog covers warm-resume loss. */
 static int sync_raw_adc(int loading)
 {
     unsigned target = 0;
@@ -283,14 +293,6 @@ static int sync_raw_adc(int loading)
         }
         unsigned mode = ramfx_raw_adc_mode(app_base);
         if ((target && target != mode) || !ramfx_raw_available(app_base)) return 0;
-        /* A000 is a single-shot RAW path. Cameras can boot with RAW+Burst
-         * already selected; normalize that native state before the CP write. */
-        if (mode == 4 && !ramfx_burst_selected(app_base, 4)) {
-            if (!ramfx_burst_select(app_base, 4) || !ramfx_burst_selected(app_base, 4)) {
-                MENU_LOG("FX30_RAMFX_ADC14 single_normalize_failed\n");
-                return 0;
-            }
-        }
         target = mode;
         int rc = ramfx_adc14_change(mode);
         MENU_LOG("FX30_RAMFX_ADC14 try=%u mode=%u rc=%d\n", attempt+1, mode, rc);
@@ -299,6 +301,132 @@ static int sync_raw_adc(int loading)
         if (rc != -1 && rc != -2) return 0;
     }
     return 0;
+}
+
+#ifdef RAMFX_RAW_ADC_WATCHDOG
+/* BEGIN raw adc watchdog */
+static long long raw_adc_boot_ms(void)
+{
+    struct timespec t;
+    if (clock_gettime(CLOCK_BOOTTIME, &t)) return -1;
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000LL;
+}
+
+static int raw_adc_boot_jump(long long *last)
+{
+    long long now = raw_adc_boot_ms();
+    if (now < 0) return 0;
+    if (*last >= 0) {
+        long long elapsed = now - *last;
+        *last = now;
+        /* The loop normally wakes every 250 ms. A much longer BOOTTIME step
+         * means a suspend/warm-resume boundary has probably been crossed. */
+        return elapsed > 700;
+    }
+    *last = now;
+    return 0;
+}
+
+static unsigned raw_maintenance_due(unsigned *phase, unsigned failures,
+                                    unsigned normal_mask, unsigned failure_mask)
+{
+    unsigned mask = failures ? failure_mask : normal_mask;
+    return !(++*phase & mask);
+}
+
+/* Non-ADC warm-resume maintenance.  HS200M is cheap direct-memory state and
+ * is checked at a slow cadence; Creative Look uses CP DMA, so it is checked
+ * only when a custom pack is active or a previous sync failed.  A boot-time
+ * jump forces both checks immediately after suspend/warm-resume. */
+static void ramfx_power_maintenance_tick(int resumed)
+{
+    static unsigned hs_phase, hs_failures, cl_phase, cl_failures;
+    if (resumed || raw_maintenance_due(&hs_phase, hs_failures, 15u, hs_failures >= 8 ? 15u : 3u)) {
+        if (ramfx_hs200m_sync()) {
+            if (hs_failures)
+                MENU_LOG("FX30_RAMFX_HS200M resync_ok failures=%u\n", hs_failures);
+            hs_failures = 0;
+        } else {
+            if (!hs_failures)
+                MENU_LOG("FX30_RAMFX_HS200M resync_pending\n");
+            ++hs_failures;
+        }
+    }
+    if (ramfx_cl_current() == 0 && !cl_failures)
+        return;
+    if (resumed || raw_maintenance_due(&cl_phase, cl_failures, 31u, cl_failures >= 8 ? 31u : 7u)) {
+        int rc = ramfx_cl_sync();
+        if (!rc) {
+            if (cl_failures)
+                MENU_LOG("FX30_RAMFX_CL resync_ok failures=%u\n", cl_failures);
+            cl_failures = 0;
+        } else {
+            if (!cl_failures)
+                MENU_LOG("FX30_RAMFX_CL resync_pending rc=%d\n", rc);
+            ++cl_failures;
+        }
+    }
+}
+
+static void *raw_adc_watchdog_main(void *unused)
+{
+    (void)unused;
+    long long boot_tick = raw_adc_boot_ms();
+    unsigned phase = 0, failures = 0, last_mode = 0;
+    int have_mode = 0, stock_verified = 0;
+    for (;;) {
+        usleep(250000);
+        int resumed = raw_adc_boot_jump(&boot_tick);
+        ramfx_power_maintenance_tick(resumed);
+        unsigned mask = failures >= 8 ? 15u : 3u;
+        if (!resumed && (++phase & mask)) continue;
+        if (!ramfx_raw_available(app_base)) {
+            have_mode = 0;
+            continue;
+        }
+        unsigned mode = ramfx_raw_adc_mode(app_base);
+        /* Stock is the power-on CP state, so it only needs verification when
+         * entered or after a failed attempt.  A000 is the non-stock state and
+         * must be re-verified because a warm power cycle can erase it. */
+        if (!resumed && have_mode && mode == last_mode &&
+            mode != 4 && stock_verified)
+            continue;
+        /* Both mode 3 and mode 4 are idempotent: correct CP bytes are only
+         * read back; missing stock/A000 selector bytes are re-applied here. */
+        int rc = ramfx_adc14_change(mode);
+        if (rc == 1) {
+            if (failures)
+                MENU_LOG("FX30_RAMFX_ADC14 resync_ok mode=%u failures=%u\n", mode, failures);
+            failures = 0;
+            have_mode = 1;
+            last_mode = mode;
+            stock_verified = mode == 3;
+        } else {
+            if (!failures)
+                MENU_LOG("FX30_RAMFX_ADC14 resync_pending mode=%u rc=%d\n", mode, rc);
+            ++failures;
+        }
+    }
+    return NULL;
+}
+/* END raw adc watchdog */
+#endif
+
+static void ramfx_start_raw_adc_watchdog(void)
+{
+#ifdef RAMFX_RAW_ADC_WATCHDOG
+    static int started;
+    if (__atomic_exchange_n(&started, 1, __ATOMIC_ACQ_REL)) return;
+    pthread_t thread;
+    int rc = pthread_create(&thread, NULL, raw_adc_watchdog_main, NULL);
+    if (!rc) rc = pthread_detach(thread);
+    if (!rc) {
+        MENU_LOG("FX30_RAMFX_ADC14 watchdog=started\n");
+        return;
+    }
+    __atomic_store_n(&started, 0, __ATOMIC_RELEASE);
+    MENU_LOG("FX30_RAMFX_ADC14 watchdog=thread_failed rc=%d\n", rc);
+#endif
 }
 static _Alignas(8) unsigned char action_rows[SLOT_COUNT][0xa0];
 static _Alignas(8) unsigned char paint_rows[SLOT_COUNT][0xa0];
@@ -1231,11 +1359,13 @@ static uint32_t confirm(void *ctrl, void *event)
         finish_action(ctrl,slot,raw_ok ? NULL : "RAW/ADC14 Unavailable");
         return 1;
     }
-    case ACT_BURST:
-        finish_action(ctrl,slot,ramfx_burst_available(app_base) &&
-            (ramfx_burst_selected(app_base,r->value) || ramfx_burst_select(app_base,r->value))
-            ? NULL : "Drive Unavailable");
+    case ACT_BURST: {
+        int burst_ok = ramfx_burst_available(app_base) &&
+            (ramfx_burst_selected(app_base,r->value) || ramfx_burst_select(app_base,r->value));
+        if (burst_ok) (void)sync_raw_adc(0);
+        finish_action(ctrl,slot,burst_ok ? NULL : "Drive Unavailable");
         return 1;
+    }
     }
     return 1;
 }
@@ -1811,7 +1941,10 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
 
     puremem_rc = ramfx_og4_init(app_base);
 #ifndef RAMFX_OG_MSC_TEST
-    if (!puremem_rc) (void)sync_raw_adc(1);
+    if (!puremem_rc) {
+        (void)sync_raw_adc(1);
+        ramfx_start_raw_adc_watchdog();
+    }
 #endif
     write_service_result("PUBLISHED", puremem_rc ? "profile_failed" : "profile_ready", base, appfw_path, self_path, pin_state, puremem_rc);
     if (app_handle)
@@ -1827,11 +1960,6 @@ __attribute__((constructor)) static void ramfx_service_constructor(void)
 #ifndef RAMFX_LATE_INSTALL_SECONDS
 #define RAMFX_LATE_INSTALL_SECONDS 20
 #endif
-#if defined(__GLIBC__) && defined(__aarch64__)
-__asm__(".symver pthread_create,pthread_create@GLIBC_2.17");
-__asm__(".symver pthread_detach,pthread_detach@GLIBC_2.17");
-#endif
-
 struct late_install_request {
     uintptr_t base;
     lookup_fn lookup;

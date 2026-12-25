@@ -90,10 +90,16 @@ struct plan {
 #define PLAN(x) {x##site_pages,x##expected_sites,x##guards,COUNT(x##site_pages),COUNT(x##expected_sites),COUNT(x##guards)}
 static const struct plan output_plan=PLAN(),screen_plan=PLAN(preview_);
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/mman.h>
+
+#if defined(__GLIBC__) && defined(__aarch64__)
+__asm__(".symver pthread_mutex_lock,pthread_mutex_lock@GLIBC_2.17");
+__asm__(".symver pthread_mutex_unlock,pthread_mutex_unlock@GLIBC_2.17");
+#endif
 
 typedef unsigned long u64;
 typedef unsigned int u32;
@@ -482,12 +488,19 @@ static int run_cp_session(int apply,const struct plan *plan, int (*probe)(struct
     /* transfer is shared. Never block a menu callback behind the sampler. */
     static unsigned char busy;
     if (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) return -1;
-#endif
     int rc = cp_session_body(apply, plan, probe);
-#ifdef RAMFX_SENSOR_TRACE
     __atomic_clear(&busy, __ATOMIC_RELEASE);
-#endif
     return rc;
+#else
+    /* transfer and the shared line buffers are not reentrant.  Production CP
+     * operations are short, so wait rather than fail a user action when the
+     * ADC watchdog happens to be verifying the selector bytes. */
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    int rc = cp_session_body(apply, plan, probe);
+    pthread_mutex_unlock(&lock);
+    return rc;
+#endif
 }
 
 static int run_cp(int apply,const struct plan *plan)
@@ -1359,5 +1372,24 @@ int ramfx_cl_select(int pack)
     return rc;
 #else
     return run_cp(pack, NULL);
+#endif
+}
+
+#ifndef RAMFX_LOOK_TONE
+static int sync_matrix(struct dma *d)
+{
+    return ramfx_cl_reconcile(d, read_matrix, replace_matrix);
+}
+#endif
+
+/* Resume/watchdog entry point.  Unlike ramfx_cl_select(), this probes the
+ * live CP tables first and adopts stock as the transaction baseline when a
+ * warm power cycle erased an active custom pack. */
+int ramfx_cl_sync(void)
+{
+#ifdef RAMFX_LOOK_TONE
+    return -2;
+#else
+    return run_cp_session(0, NULL, sync_matrix);
 #endif
 }
