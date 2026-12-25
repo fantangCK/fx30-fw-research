@@ -7,8 +7,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.graphics.Color
@@ -18,13 +20,17 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
 
@@ -44,11 +50,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnClean: MaterialButton
     private lateinit var btnRestore: MaterialButton
     private lateinit var btnSelfTest: MaterialButton
+    private lateinit var btnUpdate: MaterialButton
 
     private var busy = false
     private var chinese = true
     private var pendingPermDeviceId: Int? = null
     private var pendingPermDeferred: CompletableDeferred<Boolean>? = null
+    private var pendingInstallPath: String? = null
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -97,6 +105,7 @@ class MainActivity : AppCompatActivity() {
         btnClean = findViewById(R.id.btnClean)
         btnRestore = findViewById(R.id.btnRestoreLooks)
         btnSelfTest = findViewById(R.id.btnSelfTest)
+        btnUpdate = findViewById(R.id.btnUpdate)
 
         val filter = IntentFilter().apply {
             addAction(ACTION_USB_PERMISSION)
@@ -112,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         btnClean.setOnClickListener { runCleanScratch() }
         btnRestore.setOnClickListener { runRestoreLooks() }
         btnSelfTest.setOnClickListener { runOfflineSelfTest() }
+        btnUpdate.setOnClickListener { runCheckUpdates() }
 
         appendLog("FX30 RAMFX Installer (Android USB-OTG v2.2.2)")
         appendLog(I18n.t("仅内存运行 · 索尼 ILME-FX30 · 固件 6.01 · 零 flash 写入", "RAM-only · Sony ILME-FX30 · FW 6.01 · zero flash writes"))
@@ -129,6 +139,7 @@ class MainActivity : AppCompatActivity() {
             tvChecklist.text = "使用前准备：\n1. USB 供电：关\n2. USB 连接模式：Mass Storage (MSC)\n3. 通过 USB-OTG 连接手机与相机\n4. 首次使用时允许 USB 权限"
             btnLoad.text = "加载 FX30 RAMFX"
             btnSelfTest.text = "离线自检"
+            btnUpdate.text = "获取更新"
             btnClean.text = "清理临时文件"
             btnRestore.text = "卸载 / 恢复"
         } else {
@@ -138,10 +149,23 @@ class MainActivity : AppCompatActivity() {
             tvChecklist.text = "Before loading:\n1. USB Power Supply: Off\n2. USB Connection Mode: Mass Storage (MSC)\n3. Connect phone and camera with USB-OTG\n4. Grant USB permission on first use"
             btnLoad.text = "Load FX30 RAMFX"
             btnSelfTest.text = "Offline self-test"
+            btnUpdate.text = "Check updates"
             btnClean.text = "Clean scratch"
             btnRestore.text = "Unload / restore"
         }
         if (::tvUsbStatus.isInitialized) refreshUsbStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val prefs = getSharedPreferences("update_install", Context.MODE_PRIVATE)
+        val path = pendingInstallPath ?: prefs.getString("pendingInstallPath", null)
+        if (path != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+            pendingInstallPath = null
+            prefs.edit().remove("pendingInstallPath").apply()
+            val file = File(path)
+            if (file.exists()) promptInstall(file)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -215,6 +239,7 @@ class MainActivity : AppCompatActivity() {
             btnClean.isEnabled = !active
             btnRestore.isEnabled = !active
             btnSelfTest.isEnabled = !active
+            btnUpdate.isEnabled = !active
             if (active) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } else {
@@ -267,6 +292,159 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 setBusy(false)
             }
+        }
+    }
+
+    private fun runCheckUpdates() {
+        if (busy) return
+        setBusy(true)
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                appendLog("\n" + I18n.t("=== 检查 GitHub 更新 ===", "=== CHECKING GITHUB UPDATES ==="))
+                val release = UpdateChecker.fetchLatestRelease()
+                val comparison = UpdateChecker.compareVersions(release.tagName, BuildConfig.VERSION_NAME)
+                appendLog(
+                    I18n.t(
+                        "当前版本 ${BuildConfig.VERSION_NAME}；GitHub 最新 ${release.tagName}",
+                        "current ${BuildConfig.VERSION_NAME}; latest on GitHub ${release.tagName}"
+                    )
+                )
+                appendLog(
+                    when {
+                        comparison > 0 -> I18n.t("[OK] 发现新版本：${release.tagName}", "[OK] update available: ${release.tagName}")
+                        comparison == 0 -> I18n.t("[OK] 已是最新版本；仍可选择重新下载。", "[OK] already up to date; you can still download it again.")
+                        else -> I18n.t("[OK] 当前版本高于 GitHub 最新 release。", "[OK] current version is newer than the latest GitHub release.")
+                    }
+                )
+                withContext(Dispatchers.Main) { showUpdateDialog(release, comparison) }
+            } catch (e: Exception) {
+                appendLog(I18n.t("[失败] 检查更新失败：${e.message}", "[FAIL] update check failed: ${e.message}"))
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun showUpdateDialog(release: UpdateRelease, comparison: Int, selectedApk: UpdateAsset? = null) {
+        val apk = selectedApk ?: run {
+            val apks = release.apkAssets()
+            if (apks.isEmpty()) {
+                appendLog(I18n.t("[失败] GitHub release 中没有 APK 资产。", "[FAIL] no APK asset in the GitHub release."))
+                return
+            }
+            if (apks.size > 1) {
+                showApkPicker(release, comparison, apks)
+                return
+            }
+            apks.single()
+        }
+        val notes = release.body.trim().ifBlank {
+            I18n.t("此 release 没有填写更新说明。", "This release has no notes.")
+        }.take(1400)
+        val status = when {
+            comparison > 0 -> I18n.t("发现新版本", "Update available")
+            comparison == 0 -> I18n.t("已是最新", "Already up to date")
+            else -> I18n.t("当前版本更新", "Current version is newer")
+        }
+        val message = I18n.t(
+            "当前：${BuildConfig.VERSION_NAME}\n最新：${release.tagName}\n文件：${apk.name}（${apk.size / 1024 / 1024} MB）\n\n$notes",
+            "Current: ${BuildConfig.VERSION_NAME}\nLatest: ${release.tagName}\nFile: ${apk.name} (${apk.size / 1024 / 1024} MB)\n\n$notes"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(I18n.t("获取更新 · $status", "Get updates · $status"))
+            .setMessage(message)
+            .setPositiveButton(
+                when {
+                    comparison > 0 -> I18n.t("下载更新", "Download update")
+                    comparison == 0 -> I18n.t("重新下载", "Download again")
+                    else -> I18n.t("仍下载 GitHub 版", "Download GitHub build anyway")
+                }
+            ) { _, _ -> runDownloadUpdate(release, apk) }
+            .setNeutralButton(I18n.t("查看发布页", "Open release page")) { _, _ -> openReleasePage(release) }
+            .setNegativeButton(I18n.t("取消", "Cancel"), null)
+            .show()
+    }
+
+    private fun showApkPicker(release: UpdateRelease, comparison: Int, apks: List<UpdateAsset>) {
+        val labels = apks.map { "${it.name} (${it.size / 1024 / 1024} MB)" }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(I18n.t("选择要下载的 APK", "Choose an APK to download"))
+            .setItems(labels) { _, which -> showUpdateDialog(release, comparison, apks[which]) }
+            .setNegativeButton(I18n.t("取消", "Cancel"), null)
+            .show()
+    }
+
+    private fun openReleasePage(release: UpdateRelease) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)))
+        } catch (e: Exception) {
+            appendLog(I18n.t("[失败] 无法打开发布页：${e.message}", "[FAIL] cannot open release page: ${e.message}"))
+        }
+    }
+
+    private fun runDownloadUpdate(release: UpdateRelease, asset: UpdateAsset) {
+        if (busy) return
+        setBusy(true)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val out = File(File(cacheDir, "updates"), UpdateChecker.safeFileName(asset.name))
+            try {
+                appendLog("\n" + I18n.t("=== 下载 GitHub 最新 APK ===", "=== DOWNLOADING LATEST APK FROM GITHUB ==="))
+                var expected = asset.digest
+                if (expected == null) {
+                    val sums = release.sha256SumsAsset()
+                        ?: throw IOException("release has no SHA-256 checksum asset")
+                    expected = UpdateChecker.parseSha256Sums(UpdateChecker.fetchText(sums.downloadUrl), asset.name)
+                        ?: throw IOException("checksum asset has no SHA-256 entry for ${asset.name}")
+                }
+                var nextPercent = 10
+                val actual = UpdateChecker.downloadAsset(asset, out) { bytes, total ->
+                    if (total > 0) {
+                        val percent = (bytes * 100 / total).toInt()
+                        if (percent >= nextPercent || bytes == total) {
+                            appendLog(I18n.t("下载进度 $percent%", "download $percent%"))
+                            nextPercent += 10
+                        }
+                    }
+                }
+                if (!actual.equals(expected, ignoreCase = true)) {
+                    out.delete()
+                    throw IOException("SHA-256 mismatch: got $actual, expected $expected")
+                }
+                appendLog(I18n.t("[OK] APK 下载完成，SHA-256 校验通过。", "[OK] APK downloaded; SHA-256 verified."))
+                appendLog("sha256: $actual")
+                withContext(Dispatchers.Main) { promptInstall(out) }
+            } catch (e: Exception) {
+                appendLog(I18n.t("[失败] 下载更新失败：${e.message}", "[FAIL] update download failed: ${e.message}"))
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun promptInstall(file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallPath = file.absolutePath
+            getSharedPreferences("update_install", Context.MODE_PRIVATE)
+                .edit()
+                .putString("pendingInstallPath", pendingInstallPath)
+                .apply()
+            appendLog(I18n.t("请先允许本应用安装未知来源应用；返回后会继续安装。", "Allow this app to install unknown apps; installation continues when you return."))
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } catch (e: Exception) {
+                appendLog(I18n.t("[失败] 无法打开安装权限设置：${e.message}", "[FAIL] cannot open install-permission settings: ${e.message}"))
+            }
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            appendLog(I18n.t("[失败] 无法启动系统安装器：${e.message}", "[FAIL] cannot start the system installer: ${e.message}"))
         }
     }
 

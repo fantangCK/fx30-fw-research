@@ -1,6 +1,24 @@
 # RAMFX v1.0.7 · FX30 6.01
 
-APK: `ramfx-prebuilt-debug.apk`，versionCode 10（versionName 1.0.7）。仅用于 FX30 6.01，debug 签名，非索尼官方固件。**1.0.7 真机验收已通过。**
+APK: `ramfx-prebuilt-debug.apk`，versionCode 11（versionName 1.0.7）。仅用于 FX30 6.01，debug 签名，非索尼官方固件。**这是 1.0.7 覆盖发布：相机侧 RAMFX payload 与已验收 1.0.7 完全相同；本次只更新 Android 安装器，加入应用内更新。versionCode 11 仅用于让 Android 将覆盖版识别为更新包，版本名称保持 1.0.7。**
+
+本次覆盖新增：
+
+- **新增“获取更新 / Check updates”**：通过 GitHub Releases 检查最新版本，显示当前版本、远端 tag、资产大小与 release notes，并允许下载最新包。
+- **使用 GitHub SDK**：release 元数据通过 hub4j `org.kohsuke:github-api:1.330` 获取，传输层显式使用 OkHttp connector，避免依赖 Android 不支持的 Java `HttpClient`；仓库为 `fantangCK/fx30-fw-research`。
+- **不依赖固定资产名**：自动发现 `.apk` / APK content-type 资产；只有一个 APK 时无论是否改名都可直接使用，多个 APK 时弹出列表由用户选择。checksum 资产也不要求必须是 `SHA256SUMS.txt`，支持常见 `sha256`/`checksum`/`.sha256` 命名与 GNU/BSD checksum 行格式。
+- **下载完整性与安装链**：下载时显示进度，写入临时 `.part` 后替换；强制匹配 SHA-256，失败不启动安装。校验通过后经 `FileProvider` 打开系统安装器，并按 Android 8+ 要求引导“安装未知来源应用”权限；权限流程状态会保留，返回应用后可继续安装。
+- 版本名称保持 1.0.7；versionCode 提升为 11；新增 `INTERNET` 与 `REQUEST_INSTALL_PACKAGES` 权限。
+
+验证：Android 17 项本地单元测试通过（版本比较、单/多 APK 资产选择、改名资产、content-type 识别、checksum 资产选择、GNU/BSD/single-hash checksum 解析、路径清理、HTTP 下载与 SHA-256）；hub4j SDK 实连 GitHub latest release 通过；真实 GitHub APK 资产 HTTPS 下载 + checksum 校验 smoke test 通过；debug APK 构建通过；APK Signature Scheme v2 验证通过。
+
+APK SHA-256: `987b84bd372a2fda07bdfad98a3b75fc18c45273744e159161df8ec7774fc067`
+
+升级说明：旧 1.0.7 及更早版本本身没有“获取更新”入口，首次仍需手动安装此覆盖版；之后即可从应用内检查并下载后续 GitHub Release。GitHub Release 必须上传一个可安装 `.apk` 资产及对应 SHA-256 checksum 资产，应用内更新链才能完成校验。
+
+---
+
+## 1.0.7 payload 行为说明（仍适用于本版）
 
 自 1.0.5 的变更：
 
