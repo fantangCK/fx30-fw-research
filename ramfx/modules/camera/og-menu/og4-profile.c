@@ -7,7 +7,6 @@ extern int ramfx_og4_status(void),ramfx_og4_owned(void),ramfx_og4_candidate_sele
 extern int ramfx_og57_select(int),ramfx_og57_selected(void);
 extern int ramfx_og4_guard_apply(uintptr_t),ramfx_og4_guard_restore(void),ramfx_og4_guard_active(void);
 extern int ramfx_hs200m_sync(void);
-extern int ramfx_pb57_block(int);
 static uintptr_t fw;
 typedef const volatile unsigned *(*cell)(void);
 typedef unsigned (*getter)(void);
@@ -86,8 +85,6 @@ static const char *hs_issue;
 const char *ramfx_og_hs_issue(void){return hs_issue;}
 static int apply_impl(int enable,int want57){
     if(!enable && !ramfx_og4_owned()){
-        /* recovery paths must not strand the decoder-id sabotage either */
-        ramfx_pb57_block(0);
         if(ramfx_og4_guard_active())return ramfx_og4_guard_restore()?-86:0;
         if(ramfx_og_mode()==0)return 0;
     }
@@ -114,14 +111,8 @@ static int apply_impl(int enable,int want57){
             if(guard_rc)return -86;
             return -80;
         }
-        /* 5.7K OG: sabotage the decoder channel ids so clicking a 5.7K clip
-         * errors out instead of hard-crashing the camera.  Best-effort, and
-         * the inverse call on the 4K path doubles as belt-and-braces cleanup
-         * after a direct profile switch. */
-        ramfx_pb57_block(want57);
         return 1;
     }
-    ramfx_pb57_block(0);
     int rc=ramfx_og4_candidate_select(0);
     if(rc==-2)return -81;
     if(rc)return -80;

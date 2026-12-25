@@ -10,8 +10,8 @@ import java.io.FileNotFoundException
 class ProtocolUnitTest {
 
     private val formalDir = File("build/generated/formalAssets/payloads")
-    private val moduleSha = "52324c12c7df5e7845873e522398fbcf629f715544059b13845123b8b57e6bf0"
-    private val triggerSha = "1626b0c5346850be1c178d52e60da33d43512cc1346bcd2bd761ab0922f95e35"
+    private val moduleSha = "d700a099fd4037458285435134c50093bab2bf1e00b2752336ee2b38a3f531f5"
+    private val triggerSha = "32294167cfd19e036daeafaf7861bbf2d8398ed63ba3f42aa415f809b92968c3"
 
     @Test
     fun senserKeysMatchPmcaReExactly() {
