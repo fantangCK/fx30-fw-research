@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.file.Files
@@ -84,45 +83,6 @@ class UpdateCheckerTest {
         assertEquals("update.apk", UpdateChecker.safeFileName("../update.apk"))
         assertEquals("my_installer.apk", UpdateChecker.safeFileName("my installer.apk"))
         assertEquals("update.apk", UpdateChecker.safeFileName(""))
-    }
-
-    @Test
-    fun rateLimitDetectionMatchesNestedMessages() {
-        assertTrue(UpdateChecker.isRateLimitError(IOException("wrapper", IOException("API rate limit exceeded"))))
-        assertTrue(UpdateChecker.isRateLimitError(IOException("Server returned HTTP response code: 403")))
-        assertTrue(!UpdateChecker.isRateLimitError(IOException("network unreachable")))
-    }
-
-    @Test
-    fun expandedAssetsParserExtractsRenamedAssetAndDigest() {
-        val hash = "f".repeat(64)
-        val html = """
-            <li>
-              <a href="/fantangCK/fx30-fw-research/releases/download/v1.0.7/renamed-installer.apk">
-                <span class="text-bold">renamed-installer.apk</span>
-              </a>
-              <span>sha256:$hash</span>
-            </li>
-        """.trimIndent()
-        val assets = UpdateChecker.parseExpandedAssets(html)
-        assertEquals(1, assets.size)
-        assertEquals("renamed-installer.apk", assets[0].name)
-        assertEquals(hash, assets[0].digest)
-        assertEquals(
-            "https://github.com/fantangCK/fx30-fw-research/releases/download/v1.0.7/renamed-installer.apk",
-            assets[0].downloadUrl
-        )
-    }
-
-    @Test
-    fun releaseBodyParserConvertsSimpleHtmlToText() {
-        val text = UpdateChecker.parseReleaseBodyHtml(
-            """<html><div class="markdown-body tmp-my-3"><h1>Title</h1><p>First<br/>second</p><ul><li>Item</li></ul></div></html>"""
-        )
-        assertTrue(text.contains("Title"))
-        assertTrue(text.contains("First"))
-        assertTrue(text.contains("second"))
-        assertTrue(text.contains("Item"))
     }
 
     @Test

@@ -11,8 +11,6 @@ import org.kohsuke.github.extras.okhttp3.OkHttpGitHubConnector
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.net.URLDecoder
-import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -48,13 +46,6 @@ object UpdateChecker {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    private val noRedirectClient: OkHttpClient by lazy {
-        httpClient.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
-    }
-
     fun compareVersions(remote: String, current: String): Int {
         val a = numericParts(remote)
         val b = numericParts(current)
@@ -72,15 +63,7 @@ object UpdateChecker {
             .map { it.value.toInt() }
             .toList()
 
-    fun fetchLatestRelease(repo: String = DEFAULT_REPO): UpdateRelease =
-        try {
-            fetchLatestReleaseWithSdk(repo)
-        } catch (e: Exception) {
-            if (!isRateLimitError(e)) throw e
-            fetchLatestReleaseWebFallback(repo)
-        }
-
-    private fun fetchLatestReleaseWithSdk(repo: String): UpdateRelease {
+    fun fetchLatestRelease(repo: String = DEFAULT_REPO): UpdateRelease {
         val github = GitHubBuilder()
             .withConnector(OkHttpGitHubConnector(httpClient))
             .withRateLimitHandler(GitHubRateLimitHandler.FAIL)
@@ -90,20 +73,6 @@ object UpdateChecker {
         val release = repository.latestRelease
             ?: throw IOException("GitHub repository $repo has no latest release")
         return release.toUpdateRelease()
-    }
-
-    fun isRateLimitError(error: Throwable): Boolean {
-        var current: Throwable? = error
-        while (current != null) {
-            val message = current.message.orEmpty().lowercase()
-            if ("rate limit" in message || "http response code: 403" in message ||
-                "http 403" in message || current.javaClass.name.contains("RateLimit", ignoreCase = true)
-            ) {
-                return true
-            }
-            current = current.cause
-        }
-        return false
     }
 
     private fun GHRelease.toUpdateRelease(): UpdateRelease =
@@ -203,99 +172,6 @@ object UpdateChecker {
     }
 
 
-    private fun fetchLatestReleaseWebFallback(repo: String): UpdateRelease {
-        val tag = resolveLatestTagWeb(repo)
-        val encodedTag = urlPathEncode(tag)
-        val pageUrl = "https://github.com/$repo/releases/tag/$encodedTag"
-        val assetsHtml = fetchText("https://github.com/$repo/releases/expanded_assets/$encodedTag")
-        val assets = parseExpandedAssets(assetsHtml)
-        if (assets.isEmpty()) throw IOException("GitHub web fallback found no release assets for $tag")
-        val notes = try {
-            parseReleaseBodyHtml(fetchText(pageUrl))
-        } catch (_: Exception) {
-            ""
-        }
-        return UpdateRelease(
-            tagName = tag,
-            name = "",
-            body = notes,
-            htmlUrl = pageUrl,
-            assets = assets
-        )
-    }
-
-    fun resolveLatestTagWeb(repo: String): String {
-        val url = "https://github.com/$repo/releases/latest"
-        noRedirectClient.newCall(request(url).build()).execute().use { response ->
-            if (response.code !in 300..399) throw IOException("HTTP ${response.code} resolving latest release")
-            val location = response.header("Location")
-                ?: throw IOException("latest release redirect has no Location")
-            val tag = location.substringAfterLast('/')
-            if (tag.isBlank()) throw IOException("latest release redirect has no tag")
-            return URLDecoder.decode(tag, "UTF-8")
-        }
-    }
-
-    private fun urlPathEncode(value: String): String =
-        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
-
-    fun parseExpandedAssets(html: String): List<UpdateAsset> {
-        val rows = Regex("""<li[\s\S]*?</li>""").findAll(html)
-        val result = mutableListOf<UpdateAsset>()
-        for (row in rows) {
-            val text = row.value
-            val href = Regex("href=\"([^\"]*releases/download/[^\"]+)\"").find(text)?.groupValues?.get(1)
-                ?: continue
-            val name = Regex("""<span class="text-bold">([^<]+)</span>""").find(text)?.groupValues?.get(1)
-                ?: continue
-            val digest = Regex("""sha256:([0-9a-fA-F]{64})""").find(text)?.groupValues?.get(1)?.lowercase()
-            val decodedHref = htmlDecode(href)
-            val absoluteUrl = if (decodedHref.startsWith("http", ignoreCase = true)) {
-                decodedHref
-            } else {
-                "https://github.com$decodedHref"
-            }
-            result += UpdateAsset(
-                name = htmlDecode(name),
-                downloadUrl = absoluteUrl,
-                size = -1,
-                digest = digest,
-                contentType = null
-            )
-        }
-        return result
-    }
-
-    fun parseReleaseBodyHtml(page: String): String {
-        val start = Regex("""<div[^>]*class="[^"]*markdown-body[^"]*"[^>]*>""").find(page)
-            ?: return ""
-        val rest = page.substring(start.range.last + 1)
-        val end = rest.indexOf("</div>")
-        if (end < 0) return ""
-        return htmlToText(rest.substring(0, end))
-    }
-
-    private fun htmlToText(html: String): String {
-        var text = html
-            .replace(Regex("""<br\s*/?>"""), "\n")
-            .replace(Regex("""</(p|div|h[1-6]|li|ul|ol)>"""), "\n")
-            .replace(Regex("""<[^>]+>"""), "")
-        text = htmlDecode(text)
-        return text.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n")
-    }
-
-    private fun htmlDecode(value: String): String =
-        value.replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&")
-
-
     fun fetchText(url: String): String {
         val request = request(url).build()
         httpClient.newCall(request).execute().use { response ->
@@ -314,7 +190,6 @@ object UpdateChecker {
         httpClient.newCall(request(asset.downloadUrl).build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: throw IOException("empty download response")
-            val totalBytes = if (asset.size >= 0) asset.size else body.contentLength()
             body.byteStream().use { input ->
                 FileOutputStream(tmp).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -324,7 +199,7 @@ object UpdateChecker {
                         digest.update(buffer, 0, n)
                         output.write(buffer, 0, n)
                         bytes += n
-                        progress(bytes, totalBytes)
+                        progress(bytes, asset.size)
                     }
                 }
             }

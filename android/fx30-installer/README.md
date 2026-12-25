@@ -40,13 +40,10 @@ integrity check only: it does not execute the module and cannot prove camera com
 **获取更新 / Check updates** uses the hub4j GitHub SDK against `fantangCK/fx30-fw-research`.
 It reads the latest GitHub Release through the SDK, dynamically discovers `.apk` assets instead of
 requiring one exact file name, asks the user to choose when several APKs are present, downloads the
-selected asset with OkHttp, requires a matching SHA-256 digest or checksum asset/entry, then hands the verified
+selected asset with OkHttp, requires a matching SHA-256 checksum asset/entry, then hands the verified
 APK to the Android system installer through `FileProvider`.
 
 Release publishing therefore must include one installable `.apk` asset and a SHA-256 checksum asset.
 `SHA256SUMS.txt` remains the preferred name, but the checker also recognises renamed files containing
 `sha256`/`checksum` and single-hash `.sha256` files. If several APK variants exist, their purposes must
 be clear from the asset names because the app cannot infer variants automatically.
-If the anonymous GitHub API rate limit is hit, the updater keeps the SDK path as primary but falls back
-to GitHub's public release redirect and expanded-assets page. That fallback does not use the GitHub API
-and prefers the per-asset `sha256:` digest exposed by GitHub; checksum files remain a secondary source.

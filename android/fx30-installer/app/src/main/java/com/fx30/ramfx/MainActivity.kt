@@ -325,13 +325,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun assetSizeText(asset: UpdateAsset): String =
-        if (asset.size >= 0) {
-            "${asset.size / 1024 / 1024} MB"
-        } else {
-            I18n.t("大小未知", "size unknown")
-        }
-
     private fun showUpdateDialog(release: UpdateRelease, comparison: Int, selectedApk: UpdateAsset? = null) {
         val apk = selectedApk ?: run {
             val apks = release.apkAssets()
@@ -354,8 +347,8 @@ class MainActivity : AppCompatActivity() {
             else -> I18n.t("当前版本更新", "Current version is newer")
         }
         val message = I18n.t(
-            "当前：${BuildConfig.VERSION_NAME}\n最新：${release.tagName}\n文件：${apk.name}（${assetSizeText(apk)}）\n\n$notes",
-            "Current: ${BuildConfig.VERSION_NAME}\nLatest: ${release.tagName}\nFile: ${apk.name} (${assetSizeText(apk)})\n\n$notes"
+            "当前：${BuildConfig.VERSION_NAME}\n最新：${release.tagName}\n文件：${apk.name}（${apk.size / 1024 / 1024} MB）\n\n$notes",
+            "Current: ${BuildConfig.VERSION_NAME}\nLatest: ${release.tagName}\nFile: ${apk.name} (${apk.size / 1024 / 1024} MB)\n\n$notes"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle(I18n.t("获取更新 · $status", "Get updates · $status"))
@@ -373,7 +366,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showApkPicker(release: UpdateRelease, comparison: Int, apks: List<UpdateAsset>) {
-        val labels = apks.map { "${it.name} (${assetSizeText(it)})" }.toTypedArray()
+        val labels = apks.map { "${it.name} (${it.size / 1024 / 1024} MB)" }.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle(I18n.t("选择要下载的 APK", "Choose an APK to download"))
             .setItems(labels) { _, which -> showUpdateDialog(release, comparison, apks[which]) }
