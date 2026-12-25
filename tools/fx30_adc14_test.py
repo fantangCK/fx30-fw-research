@@ -33,6 +33,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+CAPTURES = ROOT / "captures"  # session/log output root: never inside reference/
 ADC14 = HERE / "adc14"
 KIT = ROOT / "reference" / "fx30-open-gate-test" / "windows" / "tools" / "camera_tests" / "CT6_memory_read_check"
 
@@ -52,6 +53,7 @@ VERDICT_RE = re.compile(r"^adc14 verdict: (\S+)", re.M)
 
 def load_kit():
     import ct1_common as c
+    c.PRIVATE_ROOT = CAPTURES  # session dirs and last_saved_sha scan must stay out of reference/
     import ct6_level1_run as R
     import fx30_run as F
     return c, R, F
@@ -123,7 +125,7 @@ def run_phase(phase, quiet=False):
 
     import ct1_stage2_service as service
     print(f"[{phase}] connecting (camera in USB service mode)...")
-    with c.Session("adc14_" + phase, test="CT6") as session:
+    with c.Session("adc14_" + phase, test="CT6", root=CAPTURES) as session:
         session.results.update(model="ILME-FX30", firmware="6.01", adc14_phase=phase, library_sha256=sha)
         inner = service.connect(session)
         lib = R.library()

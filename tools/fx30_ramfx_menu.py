@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+CAPTURES = ROOT / "captures"  # session/log output root: never inside reference/
 LIB_FILE = None
 KIT_CT6 = ROOT / "reference" / "fx30-open-gate-test" / "windows" / "tools" / "camera_tests" / "CT6_memory_read_check"
 FIRMWARE, MODEL = "6.01", "ILME-FX30"
@@ -115,6 +116,7 @@ def setup_kit():
     sys.path.insert(0, str(KIT_CT6 / "helper"))
     sys.path.insert(0, str(KIT_CT6 / "helper_fx30"))
     import ct1_common as c  # noqa: E402
+    c.PRIVATE_ROOT = CAPTURES  # session dirs and last_saved_sha scan must stay out of reference/
     import ct6_level1_run as R  # noqa: E402
     import fx30_run as F  # noqa: E402
 
@@ -133,6 +135,7 @@ def setup_kit():
 
 def selftest(lib, verbose=False):
     import ct1_common as c  # noqa: E402
+    c.PRIVATE_ROOT = CAPTURES  # session dirs and last_saved_sha scan must stay out of reference/
     import ct6_level1_run as R  # noqa: E402
 
     done = []
@@ -211,7 +214,7 @@ def run_session(a):
     import ct1_stage2_service as service
     R.CLEAR_SHA = a.clear_result or last_saved_sha(c)
     rc = 1
-    with c.Session("fx30_ramfx_menu", test="CT6") as session:
+    with c.Session("fx30_ramfx_menu", test="CT6", root=CAPTURES) as session:
         session.results.update(firmware_shown_on_camera=a.firmware_shown, model=MODEL, which=WHICH,
                                library_sha256=sha, pc={"platform": platform.platform(), "python": sys.version.split()[0]})
         if sys.platform == "win32":

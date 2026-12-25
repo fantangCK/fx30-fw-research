@@ -22,6 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+CAPTURES = ROOT / "captures"  # session/log output root: never inside reference/
 CL = HERE / "clcapture"
 LIB_FILE = CL / "libJit_clcapture.so"
 KIT_CT6 = ROOT / "reference" / "fx30-open-gate-test" / "windows" / "tools" / "camera_tests" / "CT6_memory_read_check"
@@ -104,6 +105,7 @@ def command_capture(a):
     sys.path.insert(0, str(KIT_CT6 / "helper"))
     sys.path.insert(0, str(KIT_CT6 / "helper_fx30"))
     import ct1_common as c  # noqa: E402
+    c.PRIVATE_ROOT = CAPTURES  # session dirs and last_saved_sha scan must stay out of reference/
     import ct6_level1_run as R  # noqa: E402
     import fx30_run as F  # noqa: E402
 
@@ -137,7 +139,7 @@ def command_capture(a):
         R.CLEAR_SHA = a.clear_result or F.last_saved_sha()
         def run(cam):
             R.body_run(session, cam, lib)
-    with c.Session("fx30_clcap", test="CT6") as session:
+    with c.Session("fx30_clcap", test="CT6", root=CAPTURES) as session:
         session.results.update(firmware_shown_on_camera=a.firmware_shown, model=MODEL, which="clcapture",
                                library_sha256=sha, pc={"platform": platform.platform(), "python": sys.version.split()[0]})
         inner = service.connect(session)

@@ -17,6 +17,7 @@ import fx30_ramfx_menu as menu
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+CAPTURES = ROOT / "captures"  # session/log output root: never inside reference/
 KIT_CT6 = menu.KIT_CT6
 HEADER = b"\x00\xff\x00"
 DELETE_BODY = b"\x00\xff"
@@ -55,6 +56,7 @@ def kit():
     sys.path.insert(0, str(KIT_CT6 / "helper"))
     sys.path.insert(0, str(KIT_CT6 / "helper_fx30"))
     import ct1_common as c
+    c.PRIVATE_ROOT = CAPTURES  # session dirs and last_saved_sha scan must stay out of reference/
     import ct6_level1_run as R
     import fx30_run as F
     c.EXPECTED_FIRMWARE = FIRMWARE
@@ -528,7 +530,7 @@ def run_live(args, remove_only=False):
     c, _R, _F = kit()
     import ct1_stage2_service as service
     rc = 1
-    session = c.Session(WHICH, test="CT6")
+    session = c.Session(WHICH, test="CT6", root=CAPTURES)
     rawlog = (session.dir / "console-raw.log").open("w", encoding="utf-8")
     try:
         with session:

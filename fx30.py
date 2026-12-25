@@ -154,7 +154,7 @@ def execute(choice, table):
             return
         args.extend(["--firmware-shown", version])
     if item.get("prompt_session_dir"):
-        print(translate('会话目录形如 reference/fx30-open-gate-test/windows/camera_private/CT6_***_fx30_clcap'))
+        print(translate('会话目录形如 captures/CT6_***_fx30_clcap（仓库根目录下）'))
         session_dir = input(translate('输入会话目录路径: ')).strip()
         if not session_dir:
             print(translate('已取消。'))

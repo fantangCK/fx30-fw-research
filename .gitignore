@@ -49,3 +49,6 @@ android/fx30-installer/*.keystore
 
 # prebuilt 目录与 release/ 重复，全部由本地构建再生。
 ramfx/prebuilt/
+
+# camera capture session output (CT6 logs/memory pages, bulky machine data)
+captures/

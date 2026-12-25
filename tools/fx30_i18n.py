@@ -90,7 +90,7 @@ MESSAGES = {
     '纯本地离线分析，不连接相机。需要输入会话目录。': 'Analyze a local capture directory without connecting to the camera.',
     '无效选择。': 'Invalid selection.',
     '按回车继续。': 'Press Enter to continue.',
-    '会话目录形如 reference/fx30-open-gate-test/windows/camera_private/CT6_***_fx30_clcap': 'Session directory example: reference/fx30-open-gate-test/windows/camera_private/CT6_***_fx30_clcap',
+    '会话目录形如 captures/CT6_***_fx30_clcap（仓库根目录下）': 'Session directory example: captures/CT6_***_fx30_clcap (repo root)',
     '输入会话目录路径: ': 'Enter the session directory: ',
     '功能解锁（RAM-only / 只读）': 'Feature Unlock (RAM-only / read-only)',
     'OG 支持临时解锁与恢复。测试和诊断入口位于开发选项。': 'Open Gate can be applied and restored here. See Developer Tools for diagnostics.',
