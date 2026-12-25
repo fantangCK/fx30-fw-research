@@ -10,8 +10,8 @@ import java.io.FileNotFoundException
 class ProtocolUnitTest {
 
     private val formalDir = File("build/generated/formalAssets/payloads")
-    private val moduleSha = "d700a099fd4037458285435134c50093bab2bf1e00b2752336ee2b38a3f531f5"
-    private val triggerSha = "32294167cfd19e036daeafaf7861bbf2d8398ed63ba3f42aa415f809b92968c3"
+    private val moduleSha = "4c9fa81aa107440e28f8a7cfd65d46b417e88a52c7b1f3c2ab15f5afd22d0b42"
+    private val triggerSha = "9a6cc1b6ef1a7f168d4957d60f615b276693800c98001cc221686ab2caa8c0d2"
 
     @Test
     fun senserKeysMatchPmcaReExactly() {
@@ -67,7 +67,7 @@ class ProtocolUnitTest {
         assertEquals(3, pkg.parts.size)
         assertEquals("ramfx-00.part", pkg.parts[0].name)
         assertEquals(61440, pkg.parts[0].bytes.size)
-        assertEquals(23288, pkg.parts[2].bytes.size)
+        assertEquals(23344, pkg.parts[2].bytes.size)
         assertEquals(moduleSha, pkg.moduleSha256)
         assertEquals(triggerSha, pkg.triggerSha256)
         for (target in listOf("ramfx-parts/ramfx-01.part", "ramfx-trigger.so", "ramfx-menu.so.sha256")) {

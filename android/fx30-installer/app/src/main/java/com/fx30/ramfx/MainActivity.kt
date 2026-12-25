@@ -280,8 +280,11 @@ class MainActivity : AppCompatActivity() {
     private fun scratchParts(pkg: FormalAssets.Package): List<ScratchPart> =
         pkg.parts.map { ScratchPart(it.name, it.bytes, it.sha256) }
 
+    /* the camera-side protocol is last-key-wins: the result file starts with
+     * "install INCOMPLETE" at the constructor checkpoint and the final
+     * outcome is appended later (see menu-service.c). */
     private fun resultField(text: String, key: String): String? =
-        text.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("$key ") }
+        text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("$key ") }
             ?.substring(key.length + 1)?.trim()
 
     private fun runLoadRamfx() {
