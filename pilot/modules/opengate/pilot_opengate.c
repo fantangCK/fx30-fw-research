@@ -1137,69 +1137,39 @@ static void *og_monitor_thread(void *arg)
 }
 
 /* ---------- menu ---------- */
-struct mode_choice {
-    int mode;
-    unsigned region;
-};
-static const struct mode_choice og_ntsc = {VM_OG4K, 0};
-static const struct mode_choice og_pal = {VM_OG4K, 1};
-static const struct mode_choice beta_ntsc={VM_OG57,0}, beta_pal={VM_OG57,1};
-static const struct mode_choice os_ntsc = {VM_HDOS, 0};
-static const struct mode_choice os_pal = {VM_HDOS, 1};
-
 static void set_video_standard(uint32_t region);
-static void on_apply(PilotUiOption *opt, void *user)
+static void on_video_mode(PilotUiOption *opt, void *user)
 {
-    (void)opt;
-    const struct mode_choice *choice = user;
-    int desired = choice ? choice->mode : VM_STOCK;
-    /* Do not nest a native busy-screen transition inside the menu callback.
-     * A monitor or a reentrant native setter may already own the lock. */
-    if (pthread_mutex_trylock(&g_state_lock)) return;
-    g_busy = 1;
-    vlogf("mode request",desired);
-    if (desired==g_mode) desired=VM_STOCK;
+    (void)user;
+    if (!opt) return;
+    int desired=opt->value;
+    if (desired < VM_STOCK || desired > VM_OG57) { opt->value=g_mode; return; }
+    if (pthread_mutex_trylock(&g_state_lock)) { opt->value=g_mode; return; }
+    g_busy=1; vlogf("mode request",desired);
     int rc;
-    if (desired!=VM_STOCK && !og_resolve_cells())
-        rc = -77;
-    else if (desired!=VM_STOCK && fx_region() != choice->region)
-        rc = -79;
-    else
-        rc = transition_locked(desired);
-    g_busy = 0;
-    set_video_standard(g_cell_region ? *g_cell_region : choice ? choice->region : UINT32_MAX);
+    if (desired!=VM_STOCK && !og_resolve_cells()) rc=-77;
+    else if (desired!=VM_STOCK && fx_region()>=2) rc=-79;
+    else rc=transition_locked(desired);
+    g_busy=0; set_video_standard(g_cell_region ? *g_cell_region : UINT32_MAX);
     pthread_mutex_unlock(&g_state_lock);
-    if (rc == 0) {
+    if (rc==0) {
         if (desired==VM_OG57) toast("5.7K recording only; playback blocked");
-        else if (desired == VM_OG4K) {
-            toast("4K Open Gate ON");
-        } else if (desired == VM_HDOS) {
-            toast(pilot_ui_get_language()==1 ? "1080Pè¶…é‡‡ - XAVC S HD" : "HD Oversampling - XAVC S HD");
-        } else {
-            toast("Video mode: stock");
-        }
-        vlogf("mode switched to", desired);
+        else if (desired==VM_OG4K) toast("4K Open Gate ON");
+        else if (desired==VM_HDOS) toast(pilot_ui_get_language()==1 ? "1080P³¬²É - XAVC S HD" : "HD Oversampling - XAVC S HD");
+        else toast("Video mode: stock");
+        vlogf("mode switched to",desired);
     } else {
-        if (rc == -79 && choice) toast(choice->region == 0 ? "Requires NTSC" : "Requires PAL");
-        else if (rc == -88) toast("Switch to Still first");
-        else if (rc == -89) toast("Playback guard unavailable; check module");
-        else if (rc == -95) toast("5.7K pending camera validation");
-        else if (rc == -94) toast("5.7K failed. Restore Standard in Still");
-        else if (rc == -86) toast("Restore Standard first");
-        else if (rc == -87) toast("Enable Playback and Display first");
-        else if (rc == -85) toast("Use Standard and XAVC S HD up to 60p");
-        else if (rc == -71) toast("Open Gate refused: exit S&Q first");
-        else if (rc == -72) toast("Open Gate refused: turn Proxy Recording off");
-        else if (rc == -73 || rc == -74) toast("Select supported XAVC S/HS 4K frame rate");
-        else if (rc == -75 || rc == -76) toast("Check Sony bitrate; HS requires 4:2:0");
-        else if (rc == -70) toast("Open Gate refused: appFw not ready");
-        else if (rc == -77) toast("Open Gate refused: appFw cells not ready");
-        else if (rc <= -90 && rc >= -93) toast("Open Gate rollback incomplete");
-        else if (rc == -201) toast("Check Playback and Display");
-        else if (rc == -202) toast("Playback state mismatch");
-        else if (rc == -101 || rc == -102) { /* playback restore failure already toasted */ }
+        opt->value=g_mode;
+        if (rc==-79) toast("Select a supported video region");
+        else if (rc==-88) toast("Switch to Still first");
+        else if (rc==-89) toast("Playback guard unavailable; check module");
+        else if (rc==-95) toast("5.7K pending camera validation");
+        else if (rc==-94) toast("5.7K failed. Restore Standard in Still");
+        else if (rc==-86) toast("Restore Standard first");
+        else if (rc==-85) toast("Use Standard and XAVC S HD up to 60p");
+        else if (rc==-77) toast("Open Gate refused: appFw cells not ready");
         else toast("Video mode switch failed - rolled back");
-        vlogf("mode switch failed", rc);
+        vlogf("mode switch failed",rc);
     }
 }
 
@@ -1223,38 +1193,22 @@ static int os_native_ready(void)
            fx_get(bank_fps_hd.get)()==fps && fx_region()==region;
 }
 
+static const char *const k_video_mode_choices[] = {
+    "Standard", "4K Open Gate", "5.7K Open Gate", "HD Oversampling"
+};
 static PilotUiOption g_opts[] = {
-    {.label = "Standard", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Restore", .on_change = on_apply},
-    {.label = "4K Open Gate", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Unavailable"},
-    {.label = "5.7K Open Gate (Beta)", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "OFF"},
-    {.label = "HD Oversampling", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Unavailable"},
-
+    {.label="Video Mode", .kind=PILOT_UI_OPT_ENUM, .value=VM_STOCK,
+     .choices=k_video_mode_choices, .choice_count=4, .on_change=on_video_mode},
 };
 
-static void video_language(int language)
-{
-    g_opts[3].label = language == 1 ? "1080Pè¶…é‡‡" : "HD Oversampling";
-}
+static void video_language(int language) { (void)language; }
 
 /* Only UI-thread callers update the registered rows. on_apply rechecks the
  * live standard under the transaction lock before any mode change. */
 static void set_video_standard(uint32_t region)
 {
-    const struct mode_choice *og = region == 0 ? &og_ntsc : region == 1 ? &og_pal : NULL;
-    const struct mode_choice *os = region == 0 ? &os_ntsc : region == 1 ? &os_pal : NULL;
-    g_opts[2].user = region==0 ? (void *)&beta_ntsc : region==1 ? (void *)&beta_pal : NULL;
-    g_opts[2].on_change = og ? on_apply : NULL;
-    g_opts[2].action_text = recovery57 ? "Restore required" : g_mode==VM_OG57 ? "ON" : "OFF";
-    g_opts[1].user = (void *)og;
-    g_opts[3].user = (void *)os;
-    g_opts[1].on_change = g_opts[3].on_change = og ? on_apply : NULL;
-    g_opts[0].action_text = "Restore";
-    g_opts[1].action_text = g_mode==VM_OG4K ? "ON" : "OFF";
-    g_opts[3].action_text = g_mode==VM_HDOS ? "ON" : "OFF";
+    (void)region;
+    g_opts[0].value=(g_mode>=VM_STOCK && g_mode<=VM_OG57) ? g_mode : VM_STOCK;
 }
 
 __attribute__((visibility("default")))
@@ -1271,7 +1225,7 @@ PilotStatus pilot_module_init(const PilotApi *api)
     if (!api || api->abi_version < PILOT_ABI_VERSION || api->struct_size < sizeof(*api))
         return PILOT_STATUS_INVALID_ARGUMENT;
     if (!(api->feature_flags & PILOT_FEATURE_CP_MEMORY) || !api->cp_mem ||
-        api->cp_mem->struct_size < offsetof(PilotCpMemApi, probe_uipc) ||
+        api->cp_mem->struct_size < offsetof(PilotCpMemApi, patch_async) + sizeof(api->cp_mem->patch_async) ||
         !api->cp_mem->read || !api->cp_mem->write)
         return PILOT_STATUS_UNSUPPORTED;
     g_api = api;

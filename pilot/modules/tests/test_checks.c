@@ -6,8 +6,43 @@ static PilotStatus capture(const char *msg) {
     snprintf(report,sizeof report,"%s",msg);
     return PILOT_STATUS_OK;
 }
+#include "../raw/adc14_state.h"
+static int probe_reads,probe_case;
+static PilotStatus test_read(uint64_t addr,void *out,size_t n) {
+    ++probe_reads;
+    if (probe_case==3) return PILOT_STATUS_IO;
+    if (addr==ADC_ADDR) {
+        assert(n==64); memcpy(out,stock_line,n);
+        if (probe_case==4 && probe_reads==2) ((unsigned char *)out)[0]^=1;
+    } else {
+        int i=addr==SEL_ADDR[1]; assert(n==4 && addr==SEL_ADDR[i]);
+        memcpy(out,((probe_case==1 || (probe_case==2 && i))?SEL_A000:SEL_STOCK)+4*i,n);
+    }
+    return PILOT_STATUS_OK;
+}
+static void test_adc_probe(void) {
+    static const PilotCpMemApi mem={.struct_size=sizeof mem,.read=test_read};
+    static const PilotApi api={.feature_flags=PILOT_FEATURE_CP_MEMORY,.cp_mem=&mem};
+    uint32_t sample[16]; memcpy(sample,stock_line,sizeof sample);
+    assert(!strcmp(adc_state(sample),"Stock table"));
+    assert(adc_snapshot(NULL)==-1);
+    const int expected[]={3,4,-2,-1,-1};
+    for (probe_case=0;probe_case<5;probe_case++) {
+        probe_reads=0; assert(adc_snapshot(&api)==expected[probe_case]);
+        assert(probe_reads<=6);
+    }
+    probe_case=0;probe_reads=0;diag_api=&api;PilotUiOption o={0};
+    atomic_store(&probe_result,ADC_BUSY);
+    adc_status(&o,NULL);assert(!strcmp(o.action_text,"Check again") && !probe_reads);
+    atomic_store(&probe_result,4);
+    adc_status(&o,NULL);assert(!strcmp(o.action_text,"A000") && !probe_reads);
+    adc_status(&o,NULL);
+    assert(!strcmp(o.action_text,"Stock") && probe_reads==6);
+    assert(atomic_load(&probe_result)==ADC_IDLE);diag_api=NULL;
+}
 int main(int argc,char **argv)
 {
+    test_adc_probe();
     assert(pilot_module_init(NULL)==PILOT_STATUS_INVALID_ARGUMENT);
     assert(options[4].on_change==adc_status);
     assert(!strcmp(adc_status_text(34),"A000, want Stock"));

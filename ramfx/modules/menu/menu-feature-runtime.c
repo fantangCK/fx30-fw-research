@@ -1,8 +1,53 @@
 #include "menu-feature-runtime.h"
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdlib.h>
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 0
+#endif
 #include <stdio.h>
 #include <string.h>
 extern int ramfx_sensor_snapshot(unsigned char out[7]);
 extern int ramfx_og57_selected(void);
+extern char action_text[SLOT_COUNT][32];
+
+static int ramfx_parse_millidegrees(const char *s, int *out)
+{
+    int sign=1, n=0;
+    if (*s=='-') { sign=-1; ++s; }
+    if (*s<'0' || *s>'9') return 0;
+    while (*s>='0' && *s<='9') {
+        if (n > 150000) return 0;
+        n=n*10+(*s++-'0');
+    }
+    if ((*s && *s!='\n') || sign*n < -40000) return 0;
+    *out=sign*n;
+    return 1;
+}
+
+void ramfx_temperature_info(unsigned slot)
+{
+    int found=0, zone=0, hottest=0;
+    char text[24];
+    for (int i=0; i<32; ++i) {
+        char path[96], buf[24];
+        int len=snprintf(path,sizeof path,"/sys/class/thermal/thermal_zone%d/temp",i);
+        if (len<0 || (size_t)len>=sizeof path) continue;
+        int fd=open(path,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+        if (fd<0) continue;
+        ssize_t n=read(fd,buf,sizeof buf-1); close(fd);
+        if (n<=0 || n >= (ssize_t)sizeof buf-1) continue;
+        buf[n]=0;
+        int mc;
+        if (ramfx_parse_millidegrees(buf,&mc) && (!found || mc>hottest)) { found=1; zone=i; hottest=mc; }
+    }
+    if (!found) snprintf(text,sizeof text,"Unavailable");
+    else {
+        unsigned tenth=(unsigned)(abs(hottest)+50)/100;
+        snprintf(text,sizeof text,"Z%d %s%u.%u C",zone,hottest<0?"-":"",tenth/10,tenth%10);
+    }
+    snprintf(action_text[slot],32,"%s",text);
+}
 /* feature runtime helpers; included by native-menu.c to preserve the current ABI build. */
 static char sensor_labels[4][32];
 void capture_sensor(unsigned n)
@@ -203,5 +248,6 @@ void snapshot_labels(void)
     if (cur_level==LV_DIAG) pb_trace_labels(action_text);
 #endif
 }
+
 
 

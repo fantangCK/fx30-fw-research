@@ -291,7 +291,7 @@ PilotStatus pilot_module_init(const PilotApi *api)
     if (!api || api->abi_version < PILOT_ABI_VERSION || api->struct_size < sizeof(*api))
         return PILOT_STATUS_INVALID_ARGUMENT;
     if (!(api->feature_flags & PILOT_FEATURE_CP_MEMORY) || !api->cp_mem ||
-        api->cp_mem->struct_size < offsetof(PilotCpMemApi, probe_uipc) ||
+        api->cp_mem->struct_size < offsetof(PilotCpMemApi, patch_async) + sizeof(api->cp_mem->patch_async) ||
         !api->cp_mem->read || !api->cp_mem->write)
         return PILOT_STATUS_UNSUPPORTED;
     module_log=api->mlog;

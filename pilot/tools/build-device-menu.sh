@@ -26,11 +26,13 @@ s=s.replace(a,'''    if (count == g_mod_count + 1) {
                              !strcmp(g_mod_names[count-2], "pilot_fwverify.so"))) --count;
     }
 '''+a)
+decl='static void refresh_module_ui_strings(size_t i)'
+assert s.count(decl)==1
+s=s.replace(decl,'static const char *fx30_menu_text(const char *, const char *, int);\n'+decl)
 anchor='    format_list_label_truncated(g_mod_list_labels[i],'
 assert s.count(anchor)==1
 s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } labels[]={
         {"pilot_menu_ui.so","Menu Language","菜单语言"},
-        {"pilot_sdb.so","Wireless Debug","无线调试"},
         {"pilot_checks.so","System Diagnostics","系统诊断"},
         {"pilot_raw.so","RAW File Type","RAW 文件类型"},
         {"pilot_fan.so","Fan Control","风扇控制"},
@@ -39,6 +41,9 @@ s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } la
         {"pilot_looks.so","Creative Looks","创意外观"},
         {"pilot_burst.so","Continuous Shooting","连拍"},
     };
+    if (!strcmp(g_mod_names[i],"pilot_sdb.so"))
+        snprintf(g_mod_titles[i],sizeof g_mod_titles[i],"%s",
+                 fx30_menu_text(g_mod_names[i],"Wireless Debug",g_menu_lang==PILOT_LANG_ZH));
     for (size_t j=0;j<sizeof labels/sizeof labels[0];j++)
         if (!strcmp(g_mod_names[i],labels[j].name))
             snprintf(g_mod_titles[i],sizeof g_mod_titles[i],"%s",g_menu_lang==PILOT_LANG_ZH ? labels[j].zh : labels[j].en);

@@ -1,14 +1,27 @@
 /* Render-time translations for the FX30 menu host. Never change registered options. */
 static const char *fx30_menu_text(const char *module, const char *value, int zh)
 {
-    if (!module || !value || (strcmp(module,"pilot_checks.so") &&
+    if (!module || !value) return value;
+    if (!strcmp(module,"pilot_sdb.so")) {
+        static const struct { const char *en, *cn; } sdb[] = {
+            {"Wireless Debug","无线调试"}, {"Remote Shell","远程 Shell"},
+            {"Debug Exec","调试模块执行"}, {"Remote Reboot","远程重启"},
+            {"WiFi Configuration","WiFi 配置"}, {"Restart Camera","重启相机"},
+            {"Restart now","立即重启"}
+        };
+        for (size_t i=0;i<sizeof sdb/sizeof sdb[0];++i)
+            if (option_text_matches(value,sdb[i].en,sdb[i].cn))
+                return zh ? sdb[i].cn : sdb[i].en;
+        return value;
+    }
+    if ((strcmp(module,"pilot_checks.so") &&
         strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_opengate.so") &&
         strcmp(module,"pilot_playback.so"))) return value;
     static const struct { const char *en, *cn; } entries[] = {
         {"Standard","标准模式"}, {"4K Open Gate","4K OpenGate"},
-        {"5.7K Open Gate (Beta)","5.7K OpenGate-测"},
-        {"HD Oversampling","1080P超采"}, {"Open Gate","全域读出"},
-        {"3:2 Screen on Next Open Gate","下次全域读出时显示 3:2"},
+        {"5.7K Open Gate","5.7K OpenGate"},
+        {"HD Oversampling","1080P超采"}, {"Video Mode","视频模式"}, {"Open Gate","全域读出"},
+        {"3:2 Playback","3:2回放"},
         {"Playback Status","回放状态"}, {"Playback blocked","回放已禁用"},
         {"Cold boot required","需冷启动"}, {"Decoder only","仅解码器"},
         {"Creative Look","创意外观"}, {"Check Look State","检查外观状态"},
@@ -24,7 +37,7 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         {"RAW Menu Slot","RAW 菜单槽位"}, {"ADC14 Selector Status","ADC14 选择器状态"},
         {"CP UIPC Bridge","CP UIPC 通信状态"}, {"Check","检查"}, {"Read","读取"},
         {"Restore","恢复"}, {"Log report","记录报告"}, {"10 min","10 分钟"},
-        {"ON","开"}, {"OFF","关"}, {"Off","已关闭"}, {"Busy","忙碌"},
+        {"ON","开"}, {"OFF","关"}, {"Off","已关闭"}, {"Busy","忙碌"}, {"Check again","再按查看"},
         {"Unknown","未知"}, {"Unavailable","不可用"}, {"Restore required","需要恢复"},
         {"Recovery required","需手动恢复"}, {"Starting","正在启动"}, {"Stopping","正在停止"},
         {"Sending","正在发送"}, {"Start failed","启动失败"}, {"Pair first","请先配对"},
@@ -59,6 +72,20 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
     PilotOptionText text=pilot_option_text(module,opt);
     int zh=g_menu_lang==PILOT_LANG_ZH;
     text.label=fx30_menu_text(module,text.label,zh);
+    if (module && !strcmp(module,"pilot_sdb.so") && opt && opt->kind==PILOT_UI_OPT_ENUM &&
+        option_text_matches(opt->label,"WiFi Configuration","WiFi 配置")) {
+        static const char *const en[]={"Default","Force wifi.conf","System Wi-Fi only"};
+        static const char *const cn[]={"默认","强制使用 wifi.conf","仅使用系统 Wi-Fi"};
+        const char *const *choices=option_localized_choices(opt,en,cn,3,g_menu_lang);
+        if (choices) text.choices=choices;
+    }
+    if (module && !strcmp(module,"pilot_opengate.so") && opt && opt->kind==PILOT_UI_OPT_ENUM &&
+        option_text_matches(opt->label,"Video Mode","视频模式")) {
+        static const char *const en[]={"Standard","4K Open Gate","5.7K Open Gate","HD Oversampling"};
+        static const char *const cn[]={"标准","4K OpenGate","5.7K OpenGate","1080P超采"};
+        const char *const *choices=option_localized_choices(opt,en,cn,4,g_menu_lang);
+        if (choices) text.choices=choices;
+    }
     if (module && !strcmp(module,"pilot_looks.so") && opt && opt->kind==PILOT_UI_OPT_ENUM) {
         static const char *const en[]={"Original","FL2/FL3","Fujifilm","Leica"};
         static const char *const cn[]={"原始外观","FL2/FL3","富士","徕卡"};

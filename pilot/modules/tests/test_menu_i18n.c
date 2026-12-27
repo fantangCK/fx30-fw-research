@@ -12,6 +12,15 @@ int main(void) {
     for (int i=0;i<4;i++) {
         int zh=i%2;
         g_menu_lang=zh?PILOT_LANG_ZH:PILOT_LANG_EN;
+        static const char *const wifi[]={"默认","强制使用 wifi.conf","仅使用系统 Wi-Fi"};
+        PilotUiOption sdb={.kind=PILOT_UI_OPT_ENUM,.label="WiFi 配置",.choices=wifi,.choice_count=3};
+        PilotOptionText w=fx30_option_text("pilot_sdb.so",&sdb);
+        assert(!strcmp(w.label,zh?"WiFi 配置":"WiFi Configuration"));
+        assert(!strcmp(w.choices[2],zh?"仅使用系统 Wi-Fi":"System Wi-Fi only"));
+        assert(!strcmp(fx30_menu_text("pilot_sdb.so","无线调试",zh),zh?"无线调试":"Wireless Debug"));
+        assert(!strcmp(fx30_menu_text("pilot_sdb.so","Remote Shell",zh),zh?"远程 Shell":"Remote Shell"));
+        assert(!strcmp(fx30_menu_text("pilot_sdb.so","立即重启",zh),zh?"立即重启":"Restart now"));
+        assert(sdb.choices==wifi && !strcmp(sdb.label,"WiFi 配置"));
         PilotOptionText t=fx30_option_text("pilot_looks.so",&look);
         assert(!strcmp(t.label,zh?"创意外观":"Creative Look"));
         assert(!strcmp(t.choices[2],zh?"富士":"Fujifilm"));

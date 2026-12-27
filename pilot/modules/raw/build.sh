@@ -15,19 +15,18 @@ TMP="$(mktemp -d /tmp/pilot-raw.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$(dirname "$OUT")"
+mode=${PILOT_RAW_NATIVE_ONLY:-2}
+[[ $mode == 2 || $mode == 1 ]] || { echo "Use 1 (native) or 2 (read-only monitor); legacy hook retired" >&2; exit 2; }
 "$CC" -std=c11 -O3 -march=armv8-a -mno-outline-atomics \
     -fno-stack-protector -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror \
-    -D"$MODEL_MACRO" \
+    -D"$MODEL_MACRO" -DPILOT_RAW_NATIVE_ONLY="$mode" \
     -I "$UPSTREAM/patch" -c "$ROOT/pilot_raw.c" \
     -o "$TMP/pilot_raw.o"
 
-"$CC" -std=c11 -O3 -march=armv8-a -mno-outline-atomics -fno-stack-protector \
-    -fPIC -fvisibility=hidden -Wall -Wextra -Werror -D"$MODEL_MACRO" \
-    -I "$UPSTREAM/patch" -c "$ROOT/adc14.c" -o "$TMP/adc14.o"
 "$CC" -shared -nostdlib -Wl,-soname,pilot_raw.so -Wl,--gc-sections \
     -Wl,--no-undefined -Wl,--no-as-needed -Wl,--build-id=none \
     -Wl,-z,max-page-size=0x1000 \
-    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_raw.o" "$TMP/adc14.o" \
+    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_raw.o" \
     -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
 
 "${AARCH64_STRIP:-aarch64-linux-gnu-strip}" --strip-unneeded "$OUT"

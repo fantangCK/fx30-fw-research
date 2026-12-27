@@ -541,7 +541,7 @@ static void read_state(PilotUiOption *o, void *user)
     pthread_mutex_unlock(&lock);
 }
 static PilotUiOption options[]={
-    {.label="3:2 Screen on Next Open Gate",.kind=PILOT_UI_OPT_BOOL,.value=1,.on_change=display_change},
+    {.label="3:2 Playback",.kind=PILOT_UI_OPT_BOOL,.value=1,.on_change=display_change},
     {.label="Playback Status",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=read_state},
 };
 __attribute__((visibility("default")))

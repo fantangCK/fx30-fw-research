@@ -57,7 +57,11 @@ printf '%s\n' '{"title_en":"System Diagnostics","title_zh":"系统诊断","descr
 printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Adds Always Off to Sony Fan Control.","description_zh":"增加始终关闭。"}' > modules/pilot_fan/config.json
 printf '%s\n' '{"title_en":"Playback and Display","title_zh":"回放与显示","description_en":"Open Gate playback and 3:2 display.","description_zh":"OG回放与显示。"}' > modules/pilot_playback/config.json
 mkdir -p modules/pilot_opengate modules/pilot_raw modules/pilot_burst
-printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Sony RAW menu with ADC14 linkage.","description_zh":"RAW与ADC14联动。"}' > modules/pilot_raw/config.json
+if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
+    printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Native RAW selection. ADC14 off.","description_zh":"原厂切换，ADC14联动关闭。"}' > modules/pilot_raw/config.json
+else
+    printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Native RAW; ADC14 monitoring only.","description_zh":"原厂切换，ADC14只读监测。"}' > modules/pilot_raw/config.json
+fi
 printf '%s\n' '{"title_en":"Continuous Shooting","title_zh":"连拍","description_en":"Sony burst speed menu.","description_zh":"连拍速度菜单。"}' > modules/pilot_burst/config.json
 printf '%s\n' '{"title_en":"Video Settings","title_zh":"视频设置","description_en":"Open Gate, Oversampling and recording settings.","description_zh":"OG与超采设置。"}' > modules/pilot_opengate/config.json
 
@@ -85,7 +89,7 @@ Required loader files (keep at /pilot/):
   pilot_menu_ui.so   menu host; load this first
 
 RAMFX-derived camera features:
-  pilot_raw.so       RAW file type menu with ADC14 linkage
+  pilot_raw.so       Native RAW selection; no ADC14 writes
   pilot_burst.so     continuous-drive speed menu
   pilot_cardspeed.so media-rate guard
   pilot_playback.so  Playback and Display
@@ -100,6 +104,9 @@ Other Pilot features:
 modules.meta.json is documentation for humans and tools; the camera ignores it.
 Do not copy QEMU-only files (modules.jsn, menuui.so, observer payloads) to a real SD card.
 TXT
+if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
+    echo 'RAW isolation build: original Sony selection, no ADC14 linkage or CP polling.' >> README.txt
+fi
 sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_opengate/config.json README.txt "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS
 echo "Pilot SD package complete: ${#files[@]} modules in $out"

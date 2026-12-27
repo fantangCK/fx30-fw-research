@@ -1,4 +1,5 @@
-/* pilot_raw — FX30 RAW File Type native-menu exposure + ADC14 event bridge.
+/* Device builds keep Sony callbacks. Legacy interception below is fixture-only.
+ * pilot_raw — FX30 RAW File Type native-menu exposure + ADC14 event bridge.
  *
  * The menu exposure part is the runtime equivalent of the QEMU-verified
  * three-slot static patch. Only 387 has a verified ADC14 bridge. The other
@@ -43,6 +44,11 @@ __asm__(".symver dlsym,dlsym@GLIBC_2.17");
 #endif
 
 PILOT_DECLARE_MODULE_MODEL();
+
+/* 1: native only; 2: native + read-only monitor. 0: host legacy fixtures. */
+#ifndef PILOT_RAW_NATIVE_ONLY
+#define PILOT_RAW_NATIVE_ONLY 2
+#endif
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -273,17 +279,63 @@ static int observe(void)
 }
 __attribute__((visibility("default")))
 int pilot_raw_status_v1(void) { return __atomic_load_n(&observed,__ATOMIC_ACQUIRE); }
+/* A single worker owns the snapshot. Never infer capture-idle from stable
+ * settings. Device builds have no verified FX30 still-capture interlock yet. */
+struct sync_state { struct raw_snapshot last; int valid, halted; };
+#if PILOT_RAW_NATIVE_ONLY == 2
+#include "adc14_read.h"
+static int sync_live(void) {
+    if (!g_api || !(g_api->feature_flags & PILOT_FEATURE_CP_MEMORY) || !g_api->cp_mem ||
+        g_api->cp_mem->struct_size < offsetof(PilotCpMemApi,write)) return -1;
+    return adc_selector_snapshot(g_api->cp_mem);
+}
+#else
+#define sync_live raw_adc_live
+#endif
+static int sync_tick(struct sync_state *w,int (*idle)(void),int (*apply)(unsigned))
+{
+    struct raw_snapshot s;
+    if (w->halted) return -4;
+    if (!sample(&s) || s.drive>1) { w->valid=0; return 0; }
+    if (!w->valid || w->last.raw!=s.raw || w->last.format!=s.format || w->last.drive!=s.drive) {
+        w->last=s; w->valid=1; return 0;
+    }
+    /* Single and continuous drive share the RAW target. Drive selection
+     * is not evidence that a burst has finished; idle remains mandatory. */
+    unsigned want=(s.format<=2 && (s.raw==0 || s.raw==1)) ? 4u : 3u;
+    int live=sync_live();
+    if (live!=3 && live!=4) { w->valid=0; return live==-2 ? -2 : -1; }
+    if (!same_context(&s,s.raw)) { w->valid=0; return 0; }
+    if (want && want!=(unsigned)live && idle && apply && idle()==1) {
+        if (!same_context(&s,s.raw) || idle()!=1) { w->valid=0; return 0; }
+        if (apply(want)!=1 || sync_live()!=(int)want || !same_context(&s,s.raw)) {
+            w->halted=1; return -4;
+        }
+        live=(int)want;
+    }
+    return (int)want*10+live;
+}
 static void *monitor(void *unused)
 {
     (void)unused;
+    struct sync_state w={0};
     unsigned delay=2;
+    int previous=-99;
+    struct raw_snapshot prev={0};
     for (;;) {
         sleep(delay);
         if (pthread_mutex_trylock(&g_bridge_lock)) continue;
-        int state=observe();
+        int state=PILOT_RAW_NATIVE_ONLY==2 ? sync_tick(&w,NULL,NULL) : observe();
         __atomic_store_n(&observed,state,__ATOMIC_RELEASE);
         pthread_mutex_unlock(&g_bridge_lock);
-        delay=state<0 ? (delay<16 ? delay*2 : 16) : 2;
+        if (PILOT_RAW_NATIVE_ONLY==2 && (state!=previous || (w.valid && state &&
+            (prev.raw!=w.last.raw || prev.drive!=w.last.drive || prev.format!=w.last.format)))) {
+            char line[120];
+            if (w.valid) snprintf(line,sizeof line,"ADC14_RO raw=%u format=%u drive=%u state=%d",w.last.raw,w.last.format,w.last.drive,state);
+            else snprintf(line,sizeof line,"ADC14_RO state=%d",state);
+            log_line(line); previous=state; prev=w.last;
+        }
+        delay=state<0 ? (delay<16 ? delay*2 : 16) : 1;
     }
     return NULL;
 }
@@ -382,7 +434,7 @@ PilotStatus pilot_module_init(const PilotApi *api)
         return PILOT_STATUS_UNSUPPORTED;
 
     g_api = api;
-    PilotStatus adc = raw_adc_init(api);
+    PilotStatus adc = PILOT_RAW_NATIVE_ONLY ? PILOT_STATUS_OK : raw_adc_init(api);
     if (adc != PILOT_STATUS_OK) {
         log_line("raw_bridge: inactive, no compatible CP backend");
         return adc == PILOT_STATUS_UNSUPPORTED ? PILOT_STATUS_OK : adc;
@@ -399,7 +451,7 @@ PilotStatus pilot_module_init(const PilotApi *api)
         if (api->memory_read(g_appfw+kGatesRaw[i].address,&value,1)!=PILOT_STATUS_OK || value!=0)
             return PILOT_STATUS_CONFLICT;
     }
-    int hook_rc = install_command_hook();
+    int hook_rc = PILOT_RAW_NATIVE_ONLY ? 0 : install_command_hook();
     if (hook_rc) {
         logf_line("raw_bridge: err=hook-install rc=%d", 0, hook_rc);
         return g_hook_active ? PILOT_STATUS_OK : PILOT_STATUS_SYSTEM;
@@ -431,14 +483,22 @@ PilotStatus pilot_module_init(const PilotApi *api)
     logf_line("raw_bridge: conflicts=%u cache_slots=%d",conflicts,cache);
     if (cache<0) {
         rollback_gates(patched_mask);
-        if (restore_command_hook()) return PILOT_STATUS_OK; /* Keep callback code mapped. */
+        if (!PILOT_RAW_NATIVE_ONLY && restore_command_hook()) return PILOT_STATUS_OK; /* Keep callback code mapped. */
         logf_line("raw_bridge: err=gate-patch failures=%d", 0, (int)hard_failures);
         return PILOT_STATUS_SYSTEM;
     }
 
+    if (PILOT_RAW_NATIVE_ONLY==1) {
+        log_line("raw_native: ready gates=15 Sony callbacks; ADC14 off");
+        return PILOT_STATUS_OK;
+    }
     pthread_t worker;
     if (pthread_create(&worker,NULL,monitor,NULL)) log_line("raw_bridge: monitor unavailable");
     else (void)pthread_detach(worker);
+    if (PILOT_RAW_NATIVE_ONLY==2) {
+        log_line("raw_native: Sony callbacks; ADC14 observe only");
+        return PILOT_STATUS_OK;
+    }
     logf_line("raw_bridge: ready gates=%d conflicts=%d",
               (unsigned)(count - hard_failures), (int)conflicts);
     return PILOT_STATUS_OK;

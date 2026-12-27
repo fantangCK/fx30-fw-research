@@ -1,3 +1,4 @@
+#define PILOT_RAW_NATIVE_ONLY 0
 #include "../raw/pilot_raw.c"
 #include <assert.h>
 
@@ -56,6 +57,47 @@ static void test_slots(void) {
     assert(secondary_read_only(0,0x0b,0,0,0,0,0,0)==0 && !target);
     steps=0;
 }
+static int sync_calls, allow_idle, fail_sync;
+static int idle(void) { return allow_idle; }
+static int apply(unsigned mode) {
+    ++sync_calls;
+    if (fail_sync) return -8;
+    state=mode;
+    return 1;
+}
+static void test_sync(void) {
+    struct sync_state w={0};
+    raw=1; state=3;
+    assert(sync_tick(&w,idle,apply)==0);
+    assert(sync_tick(&w,idle,apply)==43 && !sync_calls);
+    allow_idle=1;
+    assert(sync_tick(&w,idle,apply)==44 && sync_calls==1);
+    assert(sync_tick(&w,idle,apply)==44 && sync_calls==1);
+    state=3; /* CP reset with unchanged AP settings */
+    assert(sync_tick(&w,idle,apply)==44 && sync_calls==2);
+    drive=1; assert(sync_tick(&w,idle,apply)==0);
+    assert(sync_tick(&w,idle,apply)==44 && sync_calls==2);
+    state=3; allow_idle=0;
+    assert(sync_tick(&w,idle,apply)==43 && sync_calls==2);
+    allow_idle=1;
+    assert(sync_tick(&w,idle,apply)==44 && sync_calls==3);
+    raw=0; assert(!sync_tick(&w,idle,apply));
+    assert(sync_tick(&w,idle,apply)==44 && sync_calls==3);
+    raw=5; assert(!sync_tick(&w,idle,apply));
+    assert(sync_tick(&w,idle,apply)==33 && sync_calls==4);
+    raw=1; format=3; assert(!sync_tick(&w,idle,apply));
+    assert(sync_tick(&w,idle,apply)==33 && sync_calls==4);
+    format=1;drive=2; assert(!sync_tick(&w,idle,apply));
+    assert(!sync_tick(&w,idle,apply) && sync_calls==4);format=0;
+    mode=1; assert(!sync_tick(&w,idle,apply)); mode=0;drive=0;
+    raw=99; assert(!sync_tick(&w,idle,apply));raw=0;
+    state=2; assert(!sync_tick(&w,idle,apply));
+    assert(sync_tick(&w,idle,apply)==-2 && sync_calls==4);
+    state=3; fail_sync=1;sync_tick(&w,idle,apply);
+    assert(sync_tick(&w,idle,apply)==-4 && sync_calls==5);
+    assert(sync_tick(&w,idle,apply)==-4 && sync_calls==5);
+    raw=state=0;
+}
 int main(void)
 {
     test_slots();
@@ -70,6 +112,7 @@ int main(void)
     assert(record[1]==0xaa && record[2]==0x55 && record[3]==0xff);
     fx.set_raw=restore_raw; fx.mode=get_mode; fx.main_slot_visible=visible; fx.raw=get_raw;
     fx.drive=get_drive; fx.format=get_format; g_orig_cmd387=sony;
+    test_sync();
     assert(!pthread_mutex_lock(&g_bridge_lock));
     assert(!choose(11) && !target);
     pthread_mutex_unlock(&g_bridge_lock);

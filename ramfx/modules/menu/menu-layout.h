@@ -101,7 +101,7 @@ static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
 #endif
         {"Start Trace", ACT_INFO, 3, AV_ALWAYS},
         {"State", ACT_INFO, 4, AV_ALWAYS},
-        {"Speed", ACT_INFO, 5, AV_ALWAYS},
+        {"Highest Temp", ACT_INFO, 5, AV_ALWAYS},
     },
 #endif
     [LV_RESET] = {

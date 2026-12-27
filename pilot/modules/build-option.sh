@@ -5,7 +5,7 @@ case "$1" in fan|looks|playback|checks) name=$1;; *) exit 2;; esac
 out=${2:-$root/$name/build/pilot_$name.so}
 mkdir -p "$(dirname "$out")"
 extra=()
-if [[ $name == playback ]]; then extra=(-l:libpthread.so.0); fi
+if [[ $name == playback || $name == checks ]]; then extra=(-l:libpthread.so.0); fi
 "${AARCH64_CC:-aarch64-linux-gnu-gcc}" -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
   -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror -DPILOT_MODEL_FX30 \
   -I"$root/../upstream/patch" -I"$root/../upstream/modules/menu_ui" -shared -nostdlib \

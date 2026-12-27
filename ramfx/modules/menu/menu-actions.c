@@ -2,6 +2,7 @@
 extern const char *ramfx_hs200m_select(int mode);
 #include <string.h>
 #include <stddef.h>
+extern void ramfx_temperature_info(unsigned slot);
 /* Menu action dispatcher; feature work is delegated to module APIs. */
 uint32_t confirm(void *ctrl, void *event)
 {
@@ -66,6 +67,11 @@ uint32_t confirm(void *ctrl, void *event)
 #endif
 #ifdef RAMFX_DIAGNOSTICS
         if (cur_level==LV_DIAG && slot>=3) {
+            if (slot == 5) {
+                ramfx_temperature_info(slot);
+                force_repaint();
+                return 1;
+            }
             const char *notice=slot==3 ? pb_toggle_trace() : NULL;
             snapshot_labels();
             if (notice) snprintf(action_text[3],sizeof(action_text[3]),"%s",notice);

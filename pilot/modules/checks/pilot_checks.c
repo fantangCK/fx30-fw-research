@@ -196,11 +196,54 @@ static const char *adc_status_text(int status)
     default: return "Not active";
     }
 }
+#include <pthread.h>
+#include <stdatomic.h>
+#include "../raw/adc14_read.h"
+
+/* Native RAW has no monitor. Sample only on explicit request, never on the UI
+ * thread. Give fast reads one short display window; retain slower results. */
+enum { ADC_IDLE=0, ADC_BUSY=1 };
+static atomic_int probe_result;
+static int adc_snapshot(const PilotApi *api)
+{
+    if (!api || !(api->feature_flags & PILOT_FEATURE_CP_MEMORY) || !api->cp_mem ||
+        api->cp_mem->struct_size < offsetof(PilotCpMemApi,write)) return -1;
+    return adc_selector_snapshot(api->cp_mem);
+}
+static void *adc_worker(void *unused)
+{
+    (void)unused;
+    int status=adc_snapshot(diag_api);
+    char line[80];
+    snprintf(line,sizeof line,"ADC14_RO selector=%d",status);
+    if (pilot_log && pilot_log->print) pilot_log->print(line);
+    atomic_store(&probe_result,status);
+    return NULL;
+}
 static void adc_status(PilotUiOption *o,void *unused)
 {
     (void)unused;
     int (*get)(void)=(int (*)(void))dlsym(RTLD_DEFAULT,"pilot_raw_status_v1");
-    o->action_text=get ? adc_status_text(get()) : "RAW unavailable";
+    int cached=get ? get() : 0;
+    int status=atomic_load(&probe_result);
+    if (status==ADC_IDLE && cached) { o->action_text=adc_status_text(cached); return; }
+    o->action_text="Check again";
+    if (status==ADC_IDLE) {
+        if (!atomic_compare_exchange_strong(&probe_result,&status,ADC_BUSY)) return;
+        pthread_t thread;
+        if (pthread_create(&thread,NULL,adc_worker,NULL)) {
+            atomic_store(&probe_result,ADC_IDLE);
+            o->action_text="Start failed";
+            return;
+        }
+        pthread_detach(thread);
+        /* Never join a potentially blocked CP transfer on the menu thread. */
+        for (int i=0;i<20 && atomic_load(&probe_result)==ADC_BUSY;++i) usleep(1000);
+        status=atomic_load(&probe_result);
+    }
+    if (status!=ADC_BUSY && status!=ADC_IDLE &&
+        atomic_compare_exchange_strong(&probe_result,&status,ADC_IDLE))
+        o->action_text=status==3 ? "Stock" : status==4 ? "A000" : adc_status_text(status);
 }
 
 /* CP UIPC capability is a runtime property, not inferred from successful DMA reads.
