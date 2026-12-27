@@ -16,17 +16,26 @@ trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$(dirname "$OUT")"
 mode=${PILOT_RAW_NATIVE_ONLY:-2}
-[[ $mode == 2 || $mode == 1 ]] || { echo "Use 1 (native) or 2 (read-only monitor); legacy hook retired" >&2; exit 2; }
+[[ $mode == 2 || $mode == 1 || $mode == 3 ]] || { echo "Use 1 (native), 2 (read-only monitor), or 3 (write-enabled monitor); legacy hook retired" >&2; exit 2; }
 "$CC" -std=c11 -O3 -march=armv8-a -mno-outline-atomics \
     -fno-stack-protector -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror \
     -D"$MODEL_MACRO" -DPILOT_RAW_NATIVE_ONLY="$mode" \
     -I "$UPSTREAM/patch" -c "$ROOT/pilot_raw.c" \
     -o "$TMP/pilot_raw.o"
 
+objects=("$TMP/pilot_raw.o")
+if [[ $mode == 3 ]]; then
+    "$CC" -std=c11 -O3 -march=armv8-a -mno-outline-atomics \
+        -fno-stack-protector -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Werror \
+        -D"$MODEL_MACRO" -I "$UPSTREAM/patch" -c "$ROOT/adc14.c" \
+        -o "$TMP/adc14.o"
+    objects+=("$TMP/adc14.o")
+fi
+
 "$CC" -shared -nostdlib -Wl,-soname,pilot_raw.so -Wl,--gc-sections \
     -Wl,--no-undefined -Wl,--no-as-needed -Wl,--build-id=none \
     -Wl,-z,max-page-size=0x1000 \
-    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_raw.o" \
+    -L"$SYSROOT/lib" -o "$OUT" "${objects[@]}" \
     -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
 
 "${AARCH64_STRIP:-aarch64-linux-gnu-strip}" --strip-unneeded "$OUT"

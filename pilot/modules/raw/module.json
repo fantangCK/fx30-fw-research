@@ -1,7 +1,7 @@
 {
   "name": "raw",
-  "description": "FX30 RAW File Type menu (Uncompressed/Lossless/Compressed) exposure, native 0x387 slot with integrated ADC14 linkage",
-  "version": "0.1.0",
+  "description": "FX30 RAW File Type menu (Uncompressed/Lossless/Compressed) exposure, native 0x387 slot with configurable ADC14 linkage",
+  "version": "0.2.0",
   "abi": 2,
   "devices": [
     "fx30"

@@ -59,6 +59,8 @@ printf '%s\n' '{"title_en":"Playback and Display","title_zh":"回放与显示","
 mkdir -p modules/pilot_opengate modules/pilot_raw modules/pilot_burst
 if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
     printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Native RAW selection. ADC14 off.","description_zh":"原厂切换，ADC14联动关闭。"}' > modules/pilot_raw/config.json
+elif [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 3 ]]; then
+    printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Native RAW; ADC14 write sync.","description_zh":"原厂切换；ADC14写入联动。"}' > modules/pilot_raw/config.json
 else
     printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Native RAW; ADC14 monitoring only.","description_zh":"原厂切换，ADC14只读监测。"}' > modules/pilot_raw/config.json
 fi
@@ -89,7 +91,7 @@ Required loader files (keep at /pilot/):
   pilot_menu_ui.so   menu host; load this first
 
 RAMFX-derived camera features:
-  pilot_raw.so       Native RAW selection; no ADC14 writes
+  pilot_raw.so       Native RAW selection
   pilot_burst.so     continuous-drive speed menu
   pilot_cardspeed.so media-rate guard
   pilot_playback.so  Playback and Display
@@ -106,6 +108,10 @@ Do not copy QEMU-only files (modules.jsn, menuui.so, observer payloads) to a rea
 TXT
 if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
     echo 'RAW isolation build: original Sony selection, no ADC14 linkage or CP polling.' >> README.txt
+elif [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 3 ]]; then
+    echo 'RAW write-sync build: ADC14 selector writes enabled for stable still-mode RAW state.' >> README.txt
+else
+    echo 'RAW monitor build: ADC14 selector is read-only.' >> README.txt
 fi
 sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_opengate/config.json README.txt "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS

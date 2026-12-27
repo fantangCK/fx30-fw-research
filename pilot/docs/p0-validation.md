@@ -138,3 +138,16 @@ cc -Wall -Werror pilot/modules/tests/test_guard57.c -o /tmp/guard57
 - 在任何修复部署前，不要再次点击 `CP UIPC Probe` 或 `ADC14 Echo Write Test`。
 
 建议修复方向（尚未部署）：按 A7C2 的方式修正 FX30 handler 对 `osal_msg_size` 的调用。最小二进制补丁可把 `0xB797C2` 的 4 字节替换为 `ldr r3,[pc,#0x254]; blx r3`（`95 4b 98 47`），并在 handler 末尾现有零填充 `0xB79A18` 放入 literal `0x00B369D3`（`d3 69 b3 00`）；这样以 Thumb bit=1 间接跳转到真正入口 `0x00B369D2`。该修复仍必须先离线重建指纹、host 反汇编验证、更新模块 foreign 判断，再按正规 CP 备份/写入/断电流程处理；不得用 ADC14 或框架 cp_mem 的 UIPC 路径循环修复自身。
+
+
+## 2026-12-27 RAW ADC14 write-sync 部署（用户明确要求，待真机验收）
+
+前置证据边界：用户提供的 SDB 只读结果显示真机 `0x00B797C2` 已为修复后的 `95 4b 98 47`，且 UIPC 状态槽曾有 `magic=0x50544348 / cp_result=0` 的成功回执。这支持 handler 修复已生效，但仍不是完整拍摄写入链验收。本文档编写时主机到 `10.243.206.2:5555` 能建立 TCP 连接却在读取 AUTH banner 前被关闭，本轮未能独立复核 CP 状态。
+
+实现：`pilot_raw` 新增构建模式 `PILOT_RAW_NATIVE_ONLY=3`，保留原厂 Sony 菜单回调，不恢复旧 command hook；后台 monitor 在稳定 still-mode 快照后执行 ADC14 selector 联动。目标策略按 RAMFX 正式版：Uncompressed/Lossless 且 RAW 输出在 Single 或 Continuous 下目标 A000；Compressed 或非 RAW 输出目标 Stock。`drive>1` 的 timer/unknown/other 状态仍只观察不写。写入前重新采样上下文、检查 selector live probe、要求 runtime UIPC ready，mixed/foreign 拒绝；两个 selector 以同一 UIPC v4 batch 写入，失败不盲目重试，uncertain/失败后 sync worker latch 停止。
+
+验证：`bash pilot/modules/tests/run.sh` 全部通过；新增 `test_raw_syncwrite` 覆盖写入联动、Continuous 与 Single 的 A000 目标一致性、Compressed 恢复 Stock、foreign/mixed 拒绝和错误后 halt。AArch64 产物 18,040 B，SHA256 `d160c1e096dda5ee3232d56f3d82cadc38965b9742a4b5407157f7a05846aa3a`，最高 GLIBC `2.17`，无 TEXTREL，导出 `pilot_adc14_change/probe`。
+
+部署：写前完整备份 `pilot/local/sd-backups/raw-write-sync-20261227-225738/pilot`；候选原件保存在 `pilot/local/raw-write-sync/pilot_raw.so`。已覆盖 `G:\pilot\pilot_raw.so`，卡上哈希与候选文件 cmp 一致；`modules/pilot_raw/config.json` 更新为 ADC14 write sync，卡上 `SHA256SUMS` 的 `pilot_raw.so` 与该 config 两行已同步。未改动 OG/OS/CL、modules.json 或 SDB 配置。
+
+风险与验收边界：此版本仍然没有真实 shutter/capture interlock，稳定设置采样不是拍摄空闲证明；与框架 `cp_mem` 内部写操作的全局串行化也未证明。后台写入按用户明确要求和 RAMFX parity 启用。首次真机验收应在拍照待机、无半按、无录像/回放/传输时冷启动后检查 `modules/pilot_raw/module.log` 是否出现 `raw_native: Sony callbacks; ADC14 write sync` 与 `ADC14_RW ... state=44`；随后再做 Compressed↔Lossless 对照。若重启、状态 negative、`raw_sync: write failed` 或 selector foreign/mixed，立即停止并恢复备份中的 `pilot_raw.so`、config 与 SHA256SUMS。A000/Stock selector 生效不等于最终 ARW 位深已验收。

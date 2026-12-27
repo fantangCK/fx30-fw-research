@@ -45,7 +45,8 @@ __asm__(".symver dlsym,dlsym@GLIBC_2.17");
 
 PILOT_DECLARE_MODULE_MODEL();
 
-/* 1: native only; 2: native + read-only monitor. 0: host legacy fixtures. */
+/* 1: native only; 2: native + read-only monitor;
+ * 3: native + write-enabled monitor. 0: host legacy fixtures. */
 #ifndef PILOT_RAW_NATIVE_ONLY
 #define PILOT_RAW_NATIVE_ONLY 2
 #endif
@@ -263,7 +264,7 @@ static int same_context(const struct raw_snapshot *s,uint32_t value)
 /* Observe only. No background CP writes while capture-idle is unproven.
  * Cached status avoids doing CP transfers from the diagnostics UI thread. */
 static int observed;
-static int observe(void)
+static __attribute__((unused)) int observe(void)
 {
     struct raw_snapshot s;
     if (recovery_required) return -4;
@@ -292,7 +293,36 @@ static int sync_live(void) {
 #else
 #define sync_live raw_adc_live
 #endif
-static int sync_tick(struct sync_state *w,int (*idle)(void),int (*apply)(unsigned))
+
+#if PILOT_RAW_NATIVE_ONLY == 3
+/* RAMFX parity gate.  This is not a shutter/capture interlock: it re-reads
+ * the live still-mode context immediately before the paired selector write.
+ * Target selection inside sync_tick remains authoritative: uncompressed and
+ * lossless RAW request A000 in single or continuous drive; compressed and
+ * non-RAW formats request Stock. */
+static int sync_write_gate(void)
+{
+    struct raw_snapshot s;
+    return sample(&s);
+}
+
+static int sync_write_apply(unsigned mode)
+{
+    const char *stage = NULL;
+    int site = -1, status = 0;
+    int rc = raw_adc_change_report(mode, &stage, &site, &status);
+    if (rc != 1) {
+        char detail[160];
+        snprintf(detail, sizeof detail,
+                 "raw_sync: write failed target=%u stage=%s site=%d status=%d rc=%d",
+                 mode, stage ? stage : "?", site, status, rc);
+        log_line(detail);
+    }
+    return rc;
+}
+#endif
+
+static __attribute__((unused)) int sync_tick(struct sync_state *w,int (*idle)(void),int (*apply)(unsigned))
 {
     struct raw_snapshot s;
     if (w->halted) return -4;
@@ -325,14 +355,22 @@ static void *monitor(void *unused)
     for (;;) {
         sleep(delay);
         if (pthread_mutex_trylock(&g_bridge_lock)) continue;
-        int state=PILOT_RAW_NATIVE_ONLY==2 ? sync_tick(&w,NULL,NULL) : observe();
+#if PILOT_RAW_NATIVE_ONLY == 3
+        int state=sync_tick(&w,sync_write_gate,sync_write_apply);
+#elif PILOT_RAW_NATIVE_ONLY == 2
+        int state=sync_tick(&w,NULL,NULL);
+#else
+        int state=observe();
+#endif
         __atomic_store_n(&observed,state,__ATOMIC_RELEASE);
         pthread_mutex_unlock(&g_bridge_lock);
-        if (PILOT_RAW_NATIVE_ONLY==2 && (state!=previous || (w.valid && state &&
+        if ((PILOT_RAW_NATIVE_ONLY==2 || PILOT_RAW_NATIVE_ONLY==3) &&
+            (state!=previous || (w.valid && state &&
             (prev.raw!=w.last.raw || prev.drive!=w.last.drive || prev.format!=w.last.format)))) {
+            const char *tag=PILOT_RAW_NATIVE_ONLY==3 ? "ADC14_RW" : "ADC14_RO";
             char line[120];
-            if (w.valid) snprintf(line,sizeof line,"ADC14_RO raw=%u format=%u drive=%u state=%d",w.last.raw,w.last.format,w.last.drive,state);
-            else snprintf(line,sizeof line,"ADC14_RO state=%d",state);
+            if (w.valid) snprintf(line,sizeof line,"%s raw=%u format=%u drive=%u state=%d",tag,w.last.raw,w.last.format,w.last.drive,state);
+            else snprintf(line,sizeof line,"%s state=%d",tag,state);
             log_line(line); previous=state; prev=w.last;
         }
         delay=state<0 ? (delay<16 ? delay*2 : 16) : 1;
@@ -434,7 +472,8 @@ PilotStatus pilot_module_init(const PilotApi *api)
         return PILOT_STATUS_UNSUPPORTED;
 
     g_api = api;
-    PilotStatus adc = PILOT_RAW_NATIVE_ONLY ? PILOT_STATUS_OK : raw_adc_init(api);
+    PilotStatus adc = (PILOT_RAW_NATIVE_ONLY==0 || PILOT_RAW_NATIVE_ONLY==3) ?
+                      raw_adc_init(api) : PILOT_STATUS_OK;
     if (adc != PILOT_STATUS_OK) {
         log_line("raw_bridge: inactive, no compatible CP backend");
         return adc == PILOT_STATUS_UNSUPPORTED ? PILOT_STATUS_OK : adc;
@@ -497,6 +536,10 @@ PilotStatus pilot_module_init(const PilotApi *api)
     else (void)pthread_detach(worker);
     if (PILOT_RAW_NATIVE_ONLY==2) {
         log_line("raw_native: Sony callbacks; ADC14 observe only");
+        return PILOT_STATUS_OK;
+    }
+    if (PILOT_RAW_NATIVE_ONLY==3) {
+        log_line("raw_native: Sony callbacks; ADC14 write sync");
         return PILOT_STATUS_OK;
     }
     logf_line("raw_bridge: ready gates=%d conflicts=%d",
