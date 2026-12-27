@@ -106,14 +106,16 @@ def send_touch(vm, phase, x, y):
         f"test ! -e {TOUCH_REQUEST} && "
         f"printf '%s\\n' '{phase} {x} {y}' > {TOUCH_REQUEST}.new && "
         f"mv {TOUCH_REQUEST}.new {TOUCH_REQUEST} && "
-        f"(for i in 1 2 3 4 5 6 7 8 9 10; do "
+        f"(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do "
         f"test ! -e {TOUCH_REQUEST} && exit 0; sleep 0.1; done; "
         f"test ! -e {TOUCH_REQUEST} || {{ rm -f {TOUCH_REQUEST}; exit 1; }} )"
     )
     try:
-        _, rc = vm.run(command, timeout=4)
+        _, rc = vm.run(command, timeout=6)
         if rc:
             print('TOUCH_FAILED', phase, x, y, 'rc', rc, flush=True)
+        elif phase != 'ping':
+            print('TOUCH_CONSUMED', phase, x, y, flush=True)
         return rc == 0
     except (OSError, RuntimeError, TimeoutError) as exc:
         print('TOUCH_FAILED', phase, x, y, exc, flush=True)
@@ -422,6 +424,7 @@ def main():
         next_touch_probe = 0
         touch_was_ready = False
         touch_probe_failures = 0
+        touch_active = False
         next_frame = 0
         while True:
             if web and vm.proc.poll() is not None:
@@ -445,7 +448,8 @@ def main():
                 web.capture(vm)
                 next_frame = time.monotonic() + 0.12
             if web and not crashed:
-                if time.monotonic() >= next_touch_probe:
+                if (time.monotonic() >= next_touch_probe and not touch_active and
+                        web.touch_pending.empty()):
                     was_ready = web.touch_ready
                     try:
                         _, rc = vm.run('test -f /tmp/fx30-touch.ready', timeout=4)
@@ -476,16 +480,30 @@ def main():
                     pass
                 else:
                     ok = send_touch(vm, *touch)
+                    if ok:
+                        if touch[0] == 'down':
+                            touch_active = True
+                        elif touch[0] in ('up', 'cancel'):
+                            touch_active = False
+                        web.touch_active = touch_active
                     if not ok:
+                        # A failed terminal is ambiguous over the serial transport. Make one
+                        # semantic recovery attempt, then clear host state; the guest timeout is
+                        # the final backstop. Do not keep replaying the gesture blindly.
+                        if touch_active or touch[0] in ('up', 'cancel'):
+                            recovered = send_touch(vm, 'cancel', touch[1], touch[2])
+                            print('TOUCH_CANCEL_RECOVERY', 'ok' if recovered else 'failed', flush=True)
+                        touch_active = False
+                        web.touch_active = False
                         web.touch_ready = False
                         next_touch_probe = time.monotonic() + 2
-                        web.touch_result = '相机界面未响应触控，正在重新检测'
+                        web.touch_result = '相机界面未响应触控，手势已清空'
                         while True:
                             try:
                                 web.touch_pending.get_nowait()
                             except Empty:
                                 break
-                    elif touch[0] == 'up':
+                    elif touch[0] in ('up', 'cancel'):
                         web.touch_result = f'触控已发送 ({touch[1]}, {touch[2]})'
                     next_frame = 0
                 try:

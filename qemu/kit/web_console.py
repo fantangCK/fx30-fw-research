@@ -53,8 +53,9 @@ class WebConsole:
         self.run = run
         self.keys = keys
         self.pending = Queue(maxsize=1)
-        self.touch_pending = Queue(maxsize=8)
+        self.touch_pending = Queue(maxsize=32)
         self.touch_ready = False
+        self.touch_active = False
         self.touch_result = ''
         self.phase = 'booting'
         self.result = ''
@@ -91,6 +92,38 @@ class WebConsole:
         self.frame = (self.frame[0] + 1, png)
         self.previous_ppm = data
 
+    def put_touch(self, event):
+        """Enqueue a touch event, coalescing moves and prioritizing release.
+
+        HTTP handler threads are producers and navdriver is the only consumer.
+        A terminal event must not be trapped behind stale drag samples.
+        """
+        queue = self.touch_pending
+        phase = event[0]
+        with queue.mutex:
+            if phase in ('up', 'cancel'):
+                kept = [item for item in queue.queue if item[0] != 'move']
+                dropped = len(queue.queue) - len(kept)
+                queue.queue.clear()
+                queue.queue.extend(kept)
+                queue.unfinished_tasks = max(0, queue.unfinished_tasks - dropped)
+            if len(queue.queue) >= queue.maxsize:
+                if phase not in ('up', 'cancel'):
+                    raise Full
+                for item in list(queue.queue):
+                    if item[0] == 'move':
+                        queue.queue.remove(item)
+                        queue.unfinished_tasks = max(0, queue.unfinished_tasks - 1)
+                        break
+                else:
+                    raise Full
+            if phase == 'move' and queue.queue and queue.queue[-1][0] == 'move':
+                queue.queue[-1] = event
+            else:
+                queue.queue.append(event)
+                queue.unfinished_tasks += 1
+            queue.not_empty.notify()
+
     def capture(self, vm):
         if monotonic() - self.last_frame_request > 3:
             return
@@ -114,7 +147,8 @@ class WebConsole:
         return {'phase': self.phase, 'result': self.result, 'logs': logs,
                 'pilot_menu': os.environ.get('FX30_WEB_PILOT') == '1',
                 'menu_swipe': os.environ.get('FX30_MENU_SWIPE', os.environ.get('FX30_RAMFX_MENU_SWIPE')) == '1',
-                'touch_ready': self.touch_ready, 'touch_result': self.touch_result}
+                'touch_ready': self.touch_ready, 'touch_active': self.touch_active,
+                'touch_result': self.touch_result}
 
     def handler(self):
         console = self
@@ -192,7 +226,7 @@ class WebConsole:
                         queue = console.pending
                     else:
                         phase, x, y = (payload.get(field) for field in ('phase', 'x', 'y'))
-                        if phase not in ('down', 'move', 'up'):
+                        if phase not in ('down', 'move', 'up', 'cancel'):
                             raise ValueError
                         if type(x) is not int or type(y) is not int or not (0 <= x < 640 and 0 <= y < 480):
                             raise ValueError
@@ -201,11 +235,16 @@ class WebConsole:
                 except (ValueError, UnicodeError):
                     self.respond(400)
                     return
-                if console.phase != 'ready' or (self.path == '/api/touch' and not console.touch_ready):
+                terminal_touch = self.path == '/api/touch' and event[0] in ('up', 'cancel')
+                if console.phase != 'ready' or (
+                        self.path == '/api/touch' and not console.touch_ready and not terminal_touch):
                     self.respond(409)
                     return
                 try:
-                    queue.put_nowait(event)
+                    if self.path == '/api/touch':
+                        console.put_touch(event)
+                    else:
+                        queue.put_nowait(event)
                 except Full:
                     self.respond(429)
                 else:

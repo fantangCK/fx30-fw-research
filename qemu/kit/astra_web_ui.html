@@ -362,12 +362,16 @@
 
     let ready = false;
     let touchReady = false;
+    let nativeTouchReady = false;
     let menuSwipe = false;
     let pilotMenu = false;
     let swipeStart = null;
     let pointerId = null;
     let lastPoint = null;
+    let captureActive = false;
+    let gestureOpen = false;
     let sendingTouch = false;
+    let lastMoveQueuedAt = 0;
     const touchEvents = [];
     let tag = '';
     let frameUrl = '';
@@ -407,37 +411,66 @@
       return {x: Math.max(0, Math.min(x, 639)), y: Math.max(0, Math.min(y, 479))};
     }
 
+    function resetGestureState() {
+      if (pointerId !== null && captureActive) {
+        try { frame.releasePointerCapture(pointerId); } catch {}
+      }
+      pointerId = null;
+      captureActive = false;
+      gestureOpen = false;
+      lastPoint = null;
+      swipeStart = null;
+      marker.hidden = true;
+    }
+
+    async function postTouch(event) {
+      const attempts = event.phase === 'move' ? 1 : 10;
+      let response = null;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        response = await fetch('/api/touch', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(event),
+          keepalive: event.phase === 'up' || event.phase === 'cancel'
+        });
+        if (response.status !== 429) return response;
+        if (event.phase === 'move') return response;
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+      return response;
+    }
+
     async function drainTouch() {
       if (sendingTouch) return;
       sendingTouch = true;
       try {
         while (touchEvents.length) {
           const event = touchEvents.shift();
-          let response;
-          for (let attempt = 0; attempt < 20; attempt++) {
-            response = await fetch('/api/touch', {
-              method: 'POST',
-              headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify(event),
-              keepalive: event.phase === 'up'
-            });
-            if (response.status !== 429 || event.phase === 'move') break;
-            await new Promise(resolve => setTimeout(resolve, 100));
-          }
-          if (!response.ok && !(response.status === 429 && event.phase === 'move')) {
-            throw new Error('Touch unavailable');
+          const response = await postTouch(event);
+          if (!response.ok) {
+            if (response.status === 429 && event.phase === 'move') continue;
+            throw new Error('HTTP ' + response.status);
           }
         }
-      } catch {
+      } catch (error) {
+        /* A dropped request must not leave the browser or guest logically pressed.
+         * Clear the local gesture; a later down is still valid and the guest also
+         * has its own timeout release. */
         touchEvents.length = 0;
-        touchReadout.textContent = '触控发送失败';
+        resetGestureState();
+        touchReadout.textContent = '触控发送失败，手势已清空 (' + error.message + ')';
       } finally {
         sendingTouch = false;
       }
     }
 
     function queueTouch(phase, point) {
+      if (!point) return;
       const event = {phase, ...point};
+      if (phase === 'up' || phase === 'cancel') {
+        for (let i = touchEvents.length - 1; i >= 0; i--)
+          if (touchEvents[i].phase === 'move') touchEvents.splice(i, 1);
+      }
       if (phase === 'move' && touchEvents.at(-1)?.phase === 'move') {
         touchEvents[touchEvents.length - 1] = event;
       } else {
@@ -464,47 +497,81 @@
       frame.addEventListener(name, () => { marker.hidden = true; });
     }
 
+    function swipeFallbackActive() {
+      return menuSwipe && !nativeTouchReady;
+    }
+
+    function finishGesture(name, event) {
+      if (event.pointerId !== pointerId) return;
+      const point = name === 'pointerup' ? (lcdPoint(event, true) || lastPoint) : lastPoint;
+      const swipe = swipeStart;
+      const id = pointerId;
+      pointerId = null;
+      gestureOpen = false;
+      swipeStart = null;
+      lastPoint = null;
+      if (captureActive) {
+        try { frame.releasePointerCapture(id); } catch {}
+      }
+      captureActive = false;
+      marker.hidden = true;
+      if (!swipe) {
+        queueTouch(name === 'pointerup' ? 'up' : 'cancel', point || {x: 320, y: 240});
+        return;
+      }
+      if (name !== 'pointerup' || !point) return;
+      const dx = point.x - swipe.x;
+      const dy = point.y - swipe.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) {
+        sendKey(pilotMenu && point.x >= 500 && point.y >= 425 ? 'MENU' : 'ENTER');
+      } else if (Math.abs(dx) > Math.abs(dy)) {
+        sendKey(dx < 0 ? 'RIGHT' : 'LEFT');
+      } else {
+        sendKey(dy < 0 ? 'DOWN' : 'UP');
+      }
+    }
+
     frame.addEventListener('pointerdown', event => {
-      if (!touchReady || !frameUrl || pointerId !== null || event.button !== 0 ||
-          touchEvents.some(pending => pending.phase === 'up')) return;
+      if (!touchReady || !frameUrl || pointerId !== null || event.button !== 0) return;
       const point = lcdPoint(event);
       if (!point) return;
       event.preventDefault();
-      frame.setPointerCapture(event.pointerId);
+      captureActive = false;
+      try {
+        frame.setPointerCapture(event.pointerId);
+        captureActive = frame.hasPointerCapture(event.pointerId);
+      } catch {}
       pointerId = event.pointerId;
+      gestureOpen = true;
       lastPoint = point;
-      if (menuSwipe) swipeStart = point;
+      lastMoveQueuedAt = 0;
+      if (swipeFallbackActive()) swipeStart = point;
       else queueTouch('down', point);
     });
     frame.addEventListener('pointermove', event => {
-      if (event.pointerId !== pointerId) return;
+      if (event.pointerId !== pointerId || !gestureOpen) return;
       const point = lcdPoint(event, true);
       if (!point || (point.x === lastPoint.x && point.y === lastPoint.y)) return;
       lastPoint = point;
-      if (!swipeStart) queueTouch('move', point);
+      if (swipeStart) return;
+      const now = performance.now();
+      if (now - lastMoveQueuedAt < 28) return;
+      lastMoveQueuedAt = now;
+      queueTouch('move', point);
     });
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      frame.addEventListener(name, event => {
-        if (event.pointerId !== pointerId) return;
-        pointerId = null;
-        const point = name === 'pointerup' ? (lcdPoint(event, true) || lastPoint) : lastPoint;
-        if (!swipeStart) {
-          queueTouch('up', point);
-          return;
-        }
-        const dx = point.x - swipeStart.x;
-        const dy = point.y - swipeStart.y;
-        swipeStart = null;
-        if (name !== 'pointerup') return;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) {
-          sendKey(pilotMenu && point.x >= 500 && point.y >= 425 ? 'MENU' : 'ENTER');
-        } else if (Math.abs(dx) > Math.abs(dy)) {
-          sendKey(dx < 0 ? 'RIGHT' : 'LEFT');
-        } else {
-          sendKey(dy < 0 ? 'DOWN' : 'UP');
-        }
-      });
+      frame.addEventListener(name, event => finishGesture(name, event));
     }
+    frame.addEventListener('pointerleave', event => {
+      if (event.pointerId === pointerId && !captureActive) finishGesture('pointercancel', event);
+    });
+    function cancelActiveGesture() {
+      if (pointerId !== null) finishGesture('pointercancel', {pointerId});
+    }
+    window.addEventListener('blur', cancelActiveGesture);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) cancelActiveGesture();
+    });
 
     buttons.forEach(button => button.addEventListener('click', () => sendKey(button.dataset.key)));
     document.addEventListener('keydown', event => {
@@ -549,9 +616,11 @@
         setPhase(state.phase);
         menuSwipe = state.menu_swipe;
         pilotMenu = state.pilot_menu;
-        touchReady = ready && (menuSwipe || state.touch_ready);
+        nativeTouchReady = Boolean(state.touch_ready);
+        touchReady = ready && (nativeTouchReady || menuSwipe);
         frame.classList.toggle('touch-ready', touchReady);
-        touchReadout.textContent = touchReady ? (menuSwipe ? '滑动导航，轻点确认' : state.touch_result || '可点击或拖动 LCD') :
+        touchReadout.textContent = touchReady ?
+          (nativeTouchReady ? state.touch_result || '可点击或拖动 LCD' : '滑动导航，轻点确认') :
           (ready ? state.touch_result || 'Guest 触控未就绪' : '等待触控就绪');
         if (state.result !== previousResult) {
           keyReadout.textContent = state.result;

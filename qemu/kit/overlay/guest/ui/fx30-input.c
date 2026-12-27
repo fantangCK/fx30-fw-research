@@ -272,7 +272,6 @@ static int consume_request(const char *path) {
     return 1;
 }
 
-#ifndef FX30_INPUT_SELFTEST
 /* Called on the firmware UI thread before its normal processEvent pass. */
 static const char touch_path[] = "/tmp/fx30-touch.request";
 typedef void (*widget_update_fn)(void *);
@@ -293,22 +292,79 @@ static void resolve_widget_symbols(void) {
     dlclose(lib);
 }
 
-static __thread uint64_t touch_deadline;
+#define TOUCH_TIMEOUT_MS 30000ull
+/* Touch requests are process-global even if more than one appFw thread reaches
+ * updateCurrentTime. Serialize the gesture so down/move/up cannot split across
+ * per-thread instances. */
+static uint64_t touch_deadline;
+static pthread_mutex_t touch_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned touch_missing_logged;
 
+static unsigned widget_symbols_missing(void) {
+    unsigned missing = 0;
+    if (!widget_update) missing |= 1u;
+    if (!widget_move) missing |= 2u;
+    if (!widget_press) missing |= 4u;
+    if (!widget_release) missing |= 8u;
+    if ((missing & 1u) && !(touch_missing_logged & 1u))
+        fprintf(stderr, "TOUCH_SYMBOLS_MISSING symbol=updateCurrentTime\n");
+    if ((missing & 2u) && !(touch_missing_logged & 2u))
+        fprintf(stderr, "TOUCH_SYMBOLS_MISSING symbol=postMouseMove\n");
+    if ((missing & 4u) && !(touch_missing_logged & 4u))
+        fprintf(stderr, "TOUCH_SYMBOLS_MISSING symbol=postMousePress\n");
+    if ((missing & 8u) && !(touch_missing_logged & 8u))
+        fprintf(stderr, "TOUCH_SYMBOLS_MISSING symbol=postMouseRelease\n");
+    touch_missing_logged |= missing;
+    return missing;
+}
+
+static int touch_api_available(void) {
+    return !(widget_symbols_missing() & (2u | 4u | 8u));
+}
+
+/* Caller must hold touch_lock. The widget methods are enqueue-style void
+ * callbacks; the log means injection into WidgetSystem, not UI acceptance. */
 static void dispatch_touch(void *widget, const char *phase, int x, int y, uint64_t now) {
+    if (!touch_api_available()) return;
+    if (!strcmp(phase, "ping")) return;
     if (!strcmp(phase, "down")) {
-        if (touch_deadline) widget_release(widget, 0, 1, &now);
-        widget_move(widget, 0, x, y, &now);
+        if (touch_deadline) {
+            widget_release(widget, 0, 1, &now);
+            fprintf(stderr, "TOUCH_CANCEL reason=restart\n");
+        }
+        widget_move(widget, 0, (int16_t)x, (int16_t)y, &now);
         widget_press(widget, 0, 1, &now);
-        touch_deadline = now + 30000;
-    } else if (touch_deadline && !strcmp(phase, "move")) {
-        widget_move(widget, 0, x, y, &now);
-        touch_deadline = now + 30000;
-    } else if (touch_deadline && !strcmp(phase, "up")) {
-        widget_move(widget, 0, x, y, &now);
+        touch_deadline = now + TOUCH_TIMEOUT_MS;
+        fprintf(stderr, "TOUCH_DOWN x=%d y=%d\n", x, y);
+    } else if (!strcmp(phase, "move")) {
+        if (!touch_deadline) {
+            fprintf(stderr, "TOUCH_MOVE x=%d y=%d ignored=not-active\n", x, y);
+            return;
+        }
+        widget_move(widget, 0, (int16_t)x, (int16_t)y, &now);
+        touch_deadline = now + TOUCH_TIMEOUT_MS;
+        fprintf(stderr, "TOUCH_MOVE x=%d y=%d\n", x, y);
+    } else if (!strcmp(phase, "up") || !strcmp(phase, "cancel")) {
+        int cancel = !strcmp(phase, "cancel");
+        if (!touch_deadline) {
+            fprintf(stderr, "%s x=%d y=%d ignored=not-active\n",
+                    cancel ? "TOUCH_CANCEL" : "TOUCH_UP", x, y);
+            return;
+        }
+        widget_move(widget, 0, (int16_t)x, (int16_t)y, &now);
         widget_release(widget, 0, 1, &now);
         touch_deadline = 0;
+        fprintf(stderr, "%s x=%d y=%d\n", cancel ? "TOUCH_CANCEL" : "TOUCH_UP", x, y);
     }
+}
+
+/* Caller must hold touch_lock. */
+static void expire_touch(void *widget, uint64_t now) {
+    if (!touch_deadline || now < touch_deadline) return;
+    if (widget_release) widget_release(widget, 0, 1, &now);
+    else (void)widget_symbols_missing();
+    touch_deadline = 0;
+    fprintf(stderr, "TOUCH_TIMEOUT\n");
 }
 
 static int touch_space(char c) {
@@ -316,13 +372,13 @@ static int touch_space(char c) {
 }
 
 /* New host headers redirect sscanf to __isoc23_sscanf, absent in guest glibc 2.25.
- * Matches "%4s %4u %4u %c" == 3 semantics: trailing whitespace only, no garbage. */
-static int parse_touch_message(const char *message, char phase[5], unsigned *x, unsigned *y) {
+ * Parse "<phase> <x> <y>" with trailing whitespace only, no garbage. */
+static int parse_touch_message(const char *message, char phase[8], unsigned *x, unsigned *y) {
     const char *p = message;
     while (touch_space(*p)) ++p;
     size_t len = 0;
     while (p[len] && !touch_space(p[len])) ++len;
-    if (!len || len > 4) return 0;
+    if (!len || len > 7) return 0;
     memcpy(phase, p, len);
     phase[len] = 0;
     p += len;
@@ -343,7 +399,14 @@ static int parse_touch_message(const char *message, char phase[5], unsigned *x, 
     return *p == 0;
 }
 
-static void poll_touch(void *widget) {
+static int known_touch_phase(const char *phase) {
+    return !strcmp(phase, "down") || !strcmp(phase, "move") ||
+           !strcmp(phase, "up") || !strcmp(phase, "cancel") ||
+           !strcmp(phase, "ping");
+}
+
+/* Caller must hold touch_lock. */
+static void poll_touch_locked(void *widget) {
     int fd = open(touch_path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0 && !touch_deadline) return;
     struct timespec clock;
@@ -352,10 +415,7 @@ static void poll_touch(void *widget) {
         return;
     }
     uint64_t now = (uint64_t)clock.tv_sec * 1000 + (uint64_t)clock.tv_nsec / 1000000;
-    if (touch_deadline && now >= touch_deadline) {
-        widget_release(widget, 0, 1, &now);
-        touch_deadline = 0;
-    }
+    expire_touch(widget, now);
     if (fd < 0) return;
     struct stat info;
     char message[32];
@@ -365,20 +425,35 @@ static void poll_touch(void *widget) {
     close(fd);
     if (count > 0 && count == info.st_size && !memchr(message, 0, (size_t)count)) {
         message[count] = 0;
-        char phase[5];
+        char phase[8];
         unsigned x, y;
-        if (parse_touch_message(message, phase, &x, &y) && x < 640 && y < 480)
+        if (parse_touch_message(message, phase, &x, &y) && known_touch_phase(phase) &&
+            x < 640 && y < 480) {
             dispatch_touch(widget, phase, (int)x, (int)y, now);
+            if (strcmp(phase, "ping"))
+                fprintf(stderr, "TOUCH_CONSUMED phase=%s x=%u y=%u\n", phase, x, y);
+        } else {
+            fprintf(stderr, "TOUCH_REJECTED malformed=1\n");
+        }
+    } else if (count >= 0) {
+        fprintf(stderr, "TOUCH_REJECTED malformed=1\n");
     }
     unlink(touch_path);
+}
+
+static void poll_touch(void *widget) {
+    if (pthread_mutex_trylock(&touch_lock) != 0) return;
+    poll_touch_locked(widget);
+    pthread_mutex_unlock(&touch_lock);
 }
 
 void fx30_widget_update_time(void *) __asm__("_ZN2ux6wgtsys12WidgetSystem17updateCurrentTimeEv");
 void fx30_widget_update_time(void *widget) {
     pthread_once(&widget_symbols_once, resolve_widget_symbols);
+    unsigned missing = widget_symbols_missing();
     if (!widget_update) return;
     widget_update(widget);
-    if (!widget_move || !widget_press || !widget_release) return;
+    if (missing & (2u | 4u | 8u)) return;
     /* Track only the App's WidgetSystem loop. Other libObj clients keep native behavior. */
     static __thread int app_ui;
     if (!app_ui) {
@@ -395,6 +470,7 @@ void fx30_widget_update_time(void *widget) {
     if (app_ui) poll_touch(widget);
 }
 
+#ifndef FX30_INPUT_SELFTEST
 static void *live_key_worker(void *unused) {
     (void)unused;
     /* The explicit still profile requests its initial mode once, independently
@@ -441,6 +517,20 @@ static int mock_list(void *object, int id, struct fx30_key_list *list, int count
     return mock_result;
 }
 static int mock_remove(void *object, int id) { assert(object && id >= 0); return 1; }
+static unsigned mock_touch_moves, mock_touch_presses, mock_touch_releases;
+static int16_t mock_touch_x, mock_touch_y;
+static void mock_widget_move(void *widget, uint8_t id, int16_t x, int16_t y, const uint64_t *now) {
+    (void)widget; (void)id; (void)now;
+    ++mock_touch_moves; mock_touch_x = x; mock_touch_y = y;
+}
+static void mock_widget_button(void *widget, uint8_t id, uint8_t button, const uint64_t *now) {
+    (void)widget; (void)id; (void)button; (void)now;
+    if (button) ++mock_touch_presses; else ++mock_touch_releases;
+}
+static void mock_widget_release(void *widget, uint8_t id, uint8_t button, const uint64_t *now) {
+    (void)widget; (void)id; (void)button; (void)now;
+    ++mock_touch_releases;
+}
 int main(void) {
     int object, other_object, id, other_id;
     struct fx30_key_list list[6];
@@ -517,7 +607,40 @@ int main(void) {
     assert(fx30_remove_callback(&object, id) == 1);
     assert(fx30_input_submit(0x1ab, 1) == -EAGAIN);
     assert(worker_starts == 1);
-    puts("FX30_INPUT_SELFTEST_OK (mock callbacks and mailbox; no firmware execution)");
+
+    char touch_phase[8];
+    unsigned touch_x, touch_y;
+    char cancel_msg[] = "cancel 319 239\n";
+    assert(parse_touch_message(cancel_msg, touch_phase, &touch_x, &touch_y));
+    assert(!strcmp(touch_phase, "cancel") && touch_x == 319 && touch_y == 239);
+    char bad_phase[] = "cancelx 1 1";
+    assert(!parse_touch_message(bad_phase, touch_phase, &touch_x, &touch_y) ||
+           !known_touch_phase(touch_phase));
+
+    widget_move = mock_widget_move;
+    widget_press = mock_widget_button;
+    widget_release = mock_widget_release;
+    touch_deadline = 0;
+    dispatch_touch(&object, "down", 100, 100, 1000);
+    assert(mock_touch_moves == 1 && mock_touch_presses == 1 && !mock_touch_releases);
+    assert(touch_deadline == 1000 + TOUCH_TIMEOUT_MS);
+    dispatch_touch(&object, "move", 150, 100, 1100);
+    assert(mock_touch_moves == 2 && mock_touch_x == 150 && mock_touch_y == 100);
+    dispatch_touch(&object, "up", 150, 100, 1200);
+    assert(mock_touch_releases == 1 && !touch_deadline);
+    dispatch_touch(&object, "up", 150, 100, 1300);
+    assert(mock_touch_releases == 1);
+    dispatch_touch(&object, "down", 100, 100, 2000);
+    dispatch_touch(&object, "cancel", 110, 100, 2100);
+    assert(mock_touch_releases == 2 && !touch_deadline);
+    dispatch_touch(&object, "down", 100, 100, 3000);
+    expire_touch(&object, 3000 + TOUCH_TIMEOUT_MS);
+    assert(mock_touch_releases == 3 && !touch_deadline);
+    widget_release = NULL;
+    dispatch_touch(&object, "down", 100, 100, 4000);
+    assert(mock_touch_presses == 3 && !touch_deadline);
+    widget_release = mock_widget_release;
+    puts("FX30_INPUT_SELFTEST_OK (mock callbacks, mailbox and touch state; no firmware execution)");
     return 0;
 }
 #endif
