@@ -136,6 +136,6 @@ V9.4 真机测试确认 Force selector A000 已生效。运行时回读为 `ID 0
 - 连续多张确认拍摄期间不回跳 A100。
 
 ### 当前测试包
-当前 V9.4 的 SO 与分块文件只保留于 `ramfx/test/adc14-v94/`；根目录旧 `real-camera*` 文件夹和 ZIP 已清理。`ramfx/prebuilt/` 保留构建包用于恢复和复现。
+V9.4 的 SO 与分块文件原保留于 `ramfx/test/adc14-v94/`，该目录已删除（2026-12-26）；根目录旧 `real-camera*` 文件夹和 ZIP 已清理。`ramfx/prebuilt/` 保留构建包用于恢复和复现。
 
 

@@ -522,6 +522,31 @@ def write_and_verify(pmca, dev, before, patched, changed, verify_offsets):
     return after, True
 
 
+def write_mem_and_verify(pmca, dev, before, patched, changed, verify_offsets):
+    """Memory-only variant: write the PDT working copy WITHOUT save_pdt.
+
+    adjust 0x603 subcommand 4 writes the live mem1 mirror; subcommand 3 is the
+    flash commit.  Skipping the commit keeps everything RAM-only: a cold boot
+    reloads the flash copy and reverts automatically.  Whether the running
+    camera re-reads the mirror without a reboot is a camera-behavior question
+    for the real-machine test, not something the host can answer."""
+    step(translate('正在写入修改后的 PDT（仅内存，不保存 flash）。'))
+    write_pdt(pmca, dev, patched)
+    time.sleep(1.0)
+
+    step(translate('正在读回 mem1 PDT。'))
+    after = read_pdt(pmca, dev, from_memory=True)
+    save_snapshot(after, "after_mem")
+    validate_blob(after)
+
+    mismatches = [off for off, _old, value in changed if after[off] != value]
+    if mismatches:
+        fail("Read-back mismatch at " + ", ".join(f"0x{x:X}" for x in mismatches))
+        return after, False
+    ok(translate('内存镜像读回一致；未执行 flash 保存，冷启动将自动复原。'))
+    return after, True
+
+
 def print_cold_boot_steps(final_check):
     print("", flush=True)
     step(translate('请手动冷启动相机：'))

@@ -64,7 +64,6 @@ OG、HD OS、playback 这类多阶段 pipeline/mode-sensitive 事务，不得由
 ## 当前保留产物
 
 - `ramfx/release/fx30-6.01-ramfx-formal/`：当前 ADC14 相机测试包。
-- `ramfx/test/adc14-v94/`：已真机验证的回归测试包。
 - `ramfx/tests/`：ADC14、selector、shadow、trace 的离线测试。
 
 历史包和临时取证已删除；需要重建时使用上述唯一入口，不要再复制生成带随机后缀的版本目录。

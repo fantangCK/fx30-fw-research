@@ -36,6 +36,15 @@ HS AP、传感器诊断、LOOK_TONE、QEMU 回放实验件。对应关系见 pil
 该移植不反转分离纪律：此后 ramfx/pilot 仍各自独立演进，不回链维护。
 
 
+## FX30 新功能开发流程（RAMFX）
+
+1. **定基线和验收条件。** 先查 `docs/13-tested-content-index.md`、`docs/14-version-validation.md` 和对应专题的最新实测记录。记下机型、固件、Git 提交、未提交改动、模式/制式及 stock 对照。写清要改变的行为、可观察指标、禁止写入的状态和恢复方法。历史实验不是当前支持清单。
+2. **先只读，找状态归属。** 从原厂菜单动作追到 getter/setter、模式门控和实际消费者，区分 AP 显示、原生设置/PDT、av-cam 和 CP。一次只改一个条件，比较 stock → 切换 → 还原的读回。优先复用原厂接口；只有表项、字符串或其他机型地址时停在取证阶段，不猜写。同步按下节评估重启恢复。
+3. **先写失败用例，再做最小改动。** 在 `ramfx/tests/` 用 host fixture 覆盖 stock、已达目标、模式不符、未知/混合值、读写失败和重复操作。写前核对版本及完整前像，保存原值；写后逐项读回，失败回滚并验证。回滚不完整时停止自动写入，提示人工恢复。
+4. **接入正式源码。** 先查 `ramfx/modules/README.md` 和现有实现。功能放对应子目录，共享声明用 `ramfx/modules/features.h`；菜单数据、动作、显示分别看 `menu-layout.h`、`menu-actions.c`、`menu-render.c`。以 `build-camera.sh` 实际编译列表为准，不在旧单文件 `native-menu.c` 同步开发。诊断代码与生产路径分开，不复制整套源码或构建脚本做版本分支。
+5. **分层验证，不跨层推断。** 先跑相关 host 测试；菜单变化按 `docs/5-qemu.md` 做 stock/RAMFX 冷启动对照，确认加载的是新模块，测进入、选择、取消、返回、Reset 和读回。恢复旧快照不能证明新构建生效。真机按下文部署红线先只读、再受控写入、最后还原；逐项记录返回值、读回和实际输出。例：`docs/7-adc14-mode-trace.md` 的 A000 读回证明模式选择，最终位深仍需成对 ARW 样片；视频按 `ramfx/docs/og-os-support-matrix.md` 核对制式、录制和回放。
+6. **构建与交接。** 按 `docs/12-ramfx-maintenance.md` 在 WSL ext4 用 `bash ramfx/build-camera.sh CAMERA_LIB_ROOT OUTPUT_DIR` 编译，交付分片用 `bash ramfx/build-package.sh CAMERA_LIB_ROOT OUTPUT_DIR`，诊断包显式加 `--diagnostics`。核对 AArch64、GLIBC 上限和 SHA-256。更新专题文档及验收索引，列明测试条件、证据位置、失败/未测项和恢复步骤；私有快照、固件与临时产物不入库。
+
 ## RAMFX watchdog 设计纪律（2026-12-25 用户明确要求）
 
 做 ramfx 新项目或新功能时必须同步评估电源键 suspend/resume、WBI 暖启动与拔电池冷启动后的状态：
@@ -63,7 +72,7 @@ HS AP、传感器诊断、LOOK_TONE、QEMU 回放实验件。对应关系见 pil
 
 ## 关键工作流（agent 复现用）
 
-### 构建/部署（完整流程见 docs/qemu.md）
+### 构建/部署（完整流程见 docs/5-qemu.md）
 
 ```bash
 # WSL2 Ubuntu 内，以 root：
@@ -138,17 +147,22 @@ tools/patch_appfw_rawmenu.py: patch_bytes(source, expected_sha256) -> (patched, 
 该设置不持久、不补丁固件。
 
 ~~RAW 菜单~~ **已于 2026-12-08 QEMU 验证通过**（v2 三槽 15 字节补丁）：
-菜单行出现/三选项齐全/无损压缩可选中。见 `docs/raw-menu-patch.md`。
+菜单行出现/三选项齐全/无损压缩可选中。见 `docs/6-raw-menu-patch.md`。
 注意：三槽是状态互斥切换（运行时状态=3 → 0x38d/0x393 组，≠3 → 0x387 组），
 只补单槽必然阴性。真机出片验证仍未做（capture_verified=false）。
 
-PDT 稳定结论见 `docs/pdt.md`；完整部署见 `docs/qemu.md`
+PDT 稳定结论见 `docs/3-pdt.md`；完整部署见 `docs/5-qemu.md`
 
 ## 真机部署红线
 
 任何固件修改后上真机前**必须清理 WBI**（Warm Boot Image），否则相机从旧快照恢复
 等于没改。流程见上游 report/2026-11-04-fx30-device-burst/。QEMU 验证≠出片验证：
 无 CMOS 不能真拍，RAW 实际编码只能真机验收。
+
+Pilot AP 写入必须走 `fx30.py`/`pilot/pilot_flash.py` wrapper，不要绕过它直接调用
+上游 flash 工具：wrapper 会在 `ap-prepare` 后重构四窗口外 appFw baseline，检测
+RAMFX RAW/Burst 持久补丁、未知非窗口修改、已有 Pilot 和重复 install；foreign/unknown
+状态默认拒绝 AP install/update，但保留 restore/recovery 路径。手工上游命令没有这层防护。
 
 ## pilotmod 血泪教训（2026-12-09 破案）
 
@@ -202,7 +216,7 @@ PDT 稳定结论见 `docs/pdt.md`；完整部署见 `docs/qemu.md`
   `DDR_BYTES=0x200000000`（8GiB——initrd 不再"免费"后 boot 解包峰值 ~1.7GB，
   5GiB 会在 unpack_to_rootfs 里 OOM）。stock 对照从 26 秒必崩变为 492 秒+
   零异常（含 27 键菜单压力）。**改 QEMU 内存/initrd 布局前必须先读
-  docs/qemu.md 的 slab 取证记录**；不能外推实机有同病。
+  docs/5-qemu.md 的 slab 取证记录**；不能外推实机有同病。
 
 ## pilot 提取管线血泪教训（2026-12-09 第三轮）
 

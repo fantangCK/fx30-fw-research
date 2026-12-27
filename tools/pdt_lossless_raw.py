@@ -26,6 +26,7 @@ from pdt_common import (
     validate_blob,
     warn,
     write_and_verify,
+    write_mem_and_verify,
 )
 
 # QEMU oracle 实验（docs/pdt.md）测定：原厂菜单 setter 选中无损压缩时
@@ -106,13 +107,20 @@ def command_write(args, value):
         if not args.yes:
             raise RuntimeError(translate('写入需要显式添加 --yes。先使用 --dry-run 检查差异。'))
 
-        after, success = write_and_verify(pmca, dev, before, patched, changes, offsets)
+        if getattr(args, "mem_only", False):
+            after, success = write_mem_and_verify(pmca, dev, before, patched, changes, offsets)
+        else:
+            after, success = write_and_verify(pmca, dev, before, patched, changes, offsets)
         print_target_state(after, "after")
         if not success:
             return 2
 
         ok("Write sequence completed")
-        print_cold_boot_steps(translate('单拍一张 RAW 照片，再用 ExifTool 检查 ARW 元数据。'))
+        if getattr(args, "mem_only", False):
+            print(translate('  纯内存写入完成：未保存 flash，冷启动自动复原。'), flush=True)
+            print(translate('  拍摄前不得冷启动；如需 ADC14，在同一阶段完成 CP 强制后再拍。'), flush=True)
+        else:
+            print_cold_boot_steps(translate('单拍一张 RAW 照片，再用 ExifTool 检查 ARW 元数据。'))
         return 0
 
 
@@ -175,6 +183,15 @@ def build_parser():
             help="write all four setting-array slots instead of index0 only",
         )
         p.set_defaults(func=lambda args, value=value: command_write(args, value))
+
+    for name, value, help_text in [
+        ("write-lossless-mem", 0x01, "RAM-only lossless RAW (no flash save, cold boot reverts)"),
+        ("write-uncompressed-mem", 0x00, "RAM-only uncompressed RAW (no flash save, experimental)"),
+    ]:
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("--dry-run", action="store_true", help="show changes without writing")
+        p.add_argument("--yes", action="store_true", help="confirm memory-only write")
+        p.set_defaults(func=lambda args, value=value: command_write(args, value), mem_only=True)
 
     p = sub.add_parser("restore", help="restore a full PDT snapshot")
     p.add_argument("file", help="snapshot .bin file")
