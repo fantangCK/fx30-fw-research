@@ -12,6 +12,9 @@ MODEL_MACRO="${PILOT_MODEL_MACRO:-PILOT_MODEL_FX30}"
 OUT="${1:-$ROOT/build/pilot_opengate.so}"
 
 EXTRA_DEFS=()
+if [[ "${PILOT_HS_PROFILE_LAB:-0}" == 1 ]]; then
+    EXTRA_DEFS+=(-DPILOT_HS_PROFILE_LAB=1)
+fi
 if [[ "${PILOT_OG_QEMU_TEST:-0}" == 1 ]]; then
     EXTRA_DEFS+=(-DPILOT_OG_QEMU_TEST=1)
 fi
@@ -25,7 +28,7 @@ TMP="$(mktemp -d /tmp/pilot-opengate.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$(dirname "$OUT")"
-for src in pilot_opengate pilot_playback; do
+for src in pilot_opengate; do
     "$CC" -std=c11 -O2 -march=armv8-a -mno-outline-atomics \
         -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
         -D"$MODEL_MACRO" "${EXTRA_DEFS[@]}" \
@@ -36,7 +39,7 @@ done
 "$CC" -shared -nostdlib -Wl,-soname,pilot_opengate.so \
     -Wl,--no-undefined -Wl,--no-as-needed -Wl,--build-id=none \
     -Wl,-z,max-page-size=0x1000 \
-    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_opengate.o" "$TMP/pilot_playback.o" \
+    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_opengate.o" \
     -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
 
 readelf -h "$OUT" | grep AArch64 >/dev/null

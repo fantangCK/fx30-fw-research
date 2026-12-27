@@ -1,0 +1,69 @@
+/* Render-time translations for the FX30 menu host. Never change registered options. */
+static const char *fx30_menu_text(const char *module, const char *value, int zh)
+{
+    if (!module || !value || (strcmp(module,"pilot_checks.so") &&
+        strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_opengate.so") &&
+        strcmp(module,"pilot_playback.so"))) return value;
+    static const struct { const char *en, *cn; } entries[] = {
+        {"Standard","标准模式"}, {"4K Open Gate","4K 全域读出"},
+        {"5.7K Open Gate (Beta)","5.7K 全域读出（测试版）"},
+        {"HD Oversampling","1080P超采"}, {"Open Gate","全域读出"},
+        {"3:2 Screen on Next Open Gate","下次全域读出时显示 3:2"},
+        {"Playback Status","回放状态"}, {"Playback blocked","回放已禁用"},
+        {"Cold boot required","需冷启动"}, {"Decoder only","仅解码器"},
+        {"Creative Look","创意外观"}, {"Check Look State","检查外观状态"},
+        {"Restore Original Look","恢复原厂外观"}, {"Original","原始外观"},
+        {"Fujifilm","富士"}, {"Leica","徕卡"}, {"Original restored","已恢复原厂"},
+        {"CP unknown","CP 状态未知"}, {"Restart Required","需要重启"},
+        {"Look Failed","外观设置失败"}, {"Look Applied","外观已应用"},
+        {"CL transaction failed","外观事务失败"}, {"CL verify failed","外观校验失败"},
+        {"CL index read failed","索引读取失败"}, {"Verified","已验证"},
+        {"Wi-Fi Log Start / Stop","启动或停止 Wi-Fi 日志"},
+        {"Wi-Fi Log Status","Wi-Fi 日志状态"}, {"LCD Calibration Table","液晶屏校色表"},
+        {"SDB Diagnostics","SDB 诊断"}, {"Temperature (Highest Zone)","最高温区温度"},
+        {"RAW Menu Slot","RAW 菜单槽位"}, {"ADC14 Selector Status","ADC14 选择器状态"},
+        {"CP UIPC Bridge","CP UIPC 通信状态"}, {"Check","检查"}, {"Read","读取"},
+        {"Restore","恢复"}, {"Log report","记录报告"}, {"10 min","10 分钟"},
+        {"ON","开"}, {"OFF","关"}, {"Off","已关闭"}, {"Busy","忙碌"},
+        {"Unknown","未知"}, {"Unavailable","不可用"}, {"Restore required","需要恢复"},
+        {"Recovery required","需手动恢复"}, {"Starting","正在启动"}, {"Stopping","正在停止"},
+        {"Sending","正在发送"}, {"Start failed","启动失败"}, {"Pair first","请先配对"},
+        {"Pairing error","配对失败"}, {"No connection","连接失败"}, {"TLS rejected","TLS 验证失败"},
+        {"PC rejected","电脑拒绝连接"}, {"No Fsys","文件系统不可用"},
+        {"No Fsys API","缺文件接口"}, {"Log failed","记录失败"}, {"Logged","已记录"},
+        {"Missing files","缺少文件"}, {"No CP image","无 CP 镜像"}, {"Table found","已找到校色表"},
+        {"Mismatch","不匹配"}, {"387 enabled","387 已启用"}, {"387 incomplete","387 未完整启用"},
+        {"387 blocked","387 已阻止"}, {"387 supported","387 已支持"}, {"Query unknown","结果未知"},
+        {"Stock","原厂"}, {"Stock: A000 I/O error","原厂:A000 I/O错误"},
+        {"Burst: Stock","连拍：原厂"}, {"Burst: A000!","连拍：A000!"},
+        {"Other drive: Stock","其他驱动：原厂"}, {"Other drive: A000!","其他驱动：A000!"},
+        {"Drive: Stock","驱动：原厂"}, {"Drive: A000!","驱动：A000!"},
+        {"Mixed / foreign","混合或未知"}, {"CP unavailable","CP 不可用"},
+        {"RAW unavailable","RAW 不可用"}, {"Not active","未启用"},
+        {"A000, want Stock","A000，目标原厂"}, {"Stock, want A000","原厂，目标A000"},
+        {"Ready","已就绪"}, {"RAM ready","内存已就绪"}, {"Hook only!","仅有挂钩！"},
+        {"Handler inactive","处理器未启用"}, {"RAM stock/file ready","内存原厂/已就绪"},
+        {"Not installed","未安装"}, {"Foreign/mixed","未知或混合"},
+        {"CP RAM read failed","CP 内存读取失败"}, {"RAM stock","原厂内存"},
+        {"Unexpected state","状态异常"}
+    };
+    if (!strcmp(value,"Oversampling")) value="HD Oversampling";
+    for (size_t i=0;i<sizeof entries/sizeof entries[0];++i)
+        if (!strcmp(value,entries[i].en) || !strcmp(value,entries[i].cn))
+            return zh ? entries[i].cn : entries[i].en;
+    return value;
+}
+
+static PilotOptionText fx30_option_text(const char *module, const PilotUiOption *opt)
+{
+    PilotOptionText text=pilot_option_text(module,opt);
+    int zh=g_menu_lang==PILOT_LANG_ZH;
+    text.label=fx30_menu_text(module,text.label,zh);
+    if (module && !strcmp(module,"pilot_looks.so") && opt && opt->kind==PILOT_UI_OPT_ENUM) {
+        static const char *const en[]={"Original","FL2/FL3","Fujifilm","Leica"};
+        static const char *const cn[]={"原始外观","FL2/FL3","富士","徕卡"};
+        const char *const *choices=option_localized_choices(opt,en,cn,4,g_menu_lang);
+        if (choices) text.choices=choices;
+    }
+    return text;
+}

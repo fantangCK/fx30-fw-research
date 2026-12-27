@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+src=$(realpath "$1")
+out=$2
+export PILOT_MODEL=fx30 AARCH64_CC=aarch64-linux-gnu-gcc
+: "${PILOT_SYSROOT:?FX30 root required}"
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+mkdir "$t/modules"; cp -r "$src/modules/menu_ui" "$t/modules/"; ln -s "$src/patch" "$t/patch"
+ln -s "$src/modules/pilot_canvas" "$t/modules/pilot_canvas"
+ui=$t/modules/menu_ui
+cp "$(dirname "$0")/menu_i18n.inc" "$ui/"
+cc -std=c11 -Wall -Wextra -Werror -DPILOT_MODEL_FX30 -I"$src/patch" -I"$ui" \
+    "$(dirname "$0")/../modules/tests/test_menu_i18n.c" -o "$t/test-i18n"
+"$t/test-i18n"
+bash "$ui/build.sh" "$t/base.so"
+echo "da953d82bc0455ce7555d7d70a9bf559fec295a6f17090b4232e4b5b27e10af2  $t/base.so" | sha256sum -c -
+python3 - "$ui/pilot_menu_ui.c" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text()
+a='    g_pilot_root_page.component_count = count;'
+assert s.count(a)==1
+# Only trim trailing guards: Sony uses row-1 as the module index.
+s=s.replace(a,'''    if (count == g_mod_count + 1) {
+        while (count > 1 && (!strcmp(g_mod_names[count-2], "pilot_cardspeed.so") ||
+                             !strcmp(g_mod_names[count-2], "pilot_fwverify.so"))) --count;
+    }
+'''+a)
+anchor='    format_list_label_truncated(g_mod_list_labels[i],'
+assert s.count(anchor)==1
+s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } labels[]={
+        {"pilot_menu_ui.so","Menu Language","菜单语言"},
+        {"pilot_checks.so","System Diagnostics","系统诊断"},
+        {"pilot_raw.so","RAW File Type","RAW 文件类型"},
+        {"pilot_fan.so","Fan Control","风扇控制"},
+        {"pilot_opengate.so","Video Settings","视频设置"},
+        {"pilot_playback.so","Playback and Display","回放与显示"},
+        {"pilot_looks.so","Creative Looks","创意外观"},
+        {"pilot_burst.so","Continuous Shooting","连拍"},
+    };
+    for (size_t j=0;j<sizeof labels/sizeof labels[0];j++)
+        if (!strcmp(g_mod_names[i],labels[j].name))
+            snprintf(g_mod_titles[i],sizeof g_mod_titles[i],"%s",g_menu_lang==PILOT_LANG_ZH ? labels[j].zh : labels[j].en);
+'''+anchor)
+anchor='#include "pilot_ui_option_language.inc"'
+assert s.count(anchor)==1 and s.count('PilotOptionText text = pilot_option_text(')==3
+s=s.replace(anchor,anchor+'\n#include "menu_i18n.inc"')
+s=s.replace('PilotOptionText text = pilot_option_text(', 'PilotOptionText text = fx30_option_text(')
+act='        snprintf(val_out, val_cap, "%.24s (%d)", act, opt->value);'
+assert s.count(act)==1
+s=s.replace(act,'        act = fx30_menu_text(module,act,g_menu_lang==PILOT_LANG_ZH);\n'+act)
+p.write_text(s)
+PY
+python3 "$(dirname "$0")/menu_rows.py" "$ui/pilot_menu_ui.c"
+bash "$ui/build.sh" "$t/menu.so"
+[[ $(readelf -W --dyn-syms "$t/menu.so" | grep -oE 'GLIBC_[0-9.]+' | sort -u) == GLIBC_2.17 ]]
+readelf -W --dyn-syms "$t/menu.so" | grep 'GLOBAL .* pilot_module_model_fx30$'
+install -m 0644 "$t/menu.so" "$out"

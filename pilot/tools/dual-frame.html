@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pilot · 双画幅监看</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101215;color:#eef1f6;font:15px system-ui}main{max-width:1060px;margin:auto;padding:3vw}header,footer{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:16px 0}strong{font-size:20px;margin-right:auto}small,footer{color:#b1bac7}label{cursor:pointer}input{accent-color:#47e0ee;vertical-align:middle}#stage{position:relative;background:#000;aspect-ratio:4/3}#feed{display:block;width:100%;height:100%;object-fit:contain}#og,.frame{position:absolute;inset:0;margin:auto;pointer-events:none}#og{width:100%;height:88.888889%;overflow:hidden}#wide{width:100%;height:84.375%;border:1px solid #fff}#tall{width:37.5%;height:100%;border:1px solid #43edff}#og.shade .frame{box-shadow:0 0 0 200vw #0004}#status{margin-left:auto}#status.error{color:#ffa476}
+</style>
+<main><header><strong>Pilot · 双画幅监看</strong><label><input type="checkbox" checked data-id="wide"> 16:9 横幅</label><label style="color:#43edff"><input type="checkbox" checked data-id="tall"> 9:16 竖幅</label><label><input id="mask" type="checkbox" checked> 压暗框外</label></header>
+<div id="stage"><img id="feed" alt="等待 QEMU 画面"><div id="og" class="shade"><div class="frame" id="wide"></div><div class="frame" id="tall"></div></div></div>
+<footer><span>3:2 Open Gate · 居中参考框</span><span id="status" role="status">连接中</span></footer>
+<small>仅预览，不写入相机或录制文件。按 640 × 480 屏幕内居中的 3:2 有效画面计算；非此布局时不代表实际裁切。</small></main>
+<script>
+const el=id=>document.getElementById(id);
+for(const box of document.querySelectorAll('[data-id]')) box.onchange=()=>el(box.dataset.id).hidden=!box.checked;
+el('mask').onchange=()=>el('og').classList.toggle('shade',el('mask').checked);
+function refresh(){
+ if(document.hidden){setTimeout(refresh,1000);return}
+ const next=new Image();
+ next.onload=()=>{const ok=next.naturalWidth*3===next.naturalHeight*4;next.id='feed';el('feed').replaceWith(next);el('og').hidden=!ok;el('status').className=ok?'':'error';el('status').textContent=ok?'QEMU · '+new Date().toLocaleTimeString():'画面比例不匹配，参考框已关闭';setTimeout(refresh,300)};
+ next.onerror=()=>{el('status').className='error';el('status').textContent='连接中断 · 等待 8765';el('og').hidden=true;setTimeout(refresh,1500)};
+ next.src='http://127.0.0.1:8765/api/frame.png?t='+Date.now();
+}
+refresh();
+</script></html>

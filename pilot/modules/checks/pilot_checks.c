@@ -1,0 +1,279 @@
+#define _GNU_SOURCE
+#include "pilot_ui.h"
+#include "../cp_uipc.h"
+#include <fcntl.h>
+#include <string.h>
+#include <unistd.h>
+PILOT_DECLARE_MODULE_MODEL();
+
+/* Check only the on-disk FX30 command table, never issue CP requests on the UI thread. */
+static int panel_table(int fd)
+{
+    static const struct { off_t offset; const char *name; } rows[]={
+        {0xc43efc,"N3VDF26VdfDisplayCmdSetMonitorLutE"},
+        {0xc44004,"N3VDF26VdfDisplayCmdSetPanelColorE"},
+        {0xc44030,"N3VDF30VdfDisplayCmdSetPanelColorModeE"},
+        {0xc4405c,"N3VDF37VdfDisplayCmdSetPanelColorTemperatureE"},
+    };
+    for (size_t i=0;i<sizeof rows/sizeof rows[0];++i) {
+        uint32_t row[11];
+        char label[64];
+        size_t n=strlen(rows[i].name)+1;
+        if (pread(fd,row,sizeof row,rows[i].offset-0x108000)!=sizeof row ||
+            row[5]!=0x65a34b || row[7]!=0x65a30b || row[1]<0x108000 ||
+            n>sizeof label || pread(fd,label,n,row[1]-0x108000)!=(ssize_t)n ||
+            memcmp(label,rows[i].name,n)) return 0;
+    }
+    return 1;
+}
+static void lcd(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    int fd=open("/cp/cpapp-b.bin",O_RDONLY|O_CLOEXEC);
+    if (fd<0) { o->action_text="No CP image"; return; }
+    o->action_text=panel_table(fd) ? "Table found" : "Mismatch";
+    close(fd);
+}
+#include <stdio.h>
+#include <stdlib.h>
+static const PilotLogApi *pilot_log;
+
+/* No network requests, credential reads, command interpreter or service startup. */
+static const char *wlan_state(const char *path)
+{
+    char buf[24];
+    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+    if (fd<0) return "unavailable";
+    ssize_t n=read(fd,buf,sizeof buf-1);
+    close(fd);
+    if (n<=0 || memchr(buf,0,n)) return "unknown";
+    buf[n]=0;
+    if (!strcmp(buf,"up\n")) return "up";
+    if (!strcmp(buf,"down\n")) return "down";
+    return "unknown";
+}
+static const char *sdb_report(unsigned files,unsigned symbols,const char *link)
+{
+    char msg[160];
+    int n=snprintf(msg,sizeof msg,
+        "SDB_DIAG_V1 included=0 wlan0=%s library=%u supplicant=%u dhcp=%u iw=%u open=%u read=%u write=%u flush=%u",
+        link,files&1,(files>>1)&1,(files>>2)&1,(files>>3)&1,
+        symbols&1,(symbols>>1)&1,(symbols>>2)&1,(symbols>>3)&1);
+    if (n<0 || (size_t)n>=sizeof msg || !pilot_log || !pilot_log->print ||
+        pilot_log->print(msg)!=PILOT_STATUS_OK) return "Log failed";
+    if (files!=15) return "Missing files";
+    if (symbols!=15) return "No Fsys API";
+    return "Logged";
+}
+static void sdb(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    static const char *paths[]={"/usr/lib/libWlanResource.so","/usr/bin/wpa_supplicant",
+                                "/usr/sbin/dhcpcd","/usr/sbin/iw"};
+    static const char *names[]={"Fsys_Open","Fsys_Read","Fsys_Write","Fsys_Flush"};
+    unsigned files=0,symbols=0;
+    for (unsigned i=0;i<4;++i) {
+        if (!access(paths[i],i ? X_OK : R_OK)) files|=1u<<i;
+        if (dlsym(RTLD_DEFAULT,names[i])) symbols|=1u<<i;
+    }
+    o->action_text=sdb_report(files,symbols,wlan_state("/sys/class/net/wlan0/operstate"));
+}
+
+/* Linux thermal class reports millidegrees Celsius. A zone is not necessarily
+ * the imager. Never label it sensor temperature or feed it into fan control. */
+static int parse_temp(const char *text, int *mc)
+{
+    int sign=1,n=0;
+    if (*text=='-') { sign=-1; ++text; }
+    if (*text<'0' || *text>'9') return 0;
+    while (*text>='0' && *text<='9') {
+        n=n*10+(*text++-'0');
+        if (n>150000) return 0;
+    }
+    if ((*text && strcmp(text,"\n")) || sign*n < -40000) return 0;
+    *mc=sign*n;
+    return 1;
+}
+static int hottest(const char *root, int *zone, int *mc)
+{
+    int found=0;
+    for (int i=0;i<32;++i) {
+        char path[256], buf[24];
+        int len=snprintf(path,sizeof path,"%s/thermal_zone%d/temp",root,i);
+        if (len<0 || (size_t)len>=sizeof path) return 0;
+        int fd=open(path,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+        if (fd<0) continue;
+        ssize_t n=read(fd,buf,sizeof buf-1);
+        close(fd);
+        if (n<=0 || n>=(ssize_t)sizeof buf-1 || memchr(buf,0,n)) continue;
+        buf[n]=0;
+        int value;
+        if (parse_temp(buf,&value) && (!found || value>*mc)) {
+            *mc=value; *zone=i; found=1;
+        }
+    }
+    return found;
+}
+static void temperature(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    static char text[32];
+    int zone=0,mc=0;
+    if (!hottest("/sys/class/thermal",&zone,&mc)) { o->action_text="Unavailable"; return; }
+    unsigned tenth=(unsigned)(abs(mc)+50)/100;
+    snprintf(text,sizeof text,"Z%d %s%u.%u C",zone,mc<0 ? "-" : "",tenth/10,tenth%10);
+    o->action_text=text;
+    (void)pilot_ui_show_text(text,5000);
+}
+
+#include "../fx30_abi.h"
+#include "../app_base.h"
+#include <stdatomic.h>
+static atomic_int last_slot=-1;
+static PilotApi read_api;
+static const PilotApi *diag_api;
+static const char *raw_result(unsigned visible, unsigned mask)
+{
+    if (visible>1) return "Unknown";
+    if (!visible) return "38D / 393";
+    return mask==31 ? "387 enabled" : "387 incomplete";
+}
+/* Only on explicit UI request. Never change recording settings or CP. */
+static void raw_slot(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    static const struct fx_anchor anchors[]={
+        {0x1de42d0,0x4e7c6259}, {0x16f0728,0xfb77255b}, {0x295f20c,0xca2d7fdf}
+    };
+    static const uintptr_t gates[]={0x37e0894,0x440687a,0x43eb05a,0x43eb0f2,0x43eb352};
+    uintptr_t base=0;
+    last_slot=-1;
+    o->action_text="Unknown";
+    dl_iterate_phdr(find_app,&base);
+    if (!diag_api || !fx_check_anchors(diag_api,base,anchors,3)) return;
+    unsigned mask=0;
+    for (unsigned i=0;i<5;i++) {
+        uint8_t v=0;
+        if (diag_api->memory_read(base+gates[i],&v,1)!=PILOT_STATUS_OK || v>1) return;
+        mask|=(unsigned)v<<i;
+    }
+    unsigned visible=((uint32_t (*)(void))(base+anchors[0].off))();
+    if (visible<=1) last_slot=(int)(visible*32+mask);
+    o->action_text=raw_result(visible,mask);
+    /* Same whole-parameter support query as Burst; do not mutate the map. */
+    uintptr_t map[2]={0};
+    int support=-1;
+    unsigned product=((uint32_t (*)(void))(base+anchors[1].off))();
+    if (diag_api->memory_read(base+0x8e2bec8,map,sizeof map)==PILOT_STATUS_OK &&
+        map[0] && map[1]) {
+        typedef uint32_t (*query_fn)(uint32_t,uint32_t,uint32_t);
+        support=(int)((query_fn)(base+anchors[2].off))(0x387,product,0);
+    }
+    if (visible==1 && mask==31) o->action_text=support==0 ? "387 blocked" :
+        support==1 ? "387 supported" : "Query unknown";
+    char line[128];
+    snprintf(line,sizeof line,"RAW_SLOT_V2 visible387=%u mask387=0x%x product=%u support387=%d",
+             visible,mask,product,support);
+    if (pilot_log && pilot_log->print) pilot_log->print(line);
+}
+static const char *adc_status_text(int status)
+{
+    switch (status) {
+    case -5: return "Stock: A000 I/O error";
+    case 13: return "Burst: Stock";
+    case 14: return "Burst: A000!";
+    case 23: return "Other drive: Stock";
+    case 24: return "Other drive: A000!";
+    case -4: return "Recovery required";
+    case -2: return "Mixed / foreign";
+    case -1: return "CP unavailable";
+    case 3: return "Drive: Stock";
+    case 4: return "Drive: A000!";
+    case 33: return "Stock";
+    case 34: return "A000, want Stock";
+    case 43: return "Stock, want A000";
+    case 44: return "A000";
+    default: return "Not active";
+    }
+}
+static void adc_status(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    int (*get)(void)=(int (*)(void))dlsym(RTLD_DEFAULT,"pilot_raw_status_v1");
+    o->action_text=get ? adc_status_text(get()) : "RAW unavailable";
+}
+
+/* CP UIPC capability is a runtime property, not inferred from successful DMA reads.
+ * This probe only reads the loaded CP image and the on-disk image; it never sends
+ * a UIPC message and never writes CP memory. */
+static int uipc_file_state(void)
+{
+    uint8_t window[FX30_CP_UIPC_HOOK_WINDOW_LEN];
+    uint8_t handler[FX30_CP_UIPC_HANDLER_LEN];
+    int fd=open("/cp/cpapp-b.bin",O_RDONLY|O_CLOEXEC);
+    if (fd<0) return FX30_CP_UIPC_READ_ERROR;
+    ssize_t hookn=pread(fd,window,sizeof window,FX30_CP_UIPC_HOOK_FILE_WINDOW);
+    ssize_t handlern=pread(fd,handler,sizeof handler,FX30_CP_UIPC_HANDLER_FILE_OFF);
+    close(fd);
+    if (hookn!=(ssize_t)sizeof window || handlern!=(ssize_t)sizeof handler)
+        return FX30_CP_UIPC_READ_ERROR;
+    return fx30_cp_uipc_classify(window+FX30_CP_UIPC_HOOK_OFF,handler);
+}
+static const char *uipc_summary(int file,int live)
+{
+    if (live==FX30_CP_UIPC_READY)
+        return file==FX30_CP_UIPC_READY ? "Ready" : "RAM ready";
+    if (live==FX30_CP_UIPC_HOOK_ONLY) return "Hook only!";
+    if (live==FX30_CP_UIPC_HANDLER_ONLY) return "Handler inactive";
+    if (live==FX30_CP_UIPC_STOCK && file==FX30_CP_UIPC_READY) return "RAM stock/file ready";
+    if (live==FX30_CP_UIPC_STOCK && file==FX30_CP_UIPC_STOCK) return "Not installed";
+    if (live==FX30_CP_UIPC_FOREIGN || file==FX30_CP_UIPC_FOREIGN) return "Foreign/mixed";
+    if (live==FX30_CP_UIPC_READ_ERROR) return "CP RAM read failed";
+    if (file==FX30_CP_UIPC_READ_ERROR) return "No CP image";
+    if (live==FX30_CP_UIPC_STOCK) return "RAM stock";
+    return "Unexpected state";
+}
+static void uipc_status(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    int file=uipc_file_state();
+    int live=FX30_CP_UIPC_READ_ERROR;
+    if (diag_api && (diag_api->feature_flags&PILOT_FEATURE_CP_MEMORY) && diag_api->cp_mem)
+        live=fx30_cp_uipc_probe_runtime(diag_api->cp_mem);
+    char line[128];
+    snprintf(line,sizeof line,"CP_UIPC_V1 file=%s runtime=%s",
+             fx30_cp_uipc_state_name(file),fx30_cp_uipc_state_name(live));
+    if (pilot_log && pilot_log->print) pilot_log->print(line);
+    o->action_text=uipc_summary(file,live);
+}
+#ifdef FX30_LOG_LINK
+#include "log_link.inc"
+#endif
+static PilotUiOption options[]={
+#ifdef FX30_LOG_LINK
+    {.label="Wi-Fi Log Start / Stop",.kind=PILOT_UI_OPT_ACTION,.action_text="10 min",.on_change=link_toggle},
+    {.label="Wi-Fi Log Status",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=link_check},
+#endif
+    {.label="LCD Calibration Table",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=lcd},
+    {.label="SDB Diagnostics",.kind=PILOT_UI_OPT_ACTION,.action_text="Log report",.on_change=sdb},
+    {.label="Temperature (Highest Zone)",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=temperature},
+    {.label="RAW Menu Slot",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=raw_slot},
+    {.label="ADC14 Selector Status",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=adc_status},
+    {.label="CP UIPC Bridge",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=uipc_status},
+};
+__attribute__((visibility("default")))
+PilotStatus pilot_module_init(const PilotApi *api)
+{
+    if (!api || api->abi_version<PILOT_ABI_VERSION || api->struct_size<sizeof(*api))
+        return PILOT_STATUS_INVALID_ARGUMENT;
+    read_api.memory_read=api->memory_read;
+    read_api.file=api->file;
+    read_api.get_module_dir=api->get_module_dir;
+    read_api.feature_flags=api->feature_flags;
+    read_api.cp_mem=api->cp_mem;
+    read_api.struct_size=sizeof read_api;
+    read_api.abi_version=api->abi_version;
+    diag_api=&read_api;
+    pilot_log=api->log;
+    return pilot_ui_register_options("pilot_checks.so",options,sizeof options/sizeof options[0]);
+}

@@ -35,7 +35,7 @@ static get_fn fx_get(unsigned id)
     if (id == FX_FMT_GET) return get_fmt;
     if (id == FX_PROXY_GET) return get_proxy;
     if (id == bank_fps_s.get || id == bank_fps_hd.get) return get_fps;
-    if (id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get) return get_quality;
+    if (id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get || id == bank_hd25.get || id == bank_hd24.get) return get_quality;
     if (id == 0x1e34708 || id == 0x1e33954) return show;
     return inhibit;
 }
@@ -49,7 +49,7 @@ static set_fn fx_set(unsigned id)
 }
 static PilotStatus mock_read(uintptr_t a, void *out, size_t len)
 {
-    const struct bank *banks[] = {&bank_format,&bank_fps_s,&bank_fps_hd,&bank_s25,&bank_hd50,&bank_s50};
+    const struct bank *banks[] = {&bank_format,&bank_fps_s,&bank_fps_hd,&bank_s25,&bank_hd50,&bank_hd25,&bank_hd24,&bank_s50};
     a -= g_appfw;
     for (size_t j=0;j<REC_LEN(banks);++j) {
         const struct bank *b=banks[j];
@@ -103,5 +103,17 @@ int main(void)
     expo=2; pick(3,1); assert(!rec_ready); expo=1;
     mode=0; pick(3,1); assert(!rec_ready); mode=1;
     corrupt=1; pick(3,1); assert(!rec_ready && writes==4);
+    corrupt=0;
+    for (region=0;region<2;region++) for (fps=0;fps<8;fps++) {
+        quality=25;
+        pick(3,1);
+        unsigned mask=region ? 0x0a : 0x15;
+        assert(rec_ready == !!(mask & (1u<<fps)));
+        if (!rec_ready) continue;
+        assert(rec_options[2].choice_count == (fps==4 ? 3u : 4u));
+        assert(rec_values[2][1]==23 && rec_values[2][2]==25);
+        if (fps!=4) assert(rec_values[2][3]==(fps<2 ? 28u : 29u));
+    }
+    assert(writes==4);
     puts("OK: 30 quality profiles, stale picker, stock fps, guard failures, OG exclusion and HD OS quality");
 }

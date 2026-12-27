@@ -43,8 +43,15 @@ struct pb_ctx {
     u8 do_code[PB_NPAGES][PB_CAP], do_data[PB_ND];
 };
 
-/* module-local log sink provided by pilot_opengate.c */
-extern void og_logln(const char *msg);
+#include "pilot.h"
+#include "pilot_ui.h"
+#include <pthread.h>
+PILOT_DECLARE_MODULE_MODEL();
+static const PilotApi *api;
+static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+static void og_logln(const char *msg) {
+    if (api && api->log && api->log->print) (void)api->log->print(msg);
+}
 
 #define PB_RESTART(detail) "Cold Boot Required"
 static char pb_reason[32];
@@ -459,4 +466,90 @@ int pilot_pb_probe(int requested)
     } else
         snprintf(pb_reason,sizeof(pb_reason),"AVDEC8K: %s *",state ? "On" : "Off");
     return state;
+}
+
+/* Only Video Settings owns geometry transitions. Never patch during menu redraw. */
+#include <link.h>
+#include "guard57.h"
+static struct guard57 guard;
+static int find_mpr(struct dl_phdr_info *info, size_t size, void *arg)
+{
+    (void)size;
+    if (!info->dlpi_name || strcmp(info->dlpi_name,"/usr/lib/libmpr.so")) return 0;
+    for (unsigned i=0;i<info->dlpi_phnum;i++) {
+        const ElfW(Phdr) *p=&info->dlpi_phdr[i];
+        if (p->p_type==PT_LOAD && p->p_flags==(PF_R|PF_X) && !p->p_vaddr &&
+            !p->p_offset && p->p_filesz==0x2e195c && p->p_memsz==p->p_filesz) {
+            *(uintptr_t *)arg=info->dlpi_addr;
+            return 1;
+        }
+    }
+    return 0;
+}
+static int store57(uintptr_t site,uint32_t word)
+{
+    int fd=open("/proc/self/mem",O_RDWR|O_CLOEXEC);
+    if (fd<0) return -1;
+    ssize_t n=pwrite(fd,&word,sizeof word,(off_t)site);
+    close(fd);
+    __builtin___clear_cache((char *)site,(char *)site+sizeof word);
+    return n==sizeof word ? 0 : -1;
+}
+static int playback57(int enable)
+{
+    uintptr_t base=0;
+    if (enable && pilot_pb_state()!=0) return -1;
+    dl_iterate_phdr(find_mpr,&base);
+    return guard57_change(&guard,base,enable,store57);
+}
+
+static int screen=1, ready;
+__attribute__((visibility("default")))
+int pilot_playback_v1(int command)
+{
+    pthread_mutex_lock(&lock);
+    int rc=-1;
+    if (ready && (command==57 || command==58)) rc=playback57(command==58);
+    else if (guard.owner || guard.fault) rc=-1;
+    else if (ready && command == -1) rc=screen;
+    else if (ready && (command==0 || command==2)) {
+        rc=pilot_pb_probe(command);
+        if (rc==2-command && pilot_pb_probe(1)==1) rc=pilot_pb_probe(command);
+        if (rc!=command) rc=-1;
+    }
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+static void display_change(PilotUiOption *o, void *user)
+{
+    (void)user;
+    pthread_mutex_lock(&lock);
+    screen=!!o->value; /* sampled once on the next Open Gate entry */
+    pthread_mutex_unlock(&lock);
+}
+static void read_state(PilotUiOption *o, void *user)
+{
+    (void)user;
+    if (pthread_mutex_trylock(&lock)) { o->action_text="Busy"; return; }
+    if (guard.owner || guard.fault) {
+        o->action_text=guard.fault ? "Cold boot required" : "Playback blocked";
+        pthread_mutex_unlock(&lock);
+        return;
+    }
+    int state=pilot_pb_state();
+    o->action_text=state==2 ? "Open Gate" : state==1 ? "Decoder only" : state==0 ? "Stock" : "Unavailable";
+    pthread_mutex_unlock(&lock);
+}
+static PilotUiOption options[]={
+    {.label="3:2 Screen on Next Open Gate",.kind=PILOT_UI_OPT_BOOL,.value=1,.on_change=display_change},
+    {.label="Playback Status",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=read_state},
+};
+__attribute__((visibility("default")))
+PilotStatus pilot_module_init(const PilotApi *a)
+{
+    if (!a || a->abi_version<PILOT_ABI_VERSION || a->struct_size<sizeof(*a)) return PILOT_STATUS_INVALID_ARGUMENT;
+    api=a;
+    PilotStatus st=pilot_ui_register_options("pilot_playback.so",options,COUNT(options));
+    ready=st==PILOT_STATUS_OK;
+    return st;
 }

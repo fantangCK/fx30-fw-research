@@ -1,6 +1,6 @@
 {
-  "name": "fan",
-  "description": "FX30 6.01 Fan policy and session restore",
+  "name": "Fan Control",
+  "description": "Expose native Fan Control Always Off; no automatic policy change",
   "version": "0.1.0-test.1",
   "abi": 2,
   "devices": [
@@ -9,7 +9,5 @@
   "modules": [
     "pilot_fan.so"
   ],
-  "requires": [
-    "pilot_menu_ui.so"
-  ]
+  "requires": []
 }

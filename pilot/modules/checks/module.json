@@ -1,0 +1,1 @@
+{"name":"System Diagnostics","description":"Temperature, read-only LCD table and SDB dependencies; no calibration writes or network startup","version":"0.1.0","abi":2,"devices":["fx30"],"modules":["pilot_checks.so"],"requires":["pilot_menu_ui.so"]}

@@ -21,10 +21,13 @@ mkdir -p "$(dirname "$OUT")"
     -I "$UPSTREAM/patch" -c "$ROOT/pilot_raw.c" \
     -o "$TMP/pilot_raw.o"
 
+"$CC" -std=c11 -O3 -march=armv8-a -mno-outline-atomics -fno-stack-protector \
+    -fPIC -fvisibility=hidden -Wall -Wextra -Werror -D"$MODEL_MACRO" \
+    -I "$UPSTREAM/patch" -c "$ROOT/adc14.c" -o "$TMP/adc14.o"
 "$CC" -shared -nostdlib -Wl,-soname,pilot_raw.so -Wl,--gc-sections \
     -Wl,--no-undefined -Wl,--no-as-needed -Wl,--build-id=none \
     -Wl,-z,max-page-size=0x1000 \
-    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_raw.o" \
+    -L"$SYSROOT/lib" -o "$OUT" "$TMP/pilot_raw.o" "$TMP/adc14.o" \
     -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
 
 "${AARCH64_STRIP:-aarch64-linux-gnu-strip}" --strip-unneeded "$OUT"

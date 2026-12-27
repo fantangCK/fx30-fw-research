@@ -69,3 +69,22 @@ QEMU 成功不代表真机兼容。真机还需要确认：
 - 框架安装方式和固件版本匹配。
 - SD 卡长名、目录结构和模块哈希正确。
 - 菜单行为、设置持久化、实际拍摄/录制效果分别验证。
+
+## 真机 artifact 全真模拟（2026-12-25）
+
+`pilot/modules/qemu/simulate-real-injection.sh` 用**真机原样 artifact** 在 QEMU 复现注入结果：
+pristine stock appFw + 真实 DT_INIT 补丁（输出 sha256 = 真机目标 7bc8582f…，逐字节一致）、
+官方 pre-release 框架 9785c8de（未打 nop，机型隔离检查完整）、真实 sync/device 模块构建。
+唯一适配：QEMU-only 副本里文件名字节覆写（modules.json→modules.jsn 等长 NUL 填充），
+不改任何代码/偏移/逻辑。适配后哈希：框架 166d0afc…、menu_ui a1d33122…。
+
+验证结果（run: menu-runs/pilot-real-20261225-215600-VjE4）：
+1. 框架经 boot hook 加载（/usr/lib/pilot_fx30.so LOADED，maps 可执行段在位）。
+2. 卡清单读取成功，6 个真实模块全部被加载并报告启用。
+3. **机型隔离检查合法通过**——证明真机不需要 nop 补丁框架。
+4. 操作カスタマイズ 44/56 页出现 Pilot 行；子菜单列出 menuui/opengate/playback/checks 等全部 On。
+5. 按键按下/释放正常消费，无冻结；无 slab 崩溃。
+
+边界：CP UIPC v4 不可在 QEMU 验证（无 CP 执行）；USB 服务传输链不可模拟；
+模块功能级行为以 2026-12-13 同源构建验证为准。此模拟验证的是注入链路正确性 +
+框架/模块二进制兼容性，不构成真机功能证明。

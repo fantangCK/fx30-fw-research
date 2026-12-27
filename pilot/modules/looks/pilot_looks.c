@@ -24,6 +24,13 @@ enum { CL_ORIGINAL = 0, CL_FL2_FL3 = 1, CL_FUJIFILM = 2, CL_LEICA = 3,
 
 static const PilotCpMemApi *cp;
 static atomic_int current;
+static const PilotModuleLogApi *module_log;
+static void report(int request,int result,const char *msg)
+{
+    char line[144];
+    snprintf(line,sizeof line,"CL request=%d result=%d current=%d detail=%s",request,result,atomic_load(&current),msg);
+    if (module_log && module_log->print) module_log->print(module_log,line);
+}
 static const unsigned char *const packs[] = {NULL, fl2fl3, fuji, leica};
 static const unsigned char zeros[MATRIX];
 static unsigned char before[7][WINDOW], after[7][WINDOW];
@@ -104,10 +111,12 @@ static int cl_transaction(void *ctx, int pack,
     if (old < CL_ORIGINAL || old > CL_LEICA || pack < CL_ORIGINAL || pack > CL_LEICA)
         return -2;
     unsigned char original[MAP_BYTES], stock[MAP_BYTES], target[MAP_BYTES], buffer[WINDOW];
-    if (!read_fn(ctx, INDEX, original, MAP_BYTES)) return -1;
+    if (!read_fn(ctx, INDEX, original, MAP_BYTES)) {
+        snprintf(detail,sizeof detail,"CL index read failed"); return -1;
+    }
     memcpy(stock, original, MAP_BYTES);
     indices(stock + 30, old);
-    if (!old && memcmp(original, stock, MAP_BYTES)) {
+    if (memcmp(original, stock, MAP_BYTES)) {
         old = identify_pack(ctx, original + 30, read_fn);
         indices(stock + 30, old);
     }
@@ -179,9 +188,36 @@ recovery:
     return -2;
 }
 
+/* Do not infer Original from a cached value or an index alone. */
+static int live_pack(void)
+{
+    unsigned char map[MAP_BYTES],check[WINDOW];
+    if (!read_window(NULL,INDEX,map,sizeof map)) return -1;
+    int pack=0;
+    if (memcmp(map+30,stock_indices,sizeof stock_indices)) {
+        pack=identify_pack(NULL,map+30,read_window);
+        if (!pack) return -1;
+    } else {
+        for (unsigned i=0;i<7;i++)
+            if (!read_window(NULL,AUX+i*STRIDE,check,WINDOW) || memcmp(check+40,zeros,MATRIX)) return -1;
+    }
+    if (!read_window(NULL,INDEX,check,MAP_BYTES) || memcmp(check,map,MAP_BYTES)) return -1;
+    return pack;
+}
 static int cl_select(int pack)
 {
-    return cl_transaction(NULL, pack, read_window, replace);
+    snprintf(detail,sizeof detail,"CL transaction failed");
+    int rc=cl_transaction(NULL,pack,read_window,replace);
+    if (!rc) {
+        int live=live_pack();
+        if (live!=pack) {
+            atomic_store(&current,-1);
+            snprintf(detail,sizeof detail,"CL verify failed");
+            rc=-2;
+        } else snprintf(detail,sizeof detail,"Verified");
+    }
+    report(pack,rc,detail);
+    return rc;
 }
 
 /* ---------- menu ---------- */
@@ -209,40 +245,26 @@ static void on_look(PilotUiOption *opt, void *user)
          detail[0] ? detail : "Look Failed");
 }
 
+static PilotUiOption options[3];
 static void on_check(PilotUiOption *opt, void *user)
 {
     (void)user;
-    unsigned char map[MAP_BYTES];
-    int cur = pilot_cl_current();
-    if (cur < 0) { show(opt, "Restart Required"); return; }
-    if (!read_window(NULL, INDEX, map, MAP_BYTES)) { show(opt, "CP read failed"); return; }
-    unsigned char expected[sizeof stock_indices];
-    unsigned candidates = 0;
-    for (int p = 0; p <= 3; ++p) {
-        indices(expected, p);
-        if (!memcmp(map + 30, expected, sizeof expected)) candidates |= 1u << p;
+    int live=live_pack();
+    if (live>=0 && pilot_cl_current()>=0) {
+        atomic_store(&current,live);
+        options[0].value=live;
     }
-    if (!candidates) { show(opt, "Unknown index map"); return; }
-    int live = identify_pack(NULL, map + 30, read_window);
-    if (live) {
-        atomic_store(&current, live);
-        show(opt, look_labels[live]);
-    } else if (candidates == 1) {
-        show(opt, look_labels[0]);
-    } else {
-        show(opt, detail);
-    }
+    const char *label=live<0 ? "CP unknown" : look_labels[live];
+    report(-1,live,label);
+    show(opt,pilot_cl_current()<0 ? "Restart Required" : label);
 }
-
 static void on_restore(PilotUiOption *opt, void *user)
 {
     (void)user;
-    int cur = pilot_cl_current();
-    if (cur < 0) { show(opt, "Restart Required"); return; }
-    if (!cur) { show(opt, "Already Original"); return; }
-    int rc = cl_select(CL_ORIGINAL);
-    show(opt, !rc ? "Original restored" :
-         pilot_cl_current() < 0 ? "Restart Required" : "Look Restore Failed");
+    if (pilot_cl_current()<0) { show(opt,"Restart Required"); return; }
+    int rc=cl_select(CL_ORIGINAL);
+    if (!rc) options[0].value=CL_ORIGINAL;
+    show(opt,!rc ? "Original restored" : detail);
 }
 
 static PilotUiOption options[] = {
@@ -263,6 +285,7 @@ PilotStatus pilot_module_init(const PilotApi *api)
         api->cp_mem->struct_size < sizeof(*api->cp_mem) ||
         !api->cp_mem->read || !api->cp_mem->write)
         return PILOT_STATUS_UNSUPPORTED;
+    module_log=api->mlog;
     cp = api->cp_mem;
     return pilot_ui_register_options("pilot_looks.so", options,
                                      sizeof(options) / sizeof(options[0]));

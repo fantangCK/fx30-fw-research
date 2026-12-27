@@ -23,7 +23,7 @@ Pilot 相关内容是独立子项目，根 README 不覆盖本文档。
 - `pilot/pilot_flash.py` 是**真机框架注入/还原工具**（AP/CP/WBI，写固件，
   自动备份到 `pilot/local/device-state/`）；`fx30.py` 主菜单第 6 项第 3 个子菜单
   接入。DSO 从 GitHub release 下载（钉死 SHA-256）或用本地重建件。
-- `pilot/modules/` 下是独立的运行时内存补丁模块源码：`raw`、`burst`、`cardspeed`、`opengate`（4K OG/HD 超采 apply/restore 状态机，未运行验证）、`oversample`（HD50/59.94 手动读出，实验性）。
+- `pilot/modules/` 下的本地模块与官方菜单宿主组成十模块包，详见下表。
 - `burst` 模块的 QEMU 运行时内存补丁已确认；`raw` 模块使用同一机制，其 15 字节目标与已验证的 v2 RAW 菜单补丁一致。
 - 真机框架安装不在本仓库范围内。这里的 SD 卡工具只部署模块和读取日志，不安装 Pilot 框架，不写固件。
 
@@ -62,7 +62,6 @@ pilot/
   modules/burst/       # 连拍菜单运行时补丁模块源码
   modules/cardspeed/   # 媒体速率检查绕过模块源码（实验性）
   modules/opengate/    # 4K OG/HD 超采模块 + P29 回放修复离线工具
-  modules/oversample/  # HD50/59.94 超采切换源码（实验性，未链接）
   qemu/                # QEMU 构建、补丁和启动适配
   binaries/            # 二进制存档说明；部分二进制不入库
   tools/               # pilot/OG 专属 host 工具
@@ -92,19 +91,29 @@ HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL �
 
 ## FX30 6.01 Pilot 分模块测试包
 
-在 WSL 的仓库根目录运行 `bash pilot/modules/tests/run.sh`，再设置 `PILOT_A6700_SYSROOT` 为 FX30 解包根目录，运行 `bash pilot/modules/build-sync.sh`。输出在 `pilot/local/sync/device/`，只包含模块、加载清单和校验文件，不含 Pilot 主程序。需先加载 `pilot_menu_ui.so`，其余按 `modules.json` 选择，不与旧 raw/burst/oversample 模块重复加载。
+在 WSL 的仓库根目录运行 `bash pilot/modules/tests/run.sh`，再设置 `PILOT_A6700_SYSROOT` 为 FX30 解包根目录、`PILOT_SDK` 为冻结的 FX30 菜单 SDK 绝对路径（菜单基线哈希由 `tools/build-device-menu.sh` 校验），运行 `bash pilot/modules/build-sync.sh`。输出在 `pilot/local/sync/device/`，只包含模块、加载清单和校验文件，不含 Pilot 主程序。需先加载 `pilot_menu_ui.so`，其余按 `modules.json` 选择，不与旧 raw/burst/oversample 模块重复加载。
 
 | Pilot 模块 | 菜单与边界 |
 |---|---|
-| stills | RAW、Drive、Restore Still Settings。无压缩与连拍互斥，恢复时检查外部改动。RAW 变更与 ADC14 联动：无压缩/无损强制 A000 选择子，压缩恢复 Stock；模块加载时按开机状态补同步（重试 3 次）。 |
-| opengate | Recording Setup、4K OG、HD OS、Restore Stock。4K OG 配对机内回放修复（进 OG 末尾启用、离 OG 最先拆除、失败整体回滚）；Playback fix 行只读显示三态。未移植 5.7K。 |
-| fan | Fan Policy、Always Off 二次确认、Restore Fan。关闭风扇有过热风险；仅读回策略，不能保证 Still 常开。退出前恢复。 |
-| adc14 | 完整 CP 枚举表事务引擎（移植自 RAMFX adc14.c）：混合表拒绝、只能经 Stock 中转、selector force/restore。导出 pilot_adc14_change/probe 供 stills 联动。 |
+| raw | 原厂 RAW 文件类型联动 ADC14。含 RAW 的未压缩、无损压缩单拍请求 A000；连拍时拒绝该请求，不修改 Drive。其他已知组合恢复 Stock。 |
+| opengate | Video Settings 统一管理 Open Gate 和 Oversampling；5.7K 仍为未验证实验项。 |
+| playback | 独立的 4K Open Gate 回放修复与画面设置。 |
+| fan | Sony Fan Control: Always Off. No automatic policy change. Restore Auto before disabling the module; overheating risk. |
+| burst / cardspeed | 分别负责原厂连拍速度菜单和卡速限制。 |
+| checks | System Diagnostics：按需读取最高温区、检查 LCD 命令表及 SDB 依赖，不写屏、不启动服务。 |
+| menu_ui / fwverify | 菜单宿主和后台固件校验。 |
 | looks | 完整 Creative Look 引擎（移植自 RAMFX cl.c）：Original/FL2+FL3/富士/徕卡四包，CP 事务+回滚+加载恢复。cl-data.h 与 RAMFX 字节一致。 |
 
-各模块通过 PilotUiOption 注册；独立从 Pilot API 读取，不加载 RAMFX。宿主测试和交叉编译不代表真机验收。
+宿主测试和交叉编译不代表真机验收。
 
 ## RAMFX 同步基线
 
 RAMFX 的最新稳定行为约定已同步到 Pilot 测试模块，但两条线仍保持独立构建和独立 SO。对应关系、构建命令和边界见 [docs-ramfx-sync.md](docs-ramfx-sync.md)。
 
+
+### FX30 6.01 RAW / ADC14 测试包
+
+- 单拍、主槽 0x387：RAW、RAW+JPEG、RAW+HEIF 内未压缩和无损压缩均请求 A000，普通压缩请求 Stock。JPEG、HEIF 的目标为 Stock。0x38D/0x393 均为只读菜单。切换文件格式本身不触发 CP 写入。
+- ADC14 selector 写入要求**运行中的 CP 已带 UIPC hook+handler**。CP DMA 读取成功只证明能读，不证明能补丁代码区。`System Diagnostics → CP UIPC Bridge` 只读比较 `/cp/cpapp-b.bin` 与当前 CP RAM：`Not installed` 表示需要正规 `cp-install` 流程；`RAM stock/file ready` 表示文件已补丁但运行态仍是 stock，优先按 WBI/冷启动处理；`Hook only!` 或 `Foreign/mixed` 禁止继续写入。桥缺失时 RAW 联动在实际 CP 写入前拒绝，日志为 `stage=uipc-* ... rc=-9`，这不是 ADC14 表或菜单参数问题。
+- `System Diagnostics → ADC14 Selector Status` 显示最近一次双选择器读回，不是位深测量。`Stock, want A000` 或 `A000, want Stock` 表示状态不一致；暂停拍摄，切回单拍，在主槽重新确认 RAW 类型并核对。`Recovery required` 表示本次会话不再允许联动写入，不要反复重试。
+- 只读 watchdog：开机后每 2 秒检查主槽，读取失败退避到 16 秒；唤醒时继续比较原厂设置和 CP，不根据旧请求写入。尚无可靠拍摄空闲信号，禁止后台自动重放。真机需验证单拍、连拍、切换格式、休眠、拔电冷启、双卡和成对 ARW；QEMU 无真实 CP。

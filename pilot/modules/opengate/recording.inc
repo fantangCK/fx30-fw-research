@@ -37,6 +37,10 @@ static int region_rate(unsigned region, unsigned rate)
     static const unsigned masks[] = {0xb5u, 0xcau};
     return region < 2 && rate < 8 && (masks[region] & (1u << rate));
 }
+static int os_rate_ok(unsigned region, unsigned fps)
+{
+    return fps <= 4 && region_rate(region,fps);
+}
 static int rec_equal(uintptr_t addr, uint64_t expected, size_t len)
 {
     uint64_t x = 0;
@@ -97,7 +101,7 @@ static int rec_read(struct rec_state *s)
     if (!valid_bank(b)) return 0;
     s->fps = fx_get(b->get)();
     if (!bank_item(b,s->fps) || !region_rate(s->region,s->fps)) return 0;
-    if (g_mode == VM_HDOS && (s->fmt != 8 || s->fps != s->region)) return 0;
+    if (g_mode == VM_HDOS && (s->fmt != 8 || !os_rate_ok(s->region,s->fps))) return 0;
     b = rec_bank(s,2);
     s->quality = UINT32_MAX;
     if (b) {
@@ -117,7 +121,7 @@ static int same_record(const struct rec_state *a, const struct rec_state *b)
 }
 static int allowed_change(const struct rec_state *s, int field, unsigned value, int mode)
 {
-    if (mode != VM_STOCK && !(mode == VM_HDOS && field == 2 && s->fmt == 8 && s->fps == s->region)) return 0;
+    if (mode != VM_STOCK && !(mode == VM_HDOS && field == 2 && s->fmt == 8 && os_rate_ok(s->region,s->fps))) return 0;
     return (field != 1 || region_rate(s->region,value)) && bank_item(rec_bank(s,field),value);
 }
 static const char *rec_change(const struct rec_state *s, int field, unsigned value)
