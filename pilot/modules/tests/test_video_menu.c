@@ -112,9 +112,9 @@ int main(void) {
     test_partial();
     /* A synchronous native callback must never block behind its own transition. */
     assert(!pthread_mutex_lock(&g_state_lock));
-    on_apply(&g_opts[1],(void *)&og_ntsc);
-    on_apply(&g_opts[3],(void *)&os_ntsc);
-    assert(!g_busy && g_mode==VM_STOCK);
+    g_opts[0].value=VM_OG4K;
+    on_video_mode(&g_opts[0],NULL);
+    assert(!g_busy && g_mode==VM_STOCK && g_opts[0].value==VM_STOCK);
     pthread_mutex_unlock(&g_state_lock);
     assert(transition_locked(VM_OG57)==-95 && g_mode==VM_STOCK);
     profile57=1;
@@ -123,39 +123,28 @@ int main(void) {
     profile57=0;
     test_grey();
     test_hs();
-    assert(REC_LEN(g_opts)==4 && !strcmp(g_opts[1].label,"4K Open Gate"));
     assert(!video_rate_ok(VM_HDOS,2,0) && video_inhibit());
     assert(!video_quality_ok(VM_OG4K,0,&bank_s24,14));
     assert(!video_quality_ok(VM_HDOS,1,&bank_hd25,28));
 #ifndef PILOT_HS_PROFILE_LAB
     assert(hs_access(1)==-6 && hs_access(0)==-6);
 #endif
-    assert(!strcmp(g_opts[2].label,"5.7K Open Gate (Beta)"));
-    video_language(1);
-    assert(!strcmp(g_opts[3].label,"1080P超采"));
-    video_language(0);
-    assert(!strcmp(g_opts[3].label,"HD Oversampling"));
-    assert(!strcmp(hs_menu[1].label,"200M 4:2:0 10bit"));
     assert(rec24_ok(16) && rec24_ok(18) && rec24_ok(22) && !rec24_ok(14));
     assert(rec25_ok(14) && rec25_ok(18) && rec25_ok(22) && !rec25_ok(16));
     assert(!rec24_ok(9) && !rec25_ok(9));
-    assert(!strcmp(g_opts[0].label,"Standard") && !g_opts[0].user);
-    for (unsigned r=0; r<3; ++r) {
-        set_video_standard(r);
-        assert(g_opts[1].user == (r==0 ? &og_ntsc : r==1 ? &og_pal : NULL));
-        assert(g_opts[2].user == (r==0 ? &beta_ntsc : r==1 ? &beta_pal : NULL));
-        assert(g_opts[3].user == (r==0 ? &os_ntsc : r==1 ? &os_pal : NULL));
-        for (int i=1; i<=3; ++i) {
-            assert(g_opts[i].on_change == (r<2 ? on_apply : NULL));
-            assert(!strcmp(g_opts[i].action_text,"OFF"));
-        }
-        g_mode=VM_OG4K; set_video_standard(r);
-        assert(!strcmp(g_opts[1].action_text,"ON") && !strcmp(g_opts[3].action_text,"OFF"));
-        g_mode=VM_OG57; set_video_standard(r);
-        assert(!strcmp(g_opts[2].action_text,"ON") && !strcmp(g_opts[3].action_text,"OFF"));
-        g_mode=VM_HDOS; set_video_standard(r);
-        assert(!strcmp(g_opts[3].action_text,"ON") && !strcmp(g_opts[1].action_text,"OFF"));
-        g_mode=VM_STOCK;
-    }
-    puts("OK: video menu NTSC, PAL, unknown");
+    assert(REC_LEN(g_opts)==1 && !strcmp(g_opts[0].label,"Video Mode"));
+    assert(g_opts[0].kind==PILOT_UI_OPT_ENUM && g_opts[0].choice_count==4);
+    assert(g_opts[0].on_change==on_video_mode);
+    assert(!strcmp(g_opts[0].choices[0],"Standard"));
+    assert(!strcmp(g_opts[0].choices[1],"4K Open Gate"));
+    assert(!strcmp(g_opts[0].choices[2],"5.7K Open Gate"));
+    assert(!strcmp(g_opts[0].choices[3],"HD Oversampling"));
+    g_mode=VM_OG4K; set_video_standard(0);
+    assert(g_opts[0].value==VM_OG4K);
+    g_mode=VM_HDOS; set_video_standard(1);
+    assert(g_opts[0].value==VM_HDOS);
+    g_mode=VM_STOCK; set_video_standard(UINT32_MAX);
+    assert(g_opts[0].value==VM_STOCK);
+    assert(!strcmp(hs_menu[1].label,"200M 4:2:0 10bit"));
+    puts("OK: video menu enum and state synchronization");
 }

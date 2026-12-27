@@ -10,7 +10,7 @@
  * user surface; they remain reachable only through the exported function. */
 #define _GNU_SOURCE
 #include "pilot.h"
-#include "../cp_uipc.h"
+#include "../cp_uipc_tx.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <string.h>
@@ -24,27 +24,6 @@ __asm__(".symver dlsym,dlsym@GLIBC_2.17");
 static const PilotCpMemApi *cp;
 #include "adc14_read.h"
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-
-#define FX30_CP_UIPC_ROUTE 0x90030001u
-#define FX30_CP_UIPC_CMD 0x7eu
-#define FX30_CP_UIPC_VER_V4 4u
-#define FX30_CP_UIPC_STAT_VA 0x00b79a20u
-#define FX30_CP_UIPC_MAGIC 0x50544348u
-#define FX30_CP_UIPC_TIMEOUT 1000
-#define FX30_CP_UIPC_WAIT_US 1000000u
-
-typedef int (*fx_osal_valloc_fn)(uint32_t route, void **out_msg,
-                                 uint32_t size, int32_t timeout);
-typedef void (*fx_osal_set_src_fn)(void *msg, uint32_t src);
-typedef int (*fx_osal_snd_fn)(uint32_t route, void *msg);
-typedef int (*fx_osal_free_fn)(uint32_t route, void *msg);
-
-static fx_osal_valloc_fn g_osal_valloc;
-static fx_osal_set_src_fn g_osal_set_src;
-static fx_osal_snd_fn g_osal_snd;
-static fx_osal_free_fn g_osal_free;
-static int g_osal_probe;
-static uint32_t g_uipc_seq;
 
 static int read_stable(uint32_t addr,unsigned char *out,unsigned len)
 {
@@ -82,51 +61,6 @@ int raw_adc_live(void)
     return mode;
 }
 
-static void put_le16(unsigned char *p, uint16_t v)
-{
-    p[0]=(unsigned char)v; p[1]=(unsigned char)(v>>8);
-}
-
-static void put_le32(unsigned char *p, uint32_t v)
-{
-    p[0]=(unsigned char)v; p[1]=(unsigned char)(v>>8);
-    p[2]=(unsigned char)(v>>16); p[3]=(unsigned char)(v>>24);
-}
-
-static uint32_t get_le32(const unsigned char *p)
-{
-    return (uint32_t)p[0] | ((uint32_t)p[1]<<8) |
-           ((uint32_t)p[2]<<16) | ((uint32_t)p[3]<<24);
-}
-
-static int osal_resolve(void)
-{
-    if (g_osal_probe) return g_osal_probe > 0;
-    g_osal_valloc=(fx_osal_valloc_fn)dlsym(RTLD_DEFAULT,"osal_valloc_msg_wait");
-    g_osal_set_src=(fx_osal_set_src_fn)dlsym(RTLD_DEFAULT,"osal_set_msg_src");
-    g_osal_snd=(fx_osal_snd_fn)dlsym(RTLD_DEFAULT,"osal_snd_msg");
-    g_osal_free=(fx_osal_free_fn)dlsym(RTLD_DEFAULT,"osal_free_msg");
-    g_osal_probe=(g_osal_valloc && g_osal_snd && g_osal_free) ? 1 : -1;
-    return g_osal_probe > 0;
-}
-
-static void sleep_us(unsigned us)
-{
-    struct timespec ts;
-    ts.tv_sec=us/1000000u;
-    ts.tv_nsec=(long)(us%1000000u)*1000L;
-    nanosleep(&ts,NULL);
-}
-
-static PilotStatus map_uipc_result(uint32_t res)
-{
-    if (res==0) return PILOT_STATUS_OK;
-    if (res==2) return PILOT_STATUS_UNSUPPORTED;
-    if (res==4) return PILOT_STATUS_CONFLICT;
-    if (res==3 || res==7) return PILOT_STATUS_RANGE;
-    return PILOT_STATUS_IO;
-}
-
 /* Send both selector bytes as two entries in one UIPC v4 batch.  The CP
  * handler validates all entries, then performs the write pass with CPSID I
  * and one cache-maintenance sequence.  Splitting these sites into separate
@@ -134,48 +68,13 @@ static PilotStatus map_uipc_result(uint32_t res)
 static PilotStatus send_selector_batch(const unsigned char next[8], int *ack,
                                        uint32_t *cp_res)
 {
-    enum { ENTRY_BYTES=8, BATCH_BYTES=8+2*ENTRY_BYTES };
-    void *msg=NULL;
-    unsigned char *b;
-    unsigned char st[16];
-    unsigned waited=0;
-    uint32_t seq;
-
-    *ack=0; *cp_res=0;
-    if (!osal_resolve()) return PILOT_STATUS_UNSUPPORTED;
-    seq=++g_uipc_seq;
-    if (!seq) seq=++g_uipc_seq;
-    if (g_osal_valloc(FX30_CP_UIPC_ROUTE,&msg,BATCH_BYTES,
-                      FX30_CP_UIPC_TIMEOUT)!=0 || !msg)
-        return PILOT_STATUS_IO;
-    if (g_osal_set_src) g_osal_set_src(msg,FX30_CP_UIPC_ROUTE);
-    b=(unsigned char *)msg;
-    memset(b,0,BATCH_BYTES);
-    b[0]=FX30_CP_UIPC_CMD; b[1]=FX30_CP_UIPC_VER_V4;
-    put_le32(b+4,seq);
-    for (unsigned i=0;i<2;i++) {
-        unsigned char *e=b+8+i*ENTRY_BYTES;
-        put_le32(e,SEL_ADDR[i]+2);
-        put_le16(e+4,2);
-        e[6]=next[i*4+2];
-        e[7]=next[i*4+3];
-    }
-    if (g_osal_snd(FX30_CP_UIPC_ROUTE,msg)!=0) {
-        (void)g_osal_free(FX30_CP_UIPC_ROUTE,msg);
-        return PILOT_STATUS_IO;
-    }
-
-    while (waited<FX30_CP_UIPC_WAIT_US) {
-        unsigned step=waited<5000u ? 200u : 1000u;
-        sleep_us(step); waited+=step;
-        if (cp->read(FX30_CP_UIPC_STAT_VA,st,sizeof st)==PILOT_STATUS_OK &&
-            get_le32(st)==FX30_CP_UIPC_MAGIC && get_le32(st+4)==seq) {
-            *ack=1;
-            *cp_res=get_le32(st+8);
-            return map_uipc_result(*cp_res);
-        }
-    }
-    return PILOT_STATUS_IO;
+    const unsigned char first[2]={next[2],next[3]};
+    const unsigned char second[2]={next[6],next[7]};
+    const struct fx30_uipc_entry entries[]={
+        {SEL_ADDR[0]+2,2,first},
+        {SEL_ADDR[1]+2,2,second},
+    };
+    return fx30_uipc_send_entries(cp,entries,2,ack,cp_res,NULL);
 }
 
 /* -7: failed but verified restored. -8: uncertain; no automatic retry.

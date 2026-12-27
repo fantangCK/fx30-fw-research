@@ -88,3 +88,53 @@ cc -Wall -Werror pilot/modules/tests/test_guard57.c -o /tmp/guard57
 - 卡上 `pilot_opengate.so` 为 178,408 B / `8739e636...`，明显不是仓库 sync 版（155,688 B）也不是 15:53 备份版；已保存到 `pilot/local/analysis/card-current-20261227/`。未反编译前不得用仓库旧版覆盖，否则会销毁这次修复尝试的证据。
 - OpenGate 日志 `cp_tables rc=-13` 表示 CP table transaction 写入/readback 某站点失败；`-74` 是当前 Sony 格式/fps 组合不满足 OG 前置；`-85` 是 HDOS 前置（Standard + XAVC S HD up to 60p）不满足。三者不是同一故障。
 - CL 使用 `0x01329xxx`（高于 0x01000000）所以框架走直接 DMA，不走 UIPC；OpenGate 的 `0xc79xxx/0xa7cxxx` 落在 code range，走 UIPC code patch。RAW selector 也在 code range。CL 与 OG/RAW 不能归因于同一条 UIPC 路径。
+
+
+## 2026-12-27 UIPC 传输分级验证工具（离线完成，未部署/未真机写入）
+
+本轮重新核对 `G:\pilot\modules\pilot_raw\module.log` 的全部 55 个启动段，修正此前根因表述：早期 `stage=patch status=-5 rc=-7` 发生在 `CP_UIPC_V1 file=stock/runtime=stock` 或桥缺失时期，按当前代码路径并没有完成 selector 写入；UIPC ready 后的 atomic 测试没有任何 `linked/deny/batch` 事务日志，主日志在菜单导航阶段截断。因此“atomic batch 已执行但仍导致重启”没有被证据证明。旧 RAW command hook 的 `row` 指针样值和缺失事务日志仍然是更直接的疑点；不得把重启简单归因于 CP handler 或双 selector 混合窗口。
+
+新增 `pilot/modules/cp_uipc_tx.h`，把 ADC14 历史后端与诊断菜单共用同一套 FX30 UIPC v4 消息构造/ACK 等待实现，并修正两个传输层问题：
+
+- 不再在 `osal_set_msg_src` 后整块清零消息，避免破坏 OSAL 消息 ABI；现在按 upstream 只显式初始化 UIPC payload 字段。
+- CP 状态回执是粘性的。模块私有序号若从 1 递增，可能把框架或其他 DSO 留下的低序号旧回执误认作本次 ACK。自定义客户端现在使用高位混合序号并在发送前避开当前粘性回执序号，并用模块内 mutex + `/tmp/pilot-fx30-uipc.lock` flock 串行化使用该 helper 的客户端。该锁不能串行化框架 `cp_mem` 内部操作，因此仍不能据此启用后台 ADC14 自动写入。
+
+`System Diagnostics` 新增两个显式手动的分级验证项；不会后台运行：
+
+1. `CP UIPC Probe`：发送 upstream 20 字节 size=0 v4/v3 探测帧。该帧按设计不选择任何目标写入；v4 handler 应返回 `PATCH_BAD_WIDTH(7)`。期望菜单 `Probe OK (7)`，日志 `CP_UIPC_PROBE_V1 ... ack=1 res=7 result=20`。
+2. `ADC14 Echo Write Test`：只有本次 probe 已通过后可用。读取 ADC14 selector 当前 Stock/A000 状态，然后把**完全相同的两组 selector 字节**重新写入原地址。它不改变逻辑状态，但会真实经过 CP code-range DACR 写入和 cache maintenance；因此仍是受控高风险诊断，不是只读操作。期望菜单 `Echo OK unchanged`，日志 `CP_UIPC_ECHO_V1 before=<3|4> after=<同值> ... ack=1 res=0 result=40`。
+
+验证：host fixture 覆盖 20 字节 probe、24 字节双 entry batch、sticky 低序号回执不得误 ACK、高位序号及 packed entry 格式；`bash pilot/modules/tests/run.sh` 全部通过。顺手把过时 `test_video_menu.c` 从旧四行开关模型更新为当前单枚举 Video Mode 模型，恢复 run.sh 回归门禁。AArch64 `pilot_checks.so` 构建 26,752 B，SHA256 `af4d72979e424b558627e2b864a508bfab41b3ce186dd1cff8a9a2e99084d5f3`，最高 GLIBC `2.17`；候选文件在 `pilot/local/uipc-transport-validation/pilot_checks.so`。`pilot_raw.so` 只读监测版重新构建仍为原哈希 `592e4c4eb8bbb7d56a424c7442c1ce0d6928ec0e8943683f81dbed9f4d71e1d6`，本次未改动其生产行为。
+
+真机下一步必须先备份卡再仅替换 `pilot_checks.so`。在拍照待机、无半按、无录像、无回放/传输操作时先运行 probe；任何无 ACK、异常 reply、死机或重启都停止，不运行 echo。probe 成功后只运行一次 echo，并立即保存主 `log.txt`（当前诊断写到主日志，没有独立 `modules/pilot_checks/module.log`）。probe/echo 全通过也只证明 UIPC 传输与同字节 code patch 路径可用，不证明真实 A000 切换安全，更不证明 14bit ARW。实际切换前仍缺少 FX30 静态拍摄空闲门控，以及与框架 `cp_mem` 写操作的全局串行化证据。
+
+
+## 2026-12-27 CP UIPC Probe 真机重启根因定位（SDB 取证，未再触发写入）
+
+部署 `pilot_checks.so` SHA256 `af4d72979e424b558627e2b864a508bfab41b3ce186dd1cff8a9a2e99084d5f3` 后，清空 `log.txt`、`fuse.log`、`modules/pilot_raw/module.log` 并冷启动。用户先确认 `CP UIPC Bridge=Ready`，随后点击 `CP UIPC Probe`；相机立即重启。证据保存在 `pilot/local/adc14-logs/probe-crash-20261227-210751/`。
+
+关键日志事实：
+
+- 第一次启动中 `pilot_checks.so` 注册 8 个选项，`CP_UIPC_V1 file=ready runtime=ready`。
+- 点击 Probe 前一行是 `btn_confirm in=1`；随后主日志直接 blank 并出现下一次 `Pilot startup`。没有 `PILOT_UI_OPT_ACT opt=CP UIPC Probe`，也没有 `CP_UIPC_PROBE_V1`。因此崩溃发生在 probe worker 完成并返回前，不是 ACK 结果误判。
+- `/tmp/pilot-fx30-uipc.lock` 存在，说明 worker 至少进入了自定义 UIPC 客户端锁路径；但不能证明消息已经发出。
+- 第二次启动中用户误点/继续点到 Echo；日志为 `CP_UIPC_ECHO_V1 before=-1 after=-1 seq=0 ack=0 res=0 result=-41`，即 `Run probe first`，没有执行任何 UIPC 写，也没有再次重启。
+- 读取 CP 状态槽 `0x00B79A20` 当前为 16 字节零；这不能单独区分“handler 未执行”与“CP 已重置”，需结合下面的静态/运行码证据。
+
+根因已定位到 FX30 CP handler 自身，而不是 ADC14 selector 内容、批量 entry、RAW 菜单逻辑或 probe 消息格式：运行中 CP `0x00B797C2` 的实际字节为 `bd f7 06 e9`，反汇编为 Thumb `blx #0xB369D0`。该调用本意是调用 Thumb 函数 `osal_msg_size`，但 FX30 `link.ld` 写的是 Thumb 符号值 `0x00B369D3`，实际代码入口在偶地址 `0x00B369D2`；SDB 只读回读显示该处为：
+
+```text
+0x00B369D2: cbz r0, ...
+0x00B369D4: ldr r0, [r0, #-8]
+0x00B369D8: bx lr
+```
+
+直接 Thumb `blx #0xB369D0` 会切到 ARM 状态并落到前一函数末尾 `pop {r7,pc}` 的半字/错误地址上，CP 几乎必然立即异常，表现为整机重启。A7C2 upstream `hook.S` 已明确记录同类问题：不能用 linker 生成的 `bl <absolute symbol>`，因为它会生成错误的 `blx`；必须用 Thumb bit=1 的寄存器间接 `blx r3`。FX30 `hook.S` 缺少这一修复，属于 FX30 CP UIPC 移植未完成的确定性 bug。
+
+结论：
+
+- 这次 Probe 并没有证明“20 字节 probe 消息本身危险”，也没有证明 ADC14 echo/selector 写危险；崩溃发生在 CP handler 调用 `osal_msg_size` 的第一条外部函数调用上。
+- 现有卡内/CP 内的 UIPC handler 指纹虽然与仓库 frozen blob 完全一致，但该 frozen blob 本身有确定性入口调用 bug。今后不得再把当前 `file=ready runtime=ready` 解释为“可安全发送 UIPC”。
+- 在任何修复部署前，不要再次点击 `CP UIPC Probe` 或 `ADC14 Echo Write Test`。
+
+建议修复方向（尚未部署）：按 A7C2 的方式修正 FX30 handler 对 `osal_msg_size` 的调用。最小二进制补丁可把 `0xB797C2` 的 4 字节替换为 `ldr r3,[pc,#0x254]; blx r3`（`95 4b 98 47`），并在 handler 末尾现有零填充 `0xB79A18` 放入 literal `0x00B369D3`（`d3 69 b3 00`）；这样以 Thumb bit=1 间接跳转到真正入口 `0x00B369D2`。该修复仍必须先离线重建指纹、host 反汇编验证、更新模块 foreign 判断，再按正规 CP 备份/写入/断电流程处理；不得用 ADC14 或框架 cp_mem 的 UIPC 路径循环修复自身。

@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "pilot_ui.h"
-#include "../cp_uipc.h"
+#include "../cp_uipc_tx.h"
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
@@ -289,6 +289,150 @@ static void uipc_status(PilotUiOption *o,void *unused)
     if (pilot_log && pilot_log->print) pilot_log->print(line);
     o->action_text=uipc_summary(file,live);
 }
+
+/* Explicit transport validation ladder.  The size=0 probe does not select any
+ * target write.  The selector echo rewrites the bytes already present, so it
+ * exercises the code-patch/cache path without changing ADC14 state.  Both are
+ * user-initiated diagnostics; neither runs in the background. */
+enum {
+    UIPC_JOB_IDLE=0,
+    UIPC_JOB_BUSY=1,
+    UIPC_PROBE_OK=20,
+    UIPC_PROBE_REPLY=21,
+    UIPC_PROBE_NOT_READY=-20,
+    UIPC_PROBE_NO_CP=-21,
+    UIPC_PROBE_NO_OSAL=-22,
+    UIPC_PROBE_IO=-23,
+    UIPC_ECHO_OK=40,
+    UIPC_ECHO_UNCERTAIN=-40,
+    UIPC_ECHO_NEED_PROBE=-41,
+    UIPC_ECHO_NOT_READY=-42,
+    UIPC_ECHO_SELECTOR=-43,
+    UIPC_ECHO_IO=-44
+};
+static atomic_int uipc_probe_result;
+static atomic_int uipc_echo_result;
+static atomic_int uipc_probe_passed;
+
+static int uipc_transport_ready(void)
+{
+    if (!diag_api || !(diag_api->feature_flags&PILOT_FEATURE_CP_MEMORY) ||
+        !diag_api->cp_mem || diag_api->cp_mem->struct_size < offsetof(PilotCpMemApi,write) ||
+        !diag_api->cp_mem->read) return UIPC_PROBE_NO_CP;
+    return fx30_cp_uipc_probe_runtime(diag_api->cp_mem)==FX30_CP_UIPC_READY ? 0 : UIPC_PROBE_NOT_READY;
+}
+
+static void *uipc_probe_worker(void *unused)
+{
+    (void)unused;
+    int ack=0,result;
+    uint32_t res=0,seq=0;
+    int ready=uipc_transport_ready();
+    if (ready) result=ready;
+    else {
+        PilotStatus rc=fx30_uipc_probe_v4(diag_api->cp_mem,&ack,&res,&seq);
+        if (rc==PILOT_STATUS_UNSUPPORTED && !ack) result=UIPC_PROBE_NO_OSAL;
+        else if (!ack) result=UIPC_PROBE_IO;
+        else if (rc==PILOT_STATUS_RANGE && res==7) {
+            result=UIPC_PROBE_OK;
+            atomic_store(&uipc_probe_passed,1);
+        } else result=UIPC_PROBE_REPLY;
+    }
+    char line[128];
+    snprintf(line,sizeof line,"CP_UIPC_PROBE_V1 seq=%u ack=%d res=%u result=%d",seq,ack,res,result);
+    if (pilot_log && pilot_log->print) pilot_log->print(line);
+    atomic_store(&uipc_probe_result,result);
+    return NULL;
+}
+
+static void *uipc_echo_worker(void *unused)
+{
+    (void)unused;
+    int ack=0,result,state=-1,after=-1;
+    uint32_t res=0,seq=0;
+    if (!atomic_load(&uipc_probe_passed)) result=UIPC_ECHO_NEED_PROBE;
+    else if (uipc_transport_ready()) result=UIPC_ECHO_NOT_READY;
+    else {
+        state=adc_snapshot(diag_api);
+        if (state!=3 && state!=4) result=UIPC_ECHO_SELECTOR;
+        else {
+            const unsigned char *sel=state==3 ? SEL_STOCK : SEL_A000;
+            const unsigned char first[2]={sel[2],sel[3]};
+            const unsigned char second[2]={sel[6],sel[7]};
+            const struct fx30_uipc_entry entries[]={
+                {SEL_ADDR[0]+2,2,first},
+                {SEL_ADDR[1]+2,2,second},
+            };
+            PilotStatus rc=fx30_uipc_send_entries(diag_api->cp_mem,entries,2,&ack,&res,&seq);
+            after=adc_snapshot(diag_api);
+            if (rc==PILOT_STATUS_OK && ack && !res && after==state) result=UIPC_ECHO_OK;
+            else if (!ack) result=UIPC_ECHO_UNCERTAIN;
+            else result=UIPC_ECHO_IO;
+        }
+    }
+    char line[160];
+    snprintf(line,sizeof line,"CP_UIPC_ECHO_V1 before=%d after=%d seq=%u ack=%d res=%u result=%d",
+             state,after,seq,ack,res,result);
+    if (pilot_log && pilot_log->print) pilot_log->print(line);
+    atomic_store(&uipc_echo_result,result);
+    return NULL;
+}
+
+static void run_uipc_job(PilotUiOption *o, atomic_int *slot,
+                         void *(*worker)(void *), const char *idle_text,
+                         const char *(*text)(int))
+{
+    int status=atomic_load(slot);
+    o->action_text=idle_text;
+    if (status==UIPC_JOB_IDLE) {
+        if (!atomic_compare_exchange_strong(slot,&status,UIPC_JOB_BUSY)) return;
+        pthread_t thread;
+        if (pthread_create(&thread,NULL,worker,NULL)) {
+            atomic_store(slot,UIPC_JOB_IDLE);
+            o->action_text="Start failed";
+            return;
+        }
+        pthread_detach(thread);
+        for (int i=0;i<40 && atomic_load(slot)==UIPC_JOB_BUSY;++i) usleep(1000);
+        status=atomic_load(slot);
+    }
+    if (status==UIPC_JOB_BUSY) { o->action_text="Checking..."; return; }
+    if (status!=UIPC_JOB_IDLE && atomic_compare_exchange_strong(slot,&status,UIPC_JOB_IDLE))
+        o->action_text=text(status);
+}
+
+static const char *uipc_probe_text(int status)
+{
+    switch (status) {
+    case UIPC_PROBE_OK: return "Probe OK (7)";
+    case UIPC_PROBE_REPLY: return "Unexpected reply";
+    case UIPC_PROBE_NOT_READY: return "Bridge not ready";
+    case UIPC_PROBE_NO_CP: return "CP unavailable";
+    case UIPC_PROBE_NO_OSAL: return "No OSAL";
+    default: return "No ACK/send fail";
+    }
+}
+static const char *uipc_echo_text(int status)
+{
+    switch (status) {
+    case UIPC_ECHO_OK: return "Echo OK unchanged";
+    case UIPC_ECHO_NEED_PROBE: return "Run probe first";
+    case UIPC_ECHO_NOT_READY: return "Bridge not ready";
+    case UIPC_ECHO_SELECTOR: return "Selector unknown";
+    case UIPC_ECHO_UNCERTAIN: return "Uncertain: no ACK";
+    default: return "Echo rejected";
+    }
+}
+static void uipc_probe_status(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    run_uipc_job(o,&uipc_probe_result,uipc_probe_worker,"No target write",uipc_probe_text);
+}
+static void uipc_echo_status(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    run_uipc_job(o,&uipc_echo_result,uipc_echo_worker,"Same bytes only",uipc_echo_text);
+}
 #ifdef FX30_LOG_LINK
 #include "log_link.inc"
 #endif
@@ -303,6 +447,8 @@ static PilotUiOption options[]={
     {.label="RAW Menu Slot",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=raw_slot},
     {.label="ADC14 Selector Status",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=adc_status},
     {.label="CP UIPC Bridge",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=uipc_status},
+    {.label="CP UIPC Probe",.kind=PILOT_UI_OPT_ACTION,.action_text="No target write",.on_change=uipc_probe_status},
+    {.label="ADC14 Echo Write Test",.kind=PILOT_UI_OPT_ACTION,.action_text="Same bytes only",.on_change=uipc_echo_status},
 };
 __attribute__((visibility("default")))
 PilotStatus pilot_module_init(const PilotApi *api)

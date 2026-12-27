@@ -8,12 +8,21 @@ static PilotStatus capture(const char *msg) {
 }
 #include "../raw/adc14_state.h"
 static int probe_reads,probe_case;
+static unsigned char test_cp_status[16];
+static unsigned char test_hook_window[FX30_CP_UIPC_HOOK_WINDOW_LEN];
+static unsigned char test_handler[FX30_CP_UIPC_HANDLER_LEN];
 static PilotStatus test_read(uint64_t addr,void *out,size_t n) {
     ++probe_reads;
     if (probe_case==3) return PILOT_STATUS_IO;
     if (addr==ADC_ADDR) {
         assert(n==64); memcpy(out,stock_line,n);
         if (probe_case==4 && probe_reads==2) ((unsigned char *)out)[0]^=1;
+    } else if (addr==FX30_CP_UIPC_STAT_VA) {
+        assert(n==16); memcpy(out,test_cp_status,n);
+    } else if (addr==FX30_CP_UIPC_HOOK_WINDOW_VA) {
+        assert(n==sizeof test_hook_window); memcpy(out,test_hook_window,n);
+    } else if (addr==FX30_CP_UIPC_HANDLER_VA) {
+        assert(n==sizeof test_handler); memcpy(out,test_handler,n);
     } else {
         int i=addr==SEL_ADDR[1]; assert(n==4 && addr==SEL_ADDR[i]);
         memcpy(out,((probe_case==1 || (probe_case==2 && i))?SEL_A000:SEL_STOCK)+4*i,n);
@@ -40,9 +49,108 @@ static void test_adc_probe(void) {
     assert(!strcmp(o.action_text,"Stock") && probe_reads==6);
     assert(atomic_load(&probe_result)==ADC_IDLE);diag_api=NULL;
 }
+
+/* OSAL fixture for the shared UIPC transmit path.  osal_snd_msg receives the
+ * message synchronously and emulates the CP handler status receipt. */
+static unsigned char test_uipc_msg[128];
+static size_t test_uipc_alloc_size;
+int osal_valloc_msg_wait(uint32_t route, void **out_msg, uint32_t size, int32_t timeout)
+{
+    assert(route==FX30_CP_UIPC_ROUTE && size<=sizeof test_uipc_msg && timeout==FX30_CP_UIPC_TIMEOUT);
+    test_uipc_alloc_size=size;
+    *out_msg=test_uipc_msg;
+    return 0;
+}
+void osal_set_msg_src(void *msg, uint32_t src)
+{
+    assert(msg==test_uipc_msg && src==FX30_CP_UIPC_ROUTE);
+}
+static void test_uipc_reply(uint32_t res)
+{
+    uint32_t seq=fx30_get_le32(test_uipc_msg+4);
+    memset(test_cp_status,0,sizeof test_cp_status);
+    fx30_put_le32(test_cp_status,FX30_CP_UIPC_MAGIC);
+    fx30_put_le32(test_cp_status+4,seq);
+    fx30_put_le32(test_cp_status+8,res);
+}
+int osal_snd_msg(uint32_t route, void *msg)
+{
+    assert(route==FX30_CP_UIPC_ROUTE && msg==test_uipc_msg);
+    assert(test_uipc_msg[0]==FX30_CP_UIPC_CMD && test_uipc_msg[1]==FX30_CP_UIPC_VER_V4);
+    assert(test_uipc_msg[2]==0 && test_uipc_msg[3]==0);
+    if (test_uipc_alloc_size==20) {
+        uint32_t seq=fx30_get_le32(test_uipc_msg+4);
+        assert(fx30_get_le32(test_uipc_msg+8)==FX30_CP_UIPC_SELF_END);
+        assert(test_uipc_msg[12]==0 && test_uipc_msg[13]==0);
+        assert(test_uipc_msg[14]==0 && test_uipc_msg[15]==0);
+        assert(fx30_get_le32(test_uipc_msg+16)==seq);
+        test_uipc_reply(7);
+    } else if (test_uipc_alloc_size==24) {
+        assert(fx30_get_le32(test_uipc_msg+8)==SEL_ADDR[0]+2);
+        assert(test_uipc_msg[12]==2 && test_uipc_msg[13]==0);
+        assert(test_uipc_msg[14]==0x20 && test_uipc_msg[15]==0x45);
+        assert(fx30_get_le32(test_uipc_msg+16)==SEL_ADDR[1]+2);
+        assert(test_uipc_msg[20]==2 && test_uipc_msg[21]==0);
+        assert(test_uipc_msg[22]==0x20 && test_uipc_msg[23]==0x46);
+        test_uipc_reply(0);
+    } else assert(!"unexpected UIPC fixture size");
+    return 0;
+}
+int osal_free_msg(uint32_t route, void *msg)
+{
+    assert(route==FX30_CP_UIPC_ROUTE && msg==test_uipc_msg);
+    return 0;
+}
+static void test_uipc_packets(void)
+{
+    static const PilotCpMemApi mem={.struct_size=sizeof mem,.read=test_read};
+    int ack=0;
+    uint32_t res=0,seq=0;
+    fx30_osal_probe=0;
+    fx30_uipc_seq=0;
+    memset(test_cp_status,0,sizeof test_cp_status);
+    memset(test_uipc_msg,0xaa,sizeof test_uipc_msg);
+    /* A sticky low-sequence framework receipt must not be mistaken for this
+     * custom client's ACK before osal_snd_msg has completed. */
+    fx30_put_le32(test_cp_status,FX30_CP_UIPC_MAGIC);
+    fx30_put_le32(test_cp_status+4,1);
+    fx30_put_le32(test_cp_status+8,0);
+    test_uipc_alloc_size=0;
+    assert(fx30_uipc_probe_v4(&mem,&ack,&res,&seq)==PILOT_STATUS_RANGE);
+    assert(ack && res==7 && (seq&0xc0000000u)==0x40000000u && test_uipc_alloc_size==20);
+    uint32_t probe_seq=seq;
+
+    static const unsigned char first[2]={0x20,0x45};
+    static const unsigned char second[2]={0x20,0x46};
+    static const struct fx30_uipc_entry entries[]={
+        {SEL_ADDR[0]+2,2,first},
+        {SEL_ADDR[1]+2,2,second},
+    };
+    ack=0; res=0; seq=0;
+    assert(fx30_uipc_send_entries(&mem,entries,2,&ack,&res,&seq)==PILOT_STATUS_OK);
+    assert(ack && !res && (seq&0xc0000000u)==0x40000000u && seq!=probe_seq && test_uipc_alloc_size==24);
+
+    /* Exercise the diagnostic echo worker synchronously in the A000 fixture:
+     * verified runtime bridge, probe already passed, same-byte write accepted,
+     * and post-state unchanged. */
+    memset(test_hook_window,0,sizeof test_hook_window);
+    memcpy(test_hook_window+FX30_CP_UIPC_HOOK_OFF,fx30_cp_uipc_hook_patched,4);
+    memcpy(test_handler,fx30_cp_uipc_handler,sizeof test_handler);
+    static const PilotApi api={.feature_flags=PILOT_FEATURE_CP_MEMORY,.cp_mem=&mem};
+    probe_case=1;
+    diag_api=&api;
+    atomic_store(&uipc_probe_passed,1);
+    atomic_store(&uipc_echo_result,UIPC_JOB_IDLE);
+    uipc_echo_worker(NULL);
+    assert(atomic_load(&uipc_echo_result)==UIPC_ECHO_OK);
+    diag_api=NULL;
+    atomic_store(&uipc_probe_passed,0);
+}
+
 int main(int argc,char **argv)
 {
     test_adc_probe();
+    test_uipc_packets();
     assert(pilot_module_init(NULL)==PILOT_STATUS_INVALID_ARGUMENT);
     assert(options[4].on_change==adc_status);
     assert(!strcmp(adc_status_text(34),"A000, want Stock"));
@@ -80,6 +188,10 @@ int main(int argc,char **argv)
     if (argc==3) assert(hottest(argv[2],&zone,&mc) && zone==7 && mc==55123);
     assert(options[2].on_change==temperature);
     assert(options[5].on_change==uipc_status);
+    assert(options[6].on_change==uipc_probe_status);
+    assert(options[7].on_change==uipc_echo_status);
+    assert(!strcmp(uipc_probe_text(UIPC_PROBE_OK),"Probe OK (7)"));
+    assert(!strcmp(uipc_echo_text(UIPC_ECHO_NEED_PROBE),"Run probe first"));
     uint8_t zero_handler[FX30_CP_UIPC_HANDLER_LEN]={0};
     assert(fx30_cp_uipc_classify(fx30_cp_uipc_hook_stock,zero_handler)==FX30_CP_UIPC_STOCK);
     assert(fx30_cp_uipc_classify(fx30_cp_uipc_hook_patched,fx30_cp_uipc_handler)==FX30_CP_UIPC_READY);
