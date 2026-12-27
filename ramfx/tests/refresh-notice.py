@@ -3,9 +3,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-src = (Path(__file__).resolve().parents[1] / 'modules/menu/native-menu.c').read_text()
-notice = src.split('static void record_notice(unsigned slot,const char *reason)',1)[1].split('static void finish_action',1)[0]
-sample = src.split('static const char *select_pair',1)[1].split('extern int ramfx_refresh_sample(void);',1)[1].split('return sample;',1)[0]
+src = (Path(__file__).resolve().parents[1] / 'modules/menu/menu-recording.c').read_text(encoding="utf-8")
+notice = src.split('void record_notice(unsigned slot,const char *reason)',1)[1].split('void finish_action',1)[0]
+sample = src.split('const char *select_pair',1)[1].split('extern int ramfx_refresh_sample(void);',1)[1].split('return sample;',1)[0]
 code = r"""
 #include <assert.h>
 #include <stdio.h>
