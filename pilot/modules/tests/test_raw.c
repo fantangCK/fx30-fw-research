@@ -19,6 +19,7 @@ static uintptr_t sony(uintptr_t row, uintptr_t a, uintptr_t b, uintptr_t c,
                       uintptr_t d, uintptr_t e, uintptr_t f, uintptr_t g)
 {
     (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g;
+    if (ignore_write==2) state=4; /* CP changed but native setter ignored the request */
     if (!ignore_write) assert(raw_value_for_row(row,&raw));
     return 42;
 }
@@ -69,6 +70,9 @@ int main(void)
     assert(record[1]==0xaa && record[2]==0x55 && record[3]==0xff);
     fx.set_raw=restore_raw; fx.mode=get_mode; fx.main_slot_visible=visible; fx.raw=get_raw;
     fx.drive=get_drive; fx.format=get_format; g_orig_cmd387=sony;
+    assert(!pthread_mutex_lock(&g_bridge_lock));
+    assert(!choose(11) && !target);
+    pthread_mutex_unlock(&g_bridge_lock);
     /* FX30 card log: second argument stayed constant across all selections. */
     assert(raw_cmd387_hook(10,0x4d10d190u,0,0,0,0,0,0)==42 && raw==0 && target==4);
     assert(raw_cmd387_hook(11,0x4d10d190u,0,0,0,0,0,0)==42 && raw==1 && target==4);
@@ -86,6 +90,8 @@ int main(void)
     state=2; assert(!choose(11)); state=-1; assert(!choose(11)); state=0;
     assert(!choose(12) && raw==5 && !target);
     ignore_write=1; assert(!choose(11) && target==3);
+    ignore_write=2; assert(!choose(11) && recovery_required);
+    recovery_required=0; state=0;
     ignore_write=0; result=-7; assert(!choose(10) && raw==5 && !recovery_required);
     assert(a000_io_blocked);
     a000_io_blocked=0;

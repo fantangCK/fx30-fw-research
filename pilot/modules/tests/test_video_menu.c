@@ -110,6 +110,12 @@ static void test_partial(void) {
 }
 int main(void) {
     test_partial();
+    /* A synchronous native callback must never block behind its own transition. */
+    assert(!pthread_mutex_lock(&g_state_lock));
+    on_apply(&g_opts[1],(void *)&og_ntsc);
+    on_apply(&g_opts[3],(void *)&os_ntsc);
+    assert(!g_busy && g_mode==VM_STOCK);
+    pthread_mutex_unlock(&g_state_lock);
     assert(transition_locked(VM_OG57)==-95 && g_mode==VM_STOCK);
     profile57=1;
     assert(og_rate(6,0,4) && og_rate(7,0,4) && og_rate(7,1,3));

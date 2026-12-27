@@ -296,13 +296,15 @@ static uintptr_t raw_cmd387_hook(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintp
     struct raw_snapshot before,next;
     const char *reason;
     uintptr_t ret=0;
-    pthread_mutex_lock(&g_bridge_lock);
+    /* Sony may call back synchronously while the setter owns this lock. */
+    if (pthread_mutex_trylock(&g_bridge_lock)) return 0;
     if (recovery_required) reason="recovery-required";
+    else if (!raw_value_for_row(row,&next.raw)) reason="unknown-row";
     else if (!g_orig_cmd387 || !sample(&before)) reason="native-state";
     else {
-        next=before;
-        if (!raw_value_for_row(row,&next.raw)) reason="unknown-row";
-        else if (!desired(&next)) reason="drive-not-single";
+        next.drive=before.drive;
+        next.format=before.format;
+        if (!desired(&next)) reason="drive-not-single";
         else if (desired(&next)==4 && a000_io_blocked) reason="a000-io-blocked";
         else {
             int previous=raw_adc_live();
@@ -336,8 +338,11 @@ static uintptr_t raw_cmd387_hook(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintp
                 __atomic_store_n(&observed,0,__ATOMIC_RELEASE);
                 ret=g_orig_cmd387(a0,a1,a2,a3,a4,a5,a6,a7);
                 if (!same_context(&before,next.raw)) {
-                    (void)raw_adc_change_report(previous, &stage, &site, &status);
-                    log_line("raw_bridge: native RAW setter readback failed; CP rollback attempted");
+                    int rollback=raw_adc_change_report(previous, &stage, &site, &status);
+                    if (rollback<0 || raw_adc_live()!=previous || !same_context(&before,before.raw)) {
+                        recovery_required=1;
+                        log_line("raw_bridge: rollback unverified; manual recovery required");
+                    } else log_line("raw_bridge: native setter failed; rollback verified");
                     ret=0;
                 } else {
                     logf_line("raw_bridge: linked raw=%u adc_mode=%d", next.raw, (int)target_mode);

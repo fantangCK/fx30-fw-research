@@ -4,10 +4,12 @@
 /* Sparse CP fixture: exact production 4K table sizes, never device memory. */
 #define N REC_LEN(OG_CP_TABLES)
 static unsigned char image[N][4096];
+static int hd;
 static unsigned writes, fail_at, drift;
 static size_t index_of(uint64_t addr, size_t len) {
-    for (size_t i=0;i<N;i++)
-        if (addr==OG_CP_TABLES[i].addr && len==OG_CP_TABLES[i].len) return i;
+    const struct vm_patch *sites=hd ? HDOS_SITES : OG_CP_TABLES;
+    for (size_t i=0;i<(hd ? REC_LEN(HDOS_SITES) : N);i++)
+        if (addr==sites[i].addr && len==sites[i].len) return i;
     abort();
 }
 static PilotStatus get(uint64_t addr,void *out,size_t len) {
@@ -42,5 +44,14 @@ int main(void) {
     assert(cp_patch_set(OG_CP_TABLES,N,1,&already)<0);
     assert(writes==2); /* only first table applied and restored */
     image[1][0]^=0x55; check(0);
+    hd=1; drift=0; writes=0;
+    for (size_t i=0;i<REC_LEN(HDOS_SITES);i++) memcpy(image[i],HDOS_SITES[i].stock,4);
+    assert(!hdos_apply(1) && !hdos_apply(1) && writes==4);
+    for (size_t i=0;i<REC_LEN(HDOS_SITES);i++) assert(!memcmp(image[i],HDOS_SITES[i].patch,4));
+    assert(!hdos_apply(0));
+    writes=0; fail_at=3;
+    assert(hdos_apply(1)==-13);
+    for (size_t i=0;i<REC_LEN(HDOS_SITES);i++) assert(!memcmp(image[i],HDOS_SITES[i].stock,4));
+    puts("OK: HD OS apply, restore, idempotence and rollback");
     puts("OK: OG CP tables apply, restore, idempotence, landed errors and concurrent drift");
 }

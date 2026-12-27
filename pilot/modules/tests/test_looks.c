@@ -19,6 +19,13 @@ int main(void) {
     const PilotCpMemApi mock={.read=rd,.write=wr}; cp=&mock;
     reset_cp(); assert(live_pack()==0);
     for (int i=1;i<=3;i++) assert(!cl_select(i) && live_pack()==i);
+    /* Fuji and Leica use identical indices, but different matrices. */
+    atomic_store(&current,CL_FUJIFILM);
+    int saved=writes;
+    assert(!atomic_flag_test_and_set(&cl_busy));
+    assert(cl_select(CL_ORIGINAL)==-3 && writes==saved);
+    atomic_flag_clear(&cl_busy);
+    assert(!cl_select(CL_LEICA) && writes==saved && pilot_cl_current()==CL_LEICA);
     reset_cp(); assert(!cl_select(2) && live_pack()==2);
     atomic_store(&current,0); assert(!cl_select(0) && live_pack()==0);
     fail=writes+2; assert(cl_select(3)<0 && live_pack()==0);

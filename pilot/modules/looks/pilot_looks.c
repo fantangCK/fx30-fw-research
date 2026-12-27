@@ -116,7 +116,8 @@ static int cl_transaction(void *ctx, int pack,
     }
     memcpy(stock, original, MAP_BYTES);
     indices(stock + 30, old);
-    if (memcmp(original, stock, MAP_BYTES)) {
+    /* Matching indices alone cannot distinguish Fuji from Leica after resume. */
+    if (old==CL_FUJIFILM || old==CL_LEICA || memcmp(original, stock, MAP_BYTES)) {
         old = identify_pack(ctx, original + 30, read_fn);
         indices(stock + 30, old);
     }
@@ -204,8 +205,10 @@ static int live_pack(void)
     if (!read_window(NULL,INDEX,check,MAP_BYTES) || memcmp(check,map,MAP_BYTES)) return -1;
     return pack;
 }
+static atomic_flag cl_busy=ATOMIC_FLAG_INIT;
 static int cl_select(int pack)
 {
+    if (atomic_flag_test_and_set(&cl_busy)) return -3;
     snprintf(detail,sizeof detail,"CL transaction failed");
     int rc=cl_transaction(NULL,pack,read_window,replace);
     if (!rc) {
@@ -217,6 +220,7 @@ static int cl_select(int pack)
         } else snprintf(detail,sizeof detail,"Verified");
     }
     report(pack,rc,detail);
+    atomic_flag_clear(&cl_busy);
     return rc;
 }
 
@@ -235,6 +239,7 @@ static void on_look(PilotUiOption *opt, void *user)
     int pack = opt->value;
     if (pilot_cl_current() < 0) { show(opt, "Restart Required"); return; }
     int rc = cl_select(pack);
+    if (rc==-3) { opt->value=pilot_cl_current(); return; }
     if (!rc) {
         opt->value = pack;
         show(opt, look_labels[pack]);
@@ -249,6 +254,7 @@ static PilotUiOption options[3];
 static void on_check(PilotUiOption *opt, void *user)
 {
     (void)user;
+    if (atomic_flag_test_and_set(&cl_busy)) return;
     int live=live_pack();
     if (live>=0 && pilot_cl_current()>=0) {
         atomic_store(&current,live);
@@ -256,6 +262,7 @@ static void on_check(PilotUiOption *opt, void *user)
     }
     const char *label=live<0 ? "CP unknown" : look_labels[live];
     report(-1,live,label);
+    atomic_flag_clear(&cl_busy);
     show(opt,pilot_cl_current()<0 ? "Restart Required" : label);
 }
 static void on_restore(PilotUiOption *opt, void *user)
@@ -263,6 +270,7 @@ static void on_restore(PilotUiOption *opt, void *user)
     (void)user;
     if (pilot_cl_current()<0) { show(opt,"Restart Required"); return; }
     int rc=cl_select(CL_ORIGINAL);
+    if (rc==-3) return;
     if (!rc) options[0].value=CL_ORIGINAL;
     show(opt,!rc ? "Original restored" : detail);
 }

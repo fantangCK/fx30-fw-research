@@ -1152,14 +1152,11 @@ static void on_apply(PilotUiOption *opt, void *user)
     (void)opt;
     const struct mode_choice *choice = user;
     int desired = choice ? choice->mode : VM_STOCK;
-    (void)pilot_ui_show_busy("Switching video mode");
-    pthread_mutex_lock(&g_state_lock);
-    if (g_busy) {
-        pthread_mutex_unlock(&g_state_lock);
-        (void)pilot_ui_hide_busy();
-        return;
-    }
+    /* Do not nest a native busy-screen transition inside the menu callback.
+     * A monitor or a reentrant native setter may already own the lock. */
+    if (pthread_mutex_trylock(&g_state_lock)) return;
     g_busy = 1;
+    vlogf("mode request",desired);
     if (desired==g_mode) desired=VM_STOCK;
     int rc;
     if (desired!=VM_STOCK && !og_resolve_cells())
@@ -1171,7 +1168,6 @@ static void on_apply(PilotUiOption *opt, void *user)
     g_busy = 0;
     set_video_standard(g_cell_region ? *g_cell_region : choice ? choice->region : UINT32_MAX);
     pthread_mutex_unlock(&g_state_lock);
-    (void)pilot_ui_hide_busy();
     if (rc == 0) {
         if (desired==VM_OG57) toast("5.7K recording only; playback blocked");
         else if (desired == VM_OG4K) {
