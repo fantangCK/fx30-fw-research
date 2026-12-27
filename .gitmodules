@@ -31,3 +31,6 @@
 [submodule "reference/fx30-senser-map-main"]
 	path = reference/fx30-senser-map-main
 	url = https://github.com/t2r05/fx30-senser-map.git
+[submodule "reference/sony-a7m4-custom-firmware"]
+	path = reference/sony-a7m4-custom-firmware
+	url = https://github.com/Erlla/sony-a7m4-custom-firmware.git
