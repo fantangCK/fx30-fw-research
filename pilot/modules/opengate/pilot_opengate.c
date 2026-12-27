@@ -176,9 +176,17 @@ static int cp_patch_set(const struct vm_patch *set, size_t n, int apply, int *al
     if (allnew) { *already = 1; return 0; }
     if (!allold) return -12;                 /* mixed/foreign state: refuse */
     *already = 0;
-    size_t written = 0;
+    size_t written = 0, attempted = 0;
     for (size_t i = 0; i < n; i++) {
         const uint8_t *to = apply ? set[i].patch : set[i].stock;
+        /* Earlier transfers can invalidate the initial snapshot. Never include
+         * a changed, unattempted site in rollback. */
+        const uint8_t *from = apply ? set[i].stock : set[i].patch;
+        if (cp_read(set[i].addr,buf,set[i].len) || memcmp(buf,from,set[i].len)) {
+            vlog("CP preimage unavailable or changed; stopping transaction");
+            break;
+        }
+        attempted = i + 1;
         PilotStatus status=cp->write(set[i].addr,to,set[i].len);
         const char *reason=NULL;
         if (status!=PILOT_STATUS_OK) reason="write";
@@ -197,7 +205,7 @@ static int cp_patch_set(const struct vm_patch *set, size_t n, int apply, int *al
     /* A failed transfer may have landed. Include that site, but never
      * overwrite a partial/foreign image or assume rollback succeeded. */
     int incomplete=0;
-    for (size_t k=written+1;k>0;--k) {
+    for (size_t k=attempted;k>0;--k) {
         const struct vm_patch *site=&set[k-1];
         const uint8_t *back=apply ? site->stock : site->patch;
         const uint8_t *target=apply ? site->patch : site->stock;

@@ -85,9 +85,10 @@ int main(void)
     drive=0; mode=1; assert(!choose(11)); mode=0;
     state=2; assert(!choose(11)); state=-1; assert(!choose(11)); state=0;
     assert(!choose(12) && raw==5 && !target);
-    ignore_write=1; assert(!choose(11) && !target);
+    ignore_write=1; assert(!choose(11) && target==3);
     ignore_write=0; result=-7; assert(!choose(10) && raw==5 && !recovery_required);
-    assert(!a000_io_blocked);
+    assert(a000_io_blocked);
+    a000_io_blocked=0;
     raw=5; drive=1; assert(observe()==13); state=4; assert(observe()==14);
     drive=2; assert(observe()==24); state=0; drive=0;
     raw=0; assert(observe()==43); state=4; assert(observe()==44);

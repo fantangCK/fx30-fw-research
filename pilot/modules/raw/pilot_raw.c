@@ -254,40 +254,6 @@ static int same_context(const struct raw_snapshot *s,uint32_t value)
     struct raw_snapshot now;
     return sample(&now) && now.raw==value && now.format==s->format && now.drive==s->drive;
 }
-static int bridge_after_write(const struct raw_snapshot *before,uint32_t value,unsigned target,int previous)
-{
-    if (!same_context(before,value)) {
-        log_line("raw_bridge: unstable native readback; no CP write");
-        return 0;
-    }
-    const char *stage; int site,status;
-    int rc=raw_adc_change_report(target,&stage,&site,&status);
-    if (rc==1) {
-        logf_line("raw_bridge: linked raw=%u adc_mode=%d",value,(int)target);
-        return 1;
-    }
-    char detail[160];
-    snprintf(detail,sizeof detail,"raw_bridge: failed before=%u requested=%u target=%u stage=%s site=%d status=%d rc=%d",
-             before->raw,value,target,stage,site,status,rc);
-    log_line(detail);
-    if (rc==-9) log_line("raw_bridge: CP UIPC bridge missing or foreign; no CP write attempted");
-    /* Never overwrite an external edit, or compensate a CP write of unknown outcome. */
-    if (rc!=-8 && raw_adc_live()==previous && same_context(before,value)) {
-        if (before->raw!=value) fx.set_raw(before->raw);
-        if (same_context(before,before->raw)) {
-            if (target==4 && rc==-7 && status==PILOT_STATUS_IO && !strcmp(stage,"patch")) {
-                a000_io_blocked=1;
-                log_line("raw_bridge: A000 suspended after CP I/O failure; Stock remains available");
-            }
-            log_line("raw_bridge: change failed, previous settings verified");
-            return 0;
-        }
-    }
-    recovery_required=1;
-    log_line("raw_bridge: manual recovery required");
-    return 0;
-}
-
 /* Observe only. No background CP writes while capture-idle is unproven.
  * Cached status avoids doing CP transfers from the diagnostics UI thread. */
 static int observed;
@@ -343,9 +309,39 @@ static uintptr_t raw_cmd387_hook(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintp
             if (previous!=3 && previous!=4) reason="adc14-unavailable";
             else if (!same_context(&before,before.raw)) reason="native-changed";
             else {
+                /* Commit the CP selector before entering the native RAW setter.
+                 * The old order called the native writer first and then attempted
+                 * the ADC14 patch. A failed CP transfer could leave the native
+                 * transaction half-open and reboot the camera. */
+                const unsigned target_mode = desired(&next);
+                const char *stage = NULL;
+                int site = -1, status = 0;
+                int bridge_rc = raw_adc_change_report(target_mode, &stage, &site, &status);
+                if (bridge_rc < 0) {
+                    char detail[160];
+                    snprintf(detail, sizeof detail,
+                             "raw_bridge: deny before native row=%x target=%u stage=%s site=%d status=%d rc=%d",
+                             row, target_mode, stage ? stage : "?", site, status, bridge_rc);
+                    log_line(detail);
+                    if (bridge_rc == -7) {
+                        a000_io_blocked = 1;
+                        log_line("raw_bridge: CP preflight failed; native RAW setter not called");
+                    } else if (bridge_rc == -8) {
+                        recovery_required = 1;
+                        log_line("raw_bridge: CP preflight uncertain; manual recovery required");
+                    }
+                    pthread_mutex_unlock(&g_bridge_lock);
+                    return 0;
+                }
                 __atomic_store_n(&observed,0,__ATOMIC_RELEASE);
                 ret=g_orig_cmd387(a0,a1,a2,a3,a4,a5,a6,a7);
-                if (!bridge_after_write(&before,next.raw,desired(&next),previous)) ret=0;
+                if (!same_context(&before,next.raw)) {
+                    (void)raw_adc_change_report(previous, &stage, &site, &status);
+                    log_line("raw_bridge: native RAW setter readback failed; CP rollback attempted");
+                    ret=0;
+                } else {
+                    logf_line("raw_bridge: linked raw=%u adc_mode=%d", next.raw, (int)target_mode);
+                }
                 pthread_mutex_unlock(&g_bridge_lock);
                 return ret;
             }

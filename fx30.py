@@ -745,157 +745,156 @@ def pilot_menu():
 # --- Pilot framework flash injection and restore ---
 
 PILOT_FLASH_ITEMS = [
-    # num, command, description, notice, subcommand, connects_camera, writes
     {
-        "num": 1, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
+        "group": '准备',
+        "command": "Flow: upstream guide",
+        "description": '显示与 upstream 一致的 AP/CP/WBI 完整顺序、断电要求和恢复边界。',
+        "notice": '纯离线说明，不连接相机。',
+        "sub": "plan", "camera": False, "write": False,
+    },
+    {
+        "group": '准备',
         "command": "DSO: doctor",
         "description": '检查注入链环境：上游文件、DSO、驱动绑定（不连接相机）。',
         "notice": '纯离线自检，不连接相机，不写任何文件（除生成补全映射缓存）。',
         "sub": "doctor", "camera": False, "write": False,
     },
     {
-        "num": 2, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
-        "command": "DSO: download",
-        "description": '从 GitHub release 下载 pilot_fx30.so 并核对钉死 SHA-256。',
-        "notice": '只访问网络下载框架 DSO；哈希与登记不符即拒绝。release 未发布前会失败，可改用 DSO: use-local。',
-        "sub": "dso-download", "camera": False, "write": False,
-    },
-    {
-        "num": 3, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
-        "command": "DSO: use-local",
-        "description": '用本地重建件 pilot/binaries/real/pilot_fx30.so 就位。',
-        "notice": '只读本地文件并复制到 pilot/local/flash/；校验 FX30 标记与已知哈希。开发者路径。',
-        "sub": "dso-use-local", "camera": False, "write": False,
-    },
-    {
-        "num": 4, "group": '框架 DSO（离线 / 网络）', "subgroup": None,
-        "command": "DSO: check",
-        "description": '查看已就位框架 DSO 的大小、哈希与 FX30 标记。',
-        "notice": '纯离线检查。',
-        "sub": "dso-check", "camera": False, "write": False,
-    },
-    {
-        "num": 5, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": 'upstream 顺序：prepare-ap→writer-check→check→install→断电≥5秒',
-        "command": "AP: prepare-ap",
-        "description": '只读预检：读相机 appFw.so，检测 stock/RAMFX/已有 Pilot 状态，生成相机专属注入计划。',
-        "notice": '连接相机（MSC 模式）只读，不写相机。需要 pilot_fx30.so 已就位。',
-        "sub": "ap-prepare", "camera": True, "write": False,
-    },
-    {
-        "num": 6, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
-        "command": "AP: writer-check",
-        "description": '只读：机内写入器自检（mode=check）。',
-        "notice": '连接相机只读执行机内 flasher 自检，不写 /usr 或 flash。',
-        "sub": "ap-writer-check", "camera": True, "write": False,
-    },
-    {
-        "num": 7, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
-        "command": "AP: check",
-        "description": '只读：AP 与常驻 DSO 的当前哈希状态。',
-        "notice": '连接相机只读（页缓存）。',
-        "sub": "ap-check", "camera": True, "write": False,
-    },
-    {
-        "num": 8, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
-        "command": "AP: install",
-        "description": '注入框架：appFw.so 四窗口补丁 + /usr/lib/pilot_fx30.so + 清 WBI2。',
-        "notice": '写固件。自动备份原文件到 pilot/local/device-state/backups/。中断后重跑 install/restore 即可续作。成功后必须关机拔电池 ≥5 秒再开机（upstream AP 要求）。',
-        "sub": "ap-install", "camera": True, "write": True,
-    },
-    {
-        "num": 9, "group": 'AP 框架注入（相机须为 6.01）', "subgroup": None,
-        "command": "AP: update-pilot",
-        "description": '只原子替换常驻 /usr/lib/pilot_fx30.so，不动 appFw.so 与 WBI2。',
-        "notice": '写固件（仅 DSO）。自动备份。',
-        "sub": "ap-update-pilot", "camera": True, "write": True,
-    },
-    {
-        "num": 10, "group": '还原', "subgroup": None,
-        "command": "AP: restore",
-        "description": '还原 appFw.so 四个原始窗口并清 WBI2。',
-        "notice": '写固件。使用 prepare-ap 记录的原始字节；写后同样需冷启动。',
-        "sub": "ap-restore", "camera": True, "write": True,
-    },
-    {
-        "num": 11, "group": '还原', "subgroup": None,
-        "command": "AP: full-uninstall",
-        "description": '完全卸载：还原 AP + 清除 pilot 文件与 WBI 备份。',
-        "notice": '写固件。先执行 restore 再 purge；两步之间失败可重跑。',
-        "sub": "ap-full-uninstall", "camera": True, "write": True,
-    },
-    {
-        "num": 12, "group": 'WBI 维护', "subgroup": None,
-        "command": "WBI: clear",
-        "description": '备份并清零 /dev/nflasha5 WBI2 头（512 字节）。',
-        "notice": '写固件。仅在上游流程提示需要时使用。',
-        "sub": "wbi-clear", "camera": True, "write": True,
-    },
-    {
-        "num": 13, "group": 'WBI 维护', "subgroup": None,
-        "command": "WBI: restore",
-        "description": '设备 WBI2 头全零时回写备份。',
-        "notice": '写固件。',
-        "sub": "wbi-restore", "camera": True, "write": True,
-    },
-    {
-        "num": 14, "group": 'CP UIPC v4（高风险）', "subgroup": None,
-        "command": "CP: check",
-        "description": '只读：cpapp-b.bin 镜像状态与 SHA-256。',
-        "notice": '连接相机只读。首次安装前必须确认 CP state=baseline，且全量 SHA-256 与 FX30 6.01 配置一致；若有 staging leftovers 也一并记录。',
-        "sub": "cp-check", "camera": True, "write": False,
-    },
-    {
-        "num": 15, "group": 'CP UIPC v4（高风险）', "subgroup": None,
-        "command": "CP: writer-check",
-        "description": '只读：CP 文件系统与 WBI 状态自检。',
-        "notice": '连接相机只读。按 upstream 要求需在重新上电后的独立 USB 服务会话执行，并确认 RESULT=OK、cp_magic=0x4d44、cp_ro=0、wbi_status=clear。',
-        "sub": "cp-writer-check", "camera": True, "write": False,
-    },
-    {
-        "num": 16, "group": 'CP UIPC v4（高风险）', "subgroup": 'upstream 顺序：cp-check→重新上电→cp-writer-check→cp-install→断电≥10秒',
-        "command": "CP: install",
-        "description": '写入 CP UIPC v4 hook + handler（opengate/adc14/looks 的 cp_mem 依赖）。',
-        "notice": '高风险写固件：直改 cpapp-b.bin。仅在 cp-check=baseline 且重新上电后的 cp-writer-check 全部合格后执行。自动保存整镜像备份到 pilot/local/device-state/cp-backups/。写入与读回约 2 分钟内绝不断电、拔线或操作相机。成功后拔 USB、关机、拔电池 ≥10 秒，再无卡冷启动并用 cp-check 验证 patched/0x3/目标哈希。',
-        "sub": "cp-install", "camera": True, "write": True,
-    },
-    {
-        "num": 17, "group": 'CP UIPC v4（高风险）', "subgroup": None,
-        "command": "CP: restore",
-        "description": '还原 stock cpapp-b.bin。',
-        "notice": '写固件。使用 cp-install 保存的整镜像备份校验。',
-        "sub": "cp-restore", "camera": True, "write": True,
-    },
-    {
-        "num": 18, "group": 'CP UIPC v4（高风险）', "subgroup": '异常修复',
-        "command": "CP: repair-restore",
-        "description": 'mixed/corrupt 异常状态下的守卫式修复还原。',
-        "notice": '写固件。仅在上游工具明确指示时使用；保持相机通电连接。',
-        "sub": "cp-repair-restore", "camera": True, "write": True,
-    },
-    {
-        "num": 19, "group": '流程与一致性核对（离线）', "subgroup": None,
-        "command": "Flow: upstream guide",
-        "description": '显示与 upstream 一致的 AP/CP/WBI 完整顺序、断电要求和恢复边界。',
-        "notice": '纯离线说明，不连接相机。',
-        "local": "guide", "camera": False, "write": False,
-    },
-    {
-        "num": 20, "group": '流程与一致性核对（离线）', "subgroup": None,
+        "group": '准备',
         "command": "Map: check",
         "description": '核对 FX30 patch map 的 upstream runtime 身份、/usr/lib/pilot_fx30.so 路径和 flash header。',
         "notice": '纯离线检查；runtime 块来自 upstream models.json，不手写补丁内容。',
         "sub": "map-check", "camera": False, "write": False,
     },
     {
-        "num": 21, "group": '流程与一致性核对（离线）', "subgroup": None,
+        "group": '准备',
         "command": "USB: driver manage",
         "description": '检查/切换 054C:0E0E 与 054C:0336 的 WinUSB/libusbK/USBSTOR 绑定。',
         "notice": 'upstream flash 需要 raw USB。切换 0E0E 后 G: 盘会暂时消失；完成后可在这里恢复 USBSTOR。驱动管理自身会再次确认。',
         "local": "drivers", "camera": False, "write": False,
     },
+    {
+        "group": '框架 DSO',
+        "command": "DSO: download",
+        "description": '从 GitHub release 下载 pilot_fx30.so 并核对钉死 SHA-256。',
+        "notice": '只访问网络下载框架 DSO；哈希与登记不符即拒绝。release 未发布前会失败，可改用 DSO: use-local。',
+        "sub": "dso-download", "camera": False, "write": False,
+    },
+    {
+        "group": '框架 DSO',
+        "command": "DSO: use-local",
+        "description": '用本地重建件 pilot/binaries/real/pilot_fx30.so 就位。',
+        "notice": '只读本地文件并复制到 pilot/local/flash/；校验 FX30 标记与已知哈希。开发者路径。',
+        "sub": "dso-use-local", "camera": False, "write": False,
+    },
+    {
+        "group": '框架 DSO',
+        "command": "DSO: check",
+        "description": '查看已就位框架 DSO 的大小、哈希与 FX30 标记。',
+        "notice": '纯离线检查。',
+        "sub": "dso-check", "camera": False, "write": False,
+    },
+    {
+        "group": 'AP 首次安装',
+        "command": "AP: prepare-ap",
+        "description": '只读预检：读相机 appFw.so，检测 stock/RAMFX/已有 Pilot 状态，生成相机专属注入计划。',
+        "notice": '连接相机（MSC 模式）只读，不写相机。需要 pilot_fx30.so 已就位。',
+        "sub": "ap-prepare", "camera": True, "write": False,
+    },
+    {
+        "group": 'AP 首次安装',
+        "command": "AP: writer-check",
+        "description": '只读：机内写入器自检（mode=check）。',
+        "notice": '连接相机只读执行机内 flasher 自检，不写 /usr 或 flash。',
+        "sub": "ap-writer-check", "camera": True, "write": False,
+    },
+    {
+        "group": 'AP 首次安装',
+        "command": "AP: check",
+        "description": '只读：AP 与常驻 DSO 的当前哈希状态。',
+        "notice": '连接相机只读（页缓存）。',
+        "sub": "ap-check", "camera": True, "write": False,
+    },
+    {
+        "group": 'AP 首次安装',
+        "command": "AP: install",
+        "description": '注入框架：appFw.so 四窗口补丁 + /usr/lib/pilot_fx30.so + 清 WBI2。',
+        "notice": '写固件。自动备份原文件到 pilot/local/device-state/backups/。中断后重跑 install/restore 即可续作。成功后必须关机拔电池 ≥5 秒再开机（upstream AP 要求）。',
+        "sub": "ap-install", "camera": True, "write": True,
+    },
+    {
+        "group": 'CP 安装（高风险）',
+        "command": "CP: check",
+        "description": '只读：cpapp-b.bin 镜像状态与 SHA-256。',
+        "notice": '连接相机只读。首次安装前必须确认 CP state=baseline，且全量 SHA-256 与 FX30 6.01 配置一致；若有 staging leftovers 也一并记录。',
+        "sub": "cp-check", "camera": True, "write": False,
+    },
+    {
+        "group": 'CP 安装（高风险）',
+        "command": "CP: writer-check",
+        "description": '只读：CP 文件系统与 WBI 状态自检。',
+        "notice": '连接相机只读。按 upstream 要求需在重新上电后的独立 USB 服务会话执行，并确认 RESULT=OK、cp_magic=0x4d44、cp_ro=0、wbi_status=clear。',
+        "sub": "cp-writer-check", "camera": True, "write": False,
+    },
+    {
+        "group": 'CP 安装（高风险）',
+        "command": "CP: install",
+        "description": '写入 CP UIPC v4 hook + handler（opengate/adc14/looks 的 cp_mem 依赖）。',
+        "notice": '高风险写固件：直改 cpapp-b.bin。仅在 cp-check=baseline 且重新上电后的 cp-writer-check 全部合格后执行。自动保存整镜像备份到 pilot/local/device-state/cp-backups/。写入与读回约 2 分钟内绝不断电、拔线或操作相机。成功后拔 USB、关机、拔电池 ≥10 秒，再无卡冷启动并用 cp-check 验证 patched/0x3/目标哈希。',
+        "sub": "cp-install", "camera": True, "write": True,
+    },
+    {
+        "group": 'AP 更新与还原（非首次安装）',
+        "command": "AP: update-pilot",
+        "description": '只原子替换常驻 /usr/lib/pilot_fx30.so，不动 appFw.so 与 WBI2。',
+        "notice": '写固件（仅 DSO）。自动备份。',
+        "sub": "ap-update-pilot", "camera": True, "write": True,
+    },
+    {
+        "group": 'AP 更新与还原（非首次安装）',
+        "command": "AP: restore",
+        "description": '还原 appFw.so 四个原始窗口并清 WBI2。',
+        "notice": '写固件。使用 prepare-ap 记录的原始字节；写后同样需冷启动。',
+        "sub": "ap-restore", "camera": True, "write": True,
+    },
+    {
+        "group": 'AP 更新与还原（非首次安装）',
+        "command": "AP: full-uninstall",
+        "description": '完全卸载：还原 AP + 清除 pilot 文件与 WBI 备份。',
+        "notice": '写固件。先执行 restore 再 purge；两步之间失败可重跑。',
+        "sub": "ap-full-uninstall", "camera": True, "write": True,
+    },
+    {
+        "group": 'CP 还原与异常修复',
+        "command": "CP: restore",
+        "description": '还原 stock cpapp-b.bin。',
+        "notice": '写固件。使用 cp-install 保存的整镜像备份校验。',
+        "sub": "cp-restore", "camera": True, "write": True,
+    },
+    {
+        "group": 'CP 还原与异常修复',
+        "command": "CP: repair-restore",
+        "description": 'mixed/corrupt 异常状态下的守卫式修复还原。',
+        "notice": '写固件。仅在上游工具明确指示时使用；保持相机通电连接。',
+        "sub": "cp-repair-restore", "camera": True, "write": True,
+    },
+    {
+        "group": 'WBI 维护（仅按提示使用）',
+        "command": "WBI: clear",
+        "description": '备份并清零 /dev/nflasha5 WBI2 头（512 字节）。',
+        "notice": '写固件。仅在上游流程提示需要时使用。',
+        "sub": "wbi-clear", "camera": True, "write": True,
+    },
+    {
+        "group": 'WBI 维护（仅按提示使用）',
+        "command": "WBI: restore",
+        "description": '设备 WBI2 头全零时回写备份。',
+        "notice": '写固件。',
+        "sub": "wbi-restore", "camera": True, "write": True,
+    },
 ]
 
-PILOT_FLASH_BY_ID = {str(item["num"]): item for item in PILOT_FLASH_ITEMS}
+PILOT_FLASH_STEPS = {item["sub"]: item for item in PILOT_FLASH_ITEMS if "sub" in item}
 
 
 def prompt_pilot_firmware():
@@ -911,92 +910,93 @@ def prompt_pilot_firmware():
     return "6.01"
 
 
-def print_pilot_flash_guide():
-    print(translate('''upstream Pilot 刷写顺序（FX30 6.01 适配层不改 upstream 源码）
-
-0. 离线准备
-   - doctor / map-check：确认上游链、FX30 runtime 身份与 USB 驱动。
-   - dso-download 或 dso-use-local：就位官方 FX30 pilot_fx30.so。
-   - USB driver manage：054C:0E0E 正常模式也必须能 raw USB 访问；054C:0336 服务模式不能用 libusb-win32/libusb0。
-
-1. AP hook/DSO 注入（每个命令都是独立 USB 服务会话）
-   - AP: prepare-ap  只读，生成相机专属 patch.json/writer/pilot_fx30.so 计划
-   - AP: writer-check 只读，机内 writer mode=check
-   - AP: check       只读，确认 AP/常驻 DSO 状态
-   - AP: install     写入四窗口 hook + /usr/lib/pilot_fx30.so + 清 WBI2
-   - 成功后：关机 → 拔电池 ≥5 秒 → 冷启动，再验收 SD 卡模块
-
-2. CP UIPC v4（仅在需要 cp_mem 代码补丁能力时执行）
-   - CP: check       只读，必须为 baseline 且全量 SHA-256 匹配 FX30 6.01 stock
-   - 重新上电/独立服务会话
-   - CP: writer-check 必须 RESULT=OK、cp_magic=0x4d44、cp_ro=0、wbi_status=clear
-   - CP: install     写入 hook+handler；约 2 分钟内严禁断电、拔线、操作相机
-   - 成功后：拔 USB → 关机 → 拔电池 ≥10 秒 → 无卡冷启动
-   - CP: check       必须 patched、window_mask=0x3、全量 patched SHA-256 匹配
-
-3. 恢复边界
-   - AP 中断：重跑 install 或 restore；不要用 --force 掩盖未知差异
-   - CP mixed/corrupt：保持供电和 USB，按提示用 repair-restore；unknown 状态拒绝写
-   - CP patch 不能靠拔 SD 卡绕过；只能用 cp-restore 恢复'''))
-    input(translate('\n按回车返回。'))
-
-
-def execute_pilot_flash(choice):
-    item = PILOT_FLASH_BY_ID.get(choice)
-    if item is None:
-        print(warning(translate('无效选择。')))
-        input(translate('按回车继续。'))
-        return
-    if item.get("local") == "guide":
-        print_pilot_flash_guide()
-        return
-    if item.get("local") == "drivers":
-        driver_menu()
-        return
-    args = [item["sub"]]
-    if item.get("write"):
-        args.append("--yes")
-    if item.get("camera") and prompt_pilot_firmware() is None:
-        return
+def run_pilot_step(sub):
+    item = PILOT_FLASH_STEPS[sub]
     action = f'{item["command"]} --- {translate(item["description"])}'
-    if confirm_execution(action, translate(item["notice"])):
-        core.run_pilot_flash(args)
-        input(translate('\n按回车返回。'))
+    if not confirm_execution(action, translate(item["notice"])):
+        return False
+    args = [sub, "--yes"] if item["write"] else [sub]
+    if core.run_pilot_flash(args) != 0:
+        print(warning(translate('操作失败，已停止。请按上方提示处理，不要盲目重试。')))
+        return False
+    return True
+
+
+def pilot_checkpoint(message):
+    # 保留上一条命令的输出，供操作者核对后再进入下一独立会话。
+    print(warning(translate(message)))
+    return input(translate('确认符合要求后输入 Y，其他输入停止：')).strip().lower() in ('y', 'yes')
+
+
+def pilot_install_wizard():
+    print(translate('FX30 完整安装必须依次安装并复核 AP 和 CP。CP 写入风险高，全程使用同一台相机。'))
+    if prompt_pilot_firmware() is None or not run_pilot_step('doctor'):
+        return
+    source = input(translate('DSO 来源：1. 已就位  2. 下载发布版  3. 本地重建件  0. 返回：')).strip()
+    if source not in ('1', '2', '3'):
+        return
+    if source != '1' and not run_pilot_step({'2': 'dso-download', '3': 'dso-use-local'}[source]):
+        return
+    if not run_pilot_step('dso-check'):
+        return
+    for sub, check in (
+        ('ap-prepare', '确认是原厂基线。已有 Pilot、RAMFX 或未知修改时停止。'),
+        ('ap-writer-check', '确认 AP writer 检查通过。'),
+        ('ap-check', '确认 AP 为原厂状态且未安装 Pilot，下一步将写入 AP。'),
+        ('ap-install', '确认写入完成后关机，拔电池 ≥5 秒，冷启动并重新连接相机。'),
+        ('ap-check', '核对 AP 已安装且常驻 DSO 哈希与目标一致。'),
+        ('cp-check', '仅 baseline 且全量 SHA-256 匹配原厂时，重新上电并连接相机。'),
+        ('cp-writer-check', '确认 RESULT=OK、cp_magic=0x4d44、cp_ro=0、wbi_status=clear。'),
+        ('cp-install', '确认写入完成后拔 USB、关机、拔电池 ≥10 秒，无卡冷启动并重新连接。'),
+        ('cp-check', '核对 patched、window_mask=0x3 和全量目标 SHA-256。'),
+    ):
+        if not run_pilot_step(sub) or not pilot_checkpoint(check):
+            print(warning(translate('完整安装未完成。已写入的内容不会自动还原，请按上方提示处理。')))
+            return
+    print(translate('安装完成：AP 和 CP 均已由你确认复核。'))
+
+
+def pilot_other_tools():
+    tools = {str(i): item for i, item in enumerate(PILOT_FLASH_ITEMS, 1)}
+    while True:
+        clear_screen()
+        print(title(translate('Pilot 其他工具｜单项操作')))
+        group = None
+        for num, item in tools.items():
+            if group != item['group']:
+                group = item['group']
+                print(translate(group))
+            print_feature_row(int(num), item['command'], item['description'])
+        choice = input(translate('输入数字（0 返回）：')).strip()
+        if choice == '0':
+            return
+        item = tools.get(choice)
+        if not item:
+            continue
+        if item.get('local') == 'drivers':
+            driver_menu()
+            continue
+        if not item['camera'] or prompt_pilot_firmware() is not None:
+            run_pilot_step(item['sub'])
+        input(translate('按回车返回。'))
 
 
 def pilot_flash_menu():
     while True:
         clear_screen()
-        print("=" * 64)
-        print(title(translate('Pilot 框架固件注入 / 还原（AP / CP / WBI）')))
-        print("=" * 64)
-        print(warning(translate('警告：本菜单写固件分区（AP/CP/WBI），拔电池不会自动恢复；所有写操作自动备份到 pilot/local/device-state/，并提供还原入口。')))
-        print(translate('相机固件必须为 6.01。DSO 未就位时先完成「框架 DSO」组。日志只写 pilot/local/flash-logs/，与 ramfx 会话完全分开。'))
-        print(translate('安全护栏：ap-prepare 会检测 stock/RAMFX/已有 Pilot；检测到 RAMFX、未知固件修改或重复安装时，AP install/update 默认拒绝写入。'))
-        print(translate('首次使用请先读第 19 项 upstream 流程；CP: install 会强制核对最新 cp-check 与 writer-check 证据。USB 原始访问见第 21 项。'))
-        print("-" * 64)
-
-        current_group = None
-        current_subgroup = None
-        for item in PILOT_FLASH_ITEMS:
-            if item["group"] != current_group:
-                if current_group is not None:
-                    print("-" * 64)
-                print(translate(item["group"]))
-                current_group = item["group"]
-                current_subgroup = None
-            if item["subgroup"] != current_subgroup:
-                if item["subgroup"] is not None:
-                    print(translate(item["subgroup"]))
-                current_subgroup = item["subgroup"]
-            print_feature_row(item["num"], item["command"], item["description"])
-
+        print(title(translate('Pilot 框架安装与维护｜FX30 6.01')))
+        print(warning(translate('固件写入不会随断电恢复。请保留 pilot/local/device-state/ 下的备份。')))
+        print(option(translate('  1. 完整安装（AP → CP）')))
+        print(option(translate('  2. 其他工具（驱动、单项检查、更新、还原与修复）')))
         print(option(translate('  0. 返回')))
-
         choice = input(title(translate('输入数字: '))).strip()
-        if choice == "0":
+        if choice == '0':
             return
-        execute_pilot_flash(choice)
+        if choice == '1':
+            pilot_install_wizard()
+            input(translate('按回车返回。'))
+        elif choice == '2':
+            pilot_other_tools()
 
 
 # --- RAMFX package and menu ---

@@ -32,12 +32,11 @@ declare -a specs=(
   'opengate:modules/opengate/build.sh:pilot_opengate.so'
   'playback:modules/playback/build.sh:pilot_playback.so'
   'looks:modules/looks/build.sh:pilot_looks.so'
-  'raw:modules/raw/build.sh:pilot_raw.so'
-  'fan:modules/fan/build.sh:pilot_fan.so'
-  'burst:modules/burst/build.sh:pilot_burst.so'
-  'cardspeed:modules/cardspeed/build.sh:pilot_cardspeed.so'
   'fwverify:modules/fwverify/build.sh:pilot_fwverify.so'
-)
+  'raw:modules/raw/build.sh:pilot_raw.so'
+  'burst:modules/burst/build.sh:pilot_burst.so'
+  'fan:modules/fan/build.sh:pilot_fan.so'
+  'cardspeed:modules/cardspeed/build.sh:pilot_cardspeed.so')
 declare -a files=()
 for spec in "${specs[@]}"; do
     IFS=: read -r _ script file <<<"$spec"
@@ -54,13 +53,13 @@ done
 
 cd "$out"
 mkdir -p modules/pilot_playback modules/pilot_fan modules/pilot_checks
-printf '%s\n' '{"title_en":"System Diagnostics","title_zh":"系统诊断","description_en":"Temperature, LCD table and SDB read-only checks; no display or network changes.","description_zh":"温度、LCD表和SDB只读检查；不修改显示、不启动网络。"}' > modules/pilot_checks/config.json
-printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Adds Always Off to Sony Fan Control.","description_zh":"原厂风扇控制增加“始终关闭”。"}' > modules/pilot_fan/config.json
-printf '%s\n' '{"title_en":"Playback and Display","title_zh":"回放与显示","description_en":"Open Gate playback and 3:2 display.","description_zh":"Open Gate回放与3:2显示。"}' > modules/pilot_playback/config.json
+printf '%s\n' '{"title_en":"System Diagnostics","title_zh":"系统诊断","description_en":"Temperature, LCD table and SDB read-only checks; no display or network changes.","description_zh":"只读系统检查。"}' > modules/pilot_checks/config.json
+printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Adds Always Off to Sony Fan Control.","description_zh":"增加始终关闭。"}' > modules/pilot_fan/config.json
+printf '%s\n' '{"title_en":"Playback and Display","title_zh":"回放与显示","description_en":"Open Gate playback and 3:2 display.","description_zh":"OG回放与显示。"}' > modules/pilot_playback/config.json
 mkdir -p modules/pilot_opengate modules/pilot_raw modules/pilot_burst
-printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Sony RAW menu with ADC14 linkage.","description_zh":"Sony RAW菜单与ADC14联动。"}' > modules/pilot_raw/config.json
-printf '%s\n' '{"title_en":"Continuous Shooting","title_zh":"连拍","description_en":"Sony burst speed menu.","description_zh":"Sony连拍速度菜单。"}' > modules/pilot_burst/config.json
-printf '%s\n' '{"title_en":"Video Settings","title_zh":"视频设置","description_en":"Open Gate, Oversampling and recording settings.","description_zh":"Open Gate、Oversampling和录制设置。"}' > modules/pilot_opengate/config.json
+printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Sony RAW menu with ADC14 linkage.","description_zh":"RAW与ADC14联动。"}' > modules/pilot_raw/config.json
+printf '%s\n' '{"title_en":"Continuous Shooting","title_zh":"连拍","description_en":"Sony burst speed menu.","description_zh":"连拍速度菜单。"}' > modules/pilot_burst/config.json
+printf '%s\n' '{"title_en":"Video Settings","title_zh":"视频设置","description_en":"Open Gate, Oversampling and recording settings.","description_zh":"OG与超采设置。"}' > modules/pilot_opengate/config.json
 
 # Loader contract: array of enabled module filenames (framework validator format).
 printf '{"modules":["%s"' "${files[0]}" > modules.json
@@ -104,5 +103,4 @@ TXT
 sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_opengate/config.json README.txt "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS
 echo "Pilot SD package complete: ${#files[@]} modules in $out"
-
 

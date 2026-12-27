@@ -1,0 +1,12 @@
+{
+  "name": "sdb",
+  "description": "Sony Debug Bridge for ILME-FX30 6.01: silent Wi-Fi bring-up, authenticated remote shell, SD card transfer, AP/CP memory access, AP debug-module lifecycle, and remote reboot over TCP port 5555",
+  "version": "0.2.1-fx30",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_sdb.so"],
+  "artifacts": {
+    "fx30": "pilot_sdb.so"
+  },
+  "requires": []
+}

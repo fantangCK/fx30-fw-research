@@ -30,6 +30,7 @@ anchor='    format_list_label_truncated(g_mod_list_labels[i],'
 assert s.count(anchor)==1
 s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } labels[]={
         {"pilot_menu_ui.so","Menu Language","菜单语言"},
+        {"pilot_sdb.so","Wireless Debug","无线调试"},
         {"pilot_checks.so","System Diagnostics","系统诊断"},
         {"pilot_raw.so","RAW File Type","RAW 文件类型"},
         {"pilot_fan.so","Fan Control","风扇控制"},

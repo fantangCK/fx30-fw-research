@@ -1,8 +1,8 @@
 # Pilot optional features (FX30)
 
-SDB and pre-capture are deliberately **not enabled** in the FX30 card manifest.
-They are tracked as optional work only after the basic menu, native ADC14 path,
-and recovery behavior are validated.
+SDB and pre-capture are deliberately **not enabled** in the standard FX30 build manifest.
+An experimental FX30 SDB port now exists in `sdb-fx30/` and may be manually enabled
+for controlled debugging; pre-capture remains unported.
 
 - SDB reference: `upstream/modules/sdb/`
 - Pre-capture reference: A6700 community implementation; no FX30 runtime port is

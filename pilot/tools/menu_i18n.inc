@@ -5,8 +5,8 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_opengate.so") &&
         strcmp(module,"pilot_playback.so"))) return value;
     static const struct { const char *en, *cn; } entries[] = {
-        {"Standard","标准模式"}, {"4K Open Gate","4K 全域读出"},
-        {"5.7K Open Gate (Beta)","5.7K 全域读出（测试版）"},
+        {"Standard","标准模式"}, {"4K Open Gate","4K OpenGate"},
+        {"5.7K Open Gate (Beta)","5.7K OpenGate-测"},
         {"HD Oversampling","1080P超采"}, {"Open Gate","全域读出"},
         {"3:2 Screen on Next Open Gate","下次全域读出时显示 3:2"},
         {"Playback Status","回放状态"}, {"Playback blocked","回放已禁用"},

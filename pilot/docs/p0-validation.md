@@ -54,3 +54,37 @@ cc -Wall -Werror pilot/modules/tests/test_guard57.c -o /tmp/guard57
 - `map-check` 验证 FX30 runtime 块来自 upstream `models.json`：`/usr/lib/pilot_fx30.so`、`FX30PILOTFLASH\n`、`pilot_fx30_*` 符号；upstream FX30 `patch.json` 本身仍未修改。
 
 离线验证：`.venv/Scripts/python.exe -m unittest tools.test_pilot_flash_flow tools.test_fx30_driver` 通过；`.venv/Scripts/python.exe -m unittest pilot.upstream.patch.tests.test_cp_flash` 通过。尚未执行任何 CP 写入；真机仍需按菜单第 19 项流程操作。
+
+
+## 2026-12-27 RAW 切换重启定位与 atomic selector 修复（已部署，待真机验收）
+
+证据：卡上旧日志中失败集中在 compressed RAW 切到 Lossless/Uncompressed 时进入 ADC14 mode 4；UIPC ready 的启动仍无新事务日志，符合 CP selector 写入期间硬重启。反汇编已冻结的 CP UIPC v4 handler 后确认其支持单条消息内多个 entry：先验证全部 entry，再在 `cpsid i` 的写入阶段连续复制并统一 cache 维护。原实现把 `0x457314` 与 `0x4aaa9c` 分两次 patch，中间存在毫秒级 sync/async selector 混合窗口；这被认定为当前最有证据支持的重启根因。
+
+修复：`pilot/modules/raw/adc14.c` 改为单次 UIPC v4 批量消息写入两个 selector。每个 entry 为 2 字节（变化字节 + 原样第 4 字节），entry 长度 8 字节，保证两条 entry 对齐；写完仍做稳定读回，未知结果不自动重试。`pilot_raw` 保留 CP preflight 先于原生 RAW setter 的顺序，并补充 `-8` uncertain 时设置 `recovery_required`。
+
+验证：`bash pilot/modules/tests/run.sh` 全部通过；`test_raw_selectors` 覆盖批量消息格式、两条 entry 同事务、拒绝/超时/发送失败、幂等和 foreign 拒绝。AArch64 构建大小 22120，最高 GLIBC `2.17`。部署备份：`pilot/local/sd-backups/raw-atomic-aligned-20261227-153002`。卡上 `G:\pilot\pilot_raw.so` SHA256 `62ddf8f1e1dd0876cbe8f8f223107aca7c81db76ae8a33b6b6e6e58a5b8818b2`，`SHA256SUMS` 中该行已同步。
+
+边界：尚未真机验收，不能宣称重启已根治。卡上 `modules.json`、`modules/pilot_looks/config.json`、`pilot_looks.so` 与既有 `SHA256SUMS` 的预先不一致未改动，和本次 RAW 修复无关。真机只做一次 controlled test：拍照单张驱动、Compressed → Lossless/Uncompressed，观察是否重启；随后立即取回 `G:\pilot\log.txt` 与 `modules/pilot_raw/module.log`，不要先反复 power cycle。
+
+
+补充（atomic 版真机结果）：用户反馈仍重启。新日志确认加载新包 `D67BA7B2F2C3391A`，但 RAW 模块没有任何 `deny/batch/linked` 记录，主日志在开机约 17 秒 UI 导航后截断。说明 atomic batch 不是充分修复，且失败可能发生在 hook 正确识别行号之前。历史 `row=4eeae190/48bf6190/4d10d190` 是对象指针样值，hook ABI 仍可疑。用户同时反馈 CL/OpenGate 似乎也无效，因此下一轮应按“共享 CP 写入传输/生效路径”处理，直接对照 RAMFX `transfer(1,d->phys,address,size)` 的 DMA 实现，而不是继续只调 RAW 业务逻辑。
+
+
+## 2026-12-27 SDB FX30 移植（已构建并部署，待真机联网验收）
+
+动机：RAW atomic selector 真机仍重启，且 CL/OpenGate 似乎也无效；三者共享 CP 写入/生效路径。SDB 不能绕过 `PilotCpMemApi` 或本身修复 CP 写入，但可在不反复拔卡的情况下做 CPMEM 读写、RUNSO 一次性探针、MOD 热加载和日志拉取，是解决共享 CP 传输问题的控制平面。
+
+已实现：`pilot/modules/sdb-fx30/` 为 upstream `pilot_sdb` 0.2.1 的 FX30 本地移植，不修改 upstream。FX30 `libWlanResource.so`（56,464 B，sha256 `76fe66f7c763a452c2986514b3485a62791e7750d52ffa89b31b820e4cb9eb91`）符号与入口字通过 `verify_libwlanresource.py`；`startWlan` prologue gate 已对 `PILOT_MODEL_FX30` 启用。host startup gate 12/12 通过，Wi-Fi adapter host checks 通过。Ubuntu 24.04 cross headers 的 `__isoc23_*` 重定向由构建期临时 `features.h` shim 消除；AArch64 产物 77,112 B，最高 GLIBC 2.17，sha256 `3e78e467a03e98e6ff43f0dc1a161a7dc0cc4c3a5ed64cbd3061f3938a662293`。
+
+卡上部署：`pilot_sdb.so` 位于 `pilot_menu_ui.so` 之后；`/pilot/modules/pilot_sdb/wifi.conf` 使用专用热点 `FX30DBG`、随机 16 字符 PSK、随机 48 hex token，`allow_shell=1`、`allow_exec=1`、`allow_reboot=0`、`fs_scope=pilot`、`wifi_mode=1`。部署备份：`pilot/local/sd-backups/sdb-deploy-20261227-155326`。`wifi.conf` 不入库、不记录到本文档。
+
+未验证：真机 Wi-Fi driver bring-up、DHCP、suspend/resume、Fsys 运行时可见性、CPMEM/APMEM/MOD/RUNSO。当前 WSL 无 `qemu-aarch64`，trampoline qemu-user 测试未跑。卡上仍有既有 `modules/pilot_looks/config.json` 与 `pilot_looks.so` 哈希不一致，未在本次改动中掩盖或修复。
+
+
+### 2026-12-27 当前卡上“修复尝试”二进制取证（分析中，未覆盖）
+
+- `pilot_raw.so` 当前哈希 `388b28723ce6a432e1d2cae30e13da2142e8e29f4539db153854e9a41d4fa7bf`，与仓库 atomic 版 `62ddf8f1...` 同尺寸但 `.text` 多 0x60。反汇编对齐后确认唯一实质差异在 `raw_adc_init`：卡上版在成功/失败路径都加锁写 `cp`（失败时清空），属于线程安全/重入修正；没有改变 RAW hook ABI、batch 写 CP 或菜单逻辑。它不是重启根因的充分修复。
+- 按 PT_LOAD 重新核对 appFw：`0x4406848+0x68=0x1e4fb88`、`0x44072a0+0x68=0x1e5336c`、`0x4407340+0x68=0x1e53818`，父表槽位正确；`0x1e4fb88` 也确实把 `x0` 直接传给 row mapper。日志中的指针样 `row=4eeae190/48bf6190/4d10d190` 因而表示该 callback 存在非确认行调用上下文或调用链参数并非总为 row id；不能简单把表址当作错误。
+- 卡上 `pilot_opengate.so` 为 178,408 B / `8739e636...`，明显不是仓库 sync 版（155,688 B）也不是 15:53 备份版；已保存到 `pilot/local/analysis/card-current-20261227/`。未反编译前不得用仓库旧版覆盖，否则会销毁这次修复尝试的证据。
+- OpenGate 日志 `cp_tables rc=-13` 表示 CP table transaction 写入/readback 某站点失败；`-74` 是当前 Sony 格式/fps 组合不满足 OG 前置；`-85` 是 HDOS 前置（Standard + XAVC S HD up to 60p）不满足。三者不是同一故障。
+- CL 使用 `0x01329xxx`（高于 0x01000000）所以框架走直接 DMA，不走 UIPC；OpenGate 的 `0xc79xxx/0xa7cxxx` 落在 code range，走 UIPC code patch。RAW selector 也在 code range。CL 与 OG/RAW 不能归因于同一条 UIPC 路径。
