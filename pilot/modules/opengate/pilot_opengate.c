@@ -21,6 +21,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1270,7 +1271,7 @@ PilotStatus pilot_module_init(const PilotApi *api)
     if (!api || api->abi_version < PILOT_ABI_VERSION || api->struct_size < sizeof(*api))
         return PILOT_STATUS_INVALID_ARGUMENT;
     if (!(api->feature_flags & PILOT_FEATURE_CP_MEMORY) || !api->cp_mem ||
-        api->cp_mem->struct_size < sizeof(*api->cp_mem) ||
+        api->cp_mem->struct_size < offsetof(PilotCpMemApi, probe_uipc) ||
         !api->cp_mem->read || !api->cp_mem->write)
         return PILOT_STATUS_UNSUPPORTED;
     g_api = api;
