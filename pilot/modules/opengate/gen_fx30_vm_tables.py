@@ -26,6 +26,12 @@ def main():
  * Addresses: CP sites are true CP addresses (cp_mem). av-cam sites are FILE OFFSETS;
  * add 0x401000000 for the physical address of the kernel copy. libmpr sites are
  * library offsets from the first offset-zero r-x/r-- mapping in the process.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Patch sites, byte values and guard layout are from the camera-validated design
+ * JSONs of fx30-open-gate-test, the work of Arcane Lantern
+ * (https://github.com/ArcaneLantern) and its NOTICE contributors, GPL-3.0-only.
+ * This file is based on Arcane Lantern's work.
  */""", "#pragma once", "#include <stdint.h>", ""]
     blobn = [0]
     def blob(data):
@@ -117,6 +123,30 @@ def main():
                    len(bytes.fromhex(x["old"])), blob(bytes.fromhex(x["old"])), blob(bytes.fromhex(x["new"])), 1 if x.get("code") else 0))
     out.append("};")
     out.append("#define OG_LIBMPR_NCODE %d\n" % sum(1 for x in lm if x.get("code")))
+
+    # ---- encoder guards (verify-only, never written) ----
+    # av-cam: one 4-byte profile key per descriptor, at 0x392758 + descriptor*0x90 + 0x28.
+    # The kit's L19 refuses to write when any of them differs (the profile keys pin the
+    # descriptor table's identity beyond the patch sites themselves).
+    avguards = []
+    for x in f["descriptors"]:
+        off = 0x392758 + x["descriptor"] * 0x90 + 0x28
+        key = x["profile_key"].to_bytes(4, "little")
+        avguards.append((off, key))
+    out.append("static const struct vm_patch OG_AVCAM_GUARDS[%d] = {" % len(avguards))
+    for off, key in avguards:
+        out.append("    {0x%xu, %d, %s, %s}," % (off, len(key), blob(key), blob(key)))
+    out.append("};")
+    # libmpr: the bytes around the two code sites, from the design's libmpr_code_guards.
+    lmguards = []
+    for grp in f.get("libmpr_code_guards", []):
+        for g in grp["guards"]:
+            lmguards.append((int(g["file_off"], 16), bytes.fromhex(g["bytes"])))
+    out.append("static const struct vm_patch OG_LIBMPR_GUARDS[%d] = {" % len(lmguards))
+    for off, b in lmguards:
+        out.append("    {0x%xu, %d, %s, %s}," % (off, len(b), blob(b), blob(b)))
+    out.append("};")
+    out.append("")
 
     # ---- 1080p oversample ----
     out.append("static const struct vm_patch HDOS_SITES[4] = {")

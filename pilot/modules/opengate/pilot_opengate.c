@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 /* pilot_opengate - FX30 6.01 video modes: 4K Open Gate + HD oversampling.
  *
  * RAM-only. Everything is verify-before-write with rollback, following the
@@ -7,6 +8,11 @@
  *   restore: exact reverse.
  * Native Sony settings are checked, never normalized. 4K playback is
  * provided by the separate Playback and Display module.
+ *
+ * The patch sites, byte values, layer order and guard layout are from the
+ * camera-validated design JSONs of fx30-open-gate-test, the work of
+ * Arcane Lantern (https://github.com/ArcaneLantern) and its NOTICE
+ * contributors, GPL-3.0-only. This module is based on Arcane Lantern's work.
  */
 #define _GNU_SOURCE
 #include "pilot.h"
@@ -319,17 +325,36 @@ static int patch_avcam(int apply, int *already)
     int fd = open("/dev/mem", O_RDWR);
     if (fd < 0) return -40;
     const struct vm_patch *av=profile57 ? OG57_AV : OG_AVCAM;
+    const struct vm_patch *avg=profile57 ? OG57_AV_GUARDS : OG_AVCAM_GUARDS;
     size_t n=(profile57 ? sizeof OG57_AV : sizeof OG_AVCAM)/sizeof(*av);
+    size_t ng=(profile57 ? sizeof OG57_AV_GUARDS : sizeof OG_AVCAM_GUARDS)/sizeof(*avg);
     uint32_t lo = ~0u, hi = 0;
     for (size_t i = 0; i < n; i++) {
         if (av[i].addr < lo) lo = av[i].addr;
         if (av[i].addr + av[i].len > hi) hi = av[i].addr + av[i].len;
+    }
+    for (size_t i = 0; i < ng; i++) {
+        if (avg[i].addr < lo) lo = avg[i].addr;
+        if (avg[i].addr + avg[i].len > hi) hi = avg[i].addr + avg[i].len;
     }
     uint32_t base_off = lo & ~0xfffu;
     uint64_t base_phys = AVCAM_PHYS + base_off;
     size_t span = ((size_t)(hi - base_off) + 0xfff) & ~(size_t)0xfff;
     uint8_t *map = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)base_phys);
     if (map == MAP_FAILED) { close(fd); return -41; }
+
+    /* the descriptor profile keys pin the encoder table's identity beyond
+     * the patch sites; the kit writes nothing when any of them differs */
+    if (apply) {
+        for (size_t i = 0; i < ng; i++) {
+            const uint8_t *cur = map + (avg[i].addr - base_off);
+            if (memcmp(cur, avg[i].stock, avg[i].len)) {
+                munmap(map, span);
+                close(fd);
+                return -44;
+            }
+        }
+    }
 
     int allnew = 1, allold = 1;
     for (size_t i = 0; i < n; i++) {
@@ -420,7 +445,9 @@ static int patch_libmpr(int apply, int *already)
     uintptr_t base = find_libmpr();
     if (!base) return -50;
     const struct vm_patch *mpr=profile57 ? OG57_MPR : OG_LIBMPR;
+    const struct vm_patch *mg=profile57 ? OG57_MPR_GUARDS : OG_LIBMPR_GUARDS;
     size_t n=(profile57 ? sizeof OG57_MPR : sizeof OG_LIBMPR)/sizeof(*mpr);
+    size_t ng=(profile57 ? sizeof OG57_MPR_GUARDS : sizeof OG_LIBMPR_GUARDS)/sizeof(*mg);
     size_t code=profile57 ? OG57_NCODE : OG_LIBMPR_NCODE;
     int memfd = open("/proc/self/mem", O_RDWR);
     if (memfd < 0) return -51;
@@ -436,6 +463,15 @@ static int patch_libmpr(int apply, int *already)
     }
     if (allnew) { *already = 1; close(memfd); return 0; }
     if (!allold) { close(memfd); return -52; }
+    /* the instructions surrounding the code sites pin the library's identity;
+     * the kit writes nothing when any of them differs */
+    if (apply) {
+        for (size_t i = 0; i < ng; i++) {
+            if (mg[i].len > sizeof buf) { close(memfd); return -54; }
+            memcpy(buf, (const void *)(base + mg[i].addr), mg[i].len);
+            if (memcmp(buf, mg[i].stock, mg[i].len)) { close(memfd); return -54; }
+        }
+    }
     *already = 0;
     size_t written = 0;
     for (size_t i = 0; i < n; i++) {
@@ -768,7 +804,18 @@ static int og_layers(int apply)
             guarded: break;
         case L_AVCAM:  rc = patch_avcam(apply, &already); break;
         case L_LIBMPR: rc = patch_libmpr(apply, &already); break;
-        case L_LCD:    rc = cp_patch_set(OG_LCD, sizeof(OG_LCD) / sizeof(OG_LCD[0]), apply, &already); break;
+        case L_LCD:
+            if (apply) {
+                /* screen-word guards pin the surrounding rows, as for outsz */
+                uint8_t gb[16];
+                size_t nlg = sizeof(OG_LCD_GUARDS) / sizeof(OG_LCD_GUARDS[0]);
+                for (size_t gi = 0; gi < nlg; gi++) {
+                    if (OG_LCD_GUARDS[gi].len>sizeof gb || cp_read(OG_LCD_GUARDS[gi].addr, gb, OG_LCD_GUARDS[gi].len) ||
+                        memcmp(gb, OG_LCD_GUARDS[gi].stock, OG_LCD_GUARDS[gi].len)) { rc = -61; goto lcd_guarded; }
+                }
+            }
+            rc = cp_patch_set(OG_LCD, sizeof(OG_LCD) / sizeof(OG_LCD[0]), apply, &already);
+            lcd_guarded: break;
         }
         if (rc == 0 || rc == 1) { if (!already) done_idx[ndone++] = idx; continue; }
         vlogf(order[idx].name, rc);
