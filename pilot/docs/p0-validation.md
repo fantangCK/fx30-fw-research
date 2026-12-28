@@ -27,7 +27,7 @@ cc -Wall -Werror pilot/modules/tests/test_guard57.c -o /tmp/guard57
 
 已实现的防护/诊断：
 
-- `pilot/modules/cp_uipc.h` 冻结 FX30 6.01 receiver-hook 与 624 字节 handler 指纹；只读比较运行中 CP RAM，不发送 UIPC 消息。
+- `pilot/modules/common/cp_uipc.h` 冻结 FX30 6.01 receiver-hook 与 624 字节 handler 指纹；只读比较运行中 CP RAM，不发送 UIPC 消息。
 - `pilot_raw` selector 事务在实际写入前检查该运行态。缺失或 foreign 时 `stage=uipc-* rc=-9`，并记录 `no CP write attempted`；不发生 UIPC 写入，不覆盖外部状态。
 - `System Diagnostics → CP UIPC Bridge` 同时读取 `/cp/cpapp-b.bin` 与 CP RAM，并向主日志写 `CP_UIPC_V1 file=<state> runtime=<state>`。该功能保留 Wi-Fi Log Start/Stop/Status 与既有配对配置。
 
@@ -94,7 +94,7 @@ cc -Wall -Werror pilot/modules/tests/test_guard57.c -o /tmp/guard57
 
 本轮重新核对 `G:\pilot\modules\pilot_raw\module.log` 的全部 55 个启动段，修正此前根因表述：早期 `stage=patch status=-5 rc=-7` 发生在 `CP_UIPC_V1 file=stock/runtime=stock` 或桥缺失时期，按当前代码路径并没有完成 selector 写入；UIPC ready 后的 atomic 测试没有任何 `linked/deny/batch` 事务日志，主日志在菜单导航阶段截断。因此“atomic batch 已执行但仍导致重启”没有被证据证明。旧 RAW command hook 的 `row` 指针样值和缺失事务日志仍然是更直接的疑点；不得把重启简单归因于 CP handler 或双 selector 混合窗口。
 
-新增 `pilot/modules/cp_uipc_tx.h`，把 ADC14 历史后端与诊断菜单共用同一套 FX30 UIPC v4 消息构造/ACK 等待实现，并修正两个传输层问题：
+新增 `pilot/modules/common/cp_uipc_tx.h`，把 ADC14 历史后端与诊断菜单共用同一套 FX30 UIPC v4 消息构造/ACK 等待实现，并修正两个传输层问题：
 
 - 不再在 `osal_set_msg_src` 后整块清零消息，避免破坏 OSAL 消息 ABI；现在按 upstream 只显式初始化 UIPC payload 字段。
 - CP 状态回执是粘性的。模块私有序号若从 1 递增，可能把框架或其他 DSO 留下的低序号旧回执误认作本次 ACK。自定义客户端现在使用高位混合序号并在发送前避开当前粘性回执序号，并用模块内 mutex + `/tmp/pilot-fx30-uipc.lock` flock 串行化使用该 helper 的客户端。该锁不能串行化框架 `cp_mem` 内部操作，因此仍不能据此启用后台 ADC14 自动写入。
@@ -151,3 +151,65 @@ cc -Wall -Werror pilot/modules/tests/test_guard57.c -o /tmp/guard57
 部署：写前完整备份 `pilot/local/sd-backups/raw-write-sync-20261227-225738/pilot`；候选原件保存在 `pilot/local/raw-write-sync/pilot_raw.so`。已覆盖 `G:\pilot\pilot_raw.so`，卡上哈希与候选文件 cmp 一致；`modules/pilot_raw/config.json` 更新为 ADC14 write sync，卡上 `SHA256SUMS` 的 `pilot_raw.so` 与该 config 两行已同步。未改动 OG/OS/CL、modules.json 或 SDB 配置。
 
 风险与验收边界：此版本仍然没有真实 shutter/capture interlock，稳定设置采样不是拍摄空闲证明；与框架 `cp_mem` 内部写操作的全局串行化也未证明。后台写入按用户明确要求和 RAMFX parity 启用。首次真机验收应在拍照待机、无半按、无录像/回放/传输时冷启动后检查 `modules/pilot_raw/module.log` 是否出现 `raw_native: Sony callbacks; ADC14 write sync` 与 `ADC14_RW ... state=44`；随后再做 Compressed↔Lossless 对照。若重启、状态 negative、`raw_sync: write failed` 或 selector foreign/mixed，立即停止并恢复备份中的 `pilot_raw.so`、config 与 SHA256SUMS。A000/Stock selector 生效不等于最终 ARW 位深已验收。
+
+### 2026-12-27 — Pilot 视频单选 / 原厂设置联动（未上机）
+
+FX30 6.01。旧包 SDB 日志：两次 `mode request rc=1` 后 `og apply failed rc=-73`，不是单选事件丢失。新候选 `pilot/local/video-native-test/pilot_opengate.so` 配合 video-picker-test 菜单和回放模块，冻结 SDK，`PILOT_OG57_LAB=1`。仅 host、AArch64 构建与哈希校验通过。
+
+- 普通视频、Proxy 关、非 S&Q。记录标准模式当前制式、编码、FPS、质量。4K OG 保留合法 S/HS，否则选 S 4K；目标帧率不支持时 NTSC 23.98 / PAL 25（HS PAL 50）。HD OS 选 S HD，保留合法 ≤60p。5.7K 不自动改参，仍须 Still 和回放保护。跨增强模式先回标准。
+- Sony 原厂菜单负责调整。4K OG 仅当另一编码已保存的 FPS 和质量也兼容时同时开放 S/HS；不写未激活编码的参数。进入前后检查格式、帧率、质量灰显、4K 回放及 5.7K 封堵。不同制式分别做短录制、读取素材，退出后对照 `Sony saved` 和原厂菜单。
+- 快照仅限当前模块会话的活动组合，不还原全部非活动参数库。退出前不要关机、换制式或卸载模块。监控退出不后台写原厂设置；出现 -92 时回原制式、普通视频、关闭 Proxy，重新选择标准；仍失败按记录人工恢复。未验证休眠、暖启动、冷启动，不做 watchdog 重放。回退使用之前的 video-picker-test 同名模块。
+
+## 2026-12-27 用户验收更新及 5.7K 默认入口
+
+FX30 6.01：用户确认 ADC14 成功，取代前文“待真机验收”的功能状态。本次未提供成对 ARW 或具体拍摄组合，不外推到所有驱动模式。未修改 RAW 模块。
+
+5.7K Open Gate（测试）默认允许选择，保留 Still 检查、回放封堵与恢复逻辑。显式 PILOT_OG57_LAB=0 可恢复旧门控。此变更不代表已确认真机 5.7K 录制、回放或 WBI 恢复。
+
+### Pilot OG / Sony bank readback v2（G 卡已回读，机身未验收）
+
+FX30 6.01，基线 69def6e + 工作区，`pilot/local/og-readback-v2/tests.log`。卡上仅更新 pilot_opengate.so（182720 B，SHA256 b70ceaf452808d381fef73f01830186c2267aaff787794762b2b237439537f8d）及其清单行。回退：从 `pilot/local/sd-backups/og-readback-20261228-080856/` 恢复模块和对应清单行。
+
+启动核对 `ready (Sony bank readback v2)`。Movie、非 S&Q、Proxy 关，4K OG 切换后查 `4K Sony settings confirmed`；仅表示两次原生设置一致，不证明 LCD 或成片几何。按制式和入口允许集合复测 S/HS、手动 Still → Movie 重入及 Standard 恢复。-92 需在原制式普通视频下显式重选标准。未迁移原厂重载或 LCD 调用，菜单事务仍同步，不自动重放。未测录像、回放、休眠与冷启动。
+
+## 2026-12-28 · OG v3 恢复状态与分包
+
+卡上 v2 最后两次请求为 Standard -92、5.7K -92，未见后续恢复成功。先保留旧模块，在原制式普通 Movie、停止录制、退出 S&Q、Proxy Off 下选择 Standard，确认 native format/rate/quality restored 与 mode switched to rc=0；失败停止，不能将 CP stock 当作 AP 已恢复。
+
+v3：跨活动模式先拒绝 -86；管线退出但 Sony 参数待恢复时不向其他模块报告 Standard，菜单以第五个只读状态标示 Pending，显式选择 Standard 才重试，恢复前两次快照须一致。未增加后台重放。此修改不会找回已丢失的旧进程快照。
+
+Host 新断言先失败，修复后菜单、录制、导航、原厂描述表和 OG50 475 点/31 守卫回滚测试通过。WSL ext4 交叉构建五个 OG 模块，复用已验默认包其余九模块，五个 ZIP 内部校验与输出 SHA256 通过。见 pilot/local/og-v3/SHA256SUMS 和 og50-readback.md。default、movie57、hs50、order、proxy 各自独立。未部署；不以整包覆盖含 SDB 的卡。恢复时先确认 Standard 再换回备份模块与清单。50p 重启、422、5.7K Movie、代理、LCD 和温度未完成实机验收。
+
+## 2026-12-28 · v4 单模块路由
+
+仅 `PILOT_OG_UNIFIED=1` 启用。两表均拥有 0x3926e8，禁止叠加。Proxy Off 时 PAL HS50 使用 OG50，PAL S50 使用 order（仅实验，不证明 S50 配置完整）；Proxy On 使用基础 4K 表，非 50p 使用基础表，5.7K Movie 独立。入口双读、原生设置前预检、跨表切换拒绝，退出沿用入口表。不开放额外 422。Host test_og4_av、test_video_menu、test_og50_mode 使用 -DPILOT_OG_UNIFIED=1 通过，默认回归及 6.01 描述符通过。WSL ext4 完整包与独立编译模块一致，解压校验通过。产物 pilot/local/og-v4，SHA256SUMS 同目录。卡上 v2 最后为 -92，已备份至 pilot/local/og-v3/before-card，G 根目录仅暂存 .pending，未切换加载路径。旧版先在原制式普通 Movie、非 S&Q、Proxy Off、停止录制下显式 Standard 并确认 stock；异常停止。未验机，切勿以 Host 结果推定录制可用。
+
+## 2026-12-28 · videomodel 5.7K LCD 单独开关
+
+`PILOT_OG57_LCD_LAB=1` 与统一版组合构建，默认关闭。固定 Patch Kit 709800d5 的 ILME-FX30-6.01.toml 将 24/25p 5.7K 定义为 3:2；menu.c 对 TALL 使用 lcd32dsq_fx30_v1。Pilot 表同源，30 个站点及 32 个守卫不与 OG57_CP、OUT、GUARDS 交叠。进入前只读核对完整守卫及 stock，LCD 在管线最后提交、退出优先恢复，保留 58/57 回放封堵，不启用 5.7K 解码或回放补丁。守卫不符拒绝进入，不清除 HDMI 守卫。
+
+WSL ext4 交叉编译、完整包解压 SHA、Host 默认及统一版通过；新增 LCD 守卫漂移、外来值、写失败回滚、30 项目标回读和恢复测试。产物 pilot/local/videomodel-lcd57/。未验证实际 LCD 刷新及成片。G 盘最后一次成功切至 5.7K，恢复门槛未满足。保留旧模块，已将缺少 FX30 标记的菜单备份至 pilot/local/sd-backups/before-videomodel-rvwaein0 并恢复与旧清单相符的菜单。待旧版显式 Standard、核对 stock 后再迁移；失败停止，保留原模块和日志。
+
+## 2026-12-28 · 黄绿异常与跨表菜单保护
+
+G 卡唯一 MP4 为 20261228_C0604，HEVC 3840×2160 50p 420 10bit 1.44 秒，电脑抽帧未见同样异常，并非照片上显示的 C0606。新启动日志两次 S 25p（fmt=7 fps=3 q14，base）→ S 50p（fps=1 q8）出现 incompatible 和回滚 -92，第二次未见恢复。不能归因为 HS422 或证明文件偏色。先停录，普通 Movie、原制式、Proxy Off 显式 Standard，核对恢复；不得反复试写。
+
+Host 复现统一版菜单错误允许 S25→S50；video_rate_ok 现与 setter 和 monitor 共用 route_matches，跨表帧率和对应质量项禁用。默认与统一版 Host、WSL ext4 交叉构建和包内校验通过，见 pilot/local/og-color-0606/。未部署、未验机、未开放 HS 422。此为保护修正，不是偏色根因修复。
+
+## 2026-12-28 · 保留原厂兼容规格与 HS 200M 偏色防护
+
+机主报告 PAL HS50 200M 422 10bit 取景与回放偏色。明确进入 4K OG 时遇到该组合拒绝 -97，不再静默改成 150M；不改变 Standard。成功进入且未由模块转换规格时，显式 Standard 双读一致、同制式、兼容的 Sony 组合保持原值；HD OS、自动转换与进入失败按原快照恢复。不写持久参数、不重放。Host 测试覆盖 S25→S50 保留、非 Movie 拒绝、重入、HS/S 同 ID 区分。WSL 完整包及校验见 pilot/local/videomodel-keep；G 盘最后 -92，未覆盖。恢复前先用原模块显式 Standard；未证实偏色根因或跨重启记忆。
+
+## 2026-12-28 · OG 重启选择记忆（不重放）
+
+阶段 1：旧版 g_mode 是进程内状态；上游 709800d5 menu.c 的 want 与实际内存分离，Movie 进入时原厂初始化管线。写表及 Sony bank 确认不能证明实时 3:2。没有已验证的 Movie 内重建入口，未模拟拨盘、未增加后台写入。
+
+阶段 2：PILOT_OG_INTENT_LAB 默认关闭，统一实验包开启。仅显式成功选择后写模块目录 og.pref，固定版本及冗余字节全长匹配、写后读回。Standard/HD OS 写 OFF。启动只读，待应用行只提示，需选择对应正式行重新预检；恢复待处理优先。无跨启动编码快照、无自动 CP/AV 写入。卡写失败可能残留旧提示，不能视为实际状态。
+
+阶段 3：pilot/local/videomodel-resume/，WSL ext4 完整包与默认模块，AArch64/GLIBC 2.17、FX30 导出、双 ZIP 逐项 SHA 通过。Host 默认回归（匹配导航 fixture）、统一版 AV、视频菜单和 PAL50 通过；含 4K/5.7K 偏好重读、逐字节损坏、截断、超长、写失败、读回不符、Standard 清除、-92 优先。未测真机冷启动/WBI/唤醒、实时显示及成片。G 卡最后 -92，未覆盖。先原版停录、普通 Movie 原制式 Proxy Off 显式 Standard，核验恢复再换包。验收时分别检查重启后待应用、显式选择、LCD、实际文件、退出再重启；异常停止，核实 Standard 后换默认包，默认包忽略偏好文件。
+
+## 2026-12-28 · F / 机主授权 HS 200M 单档复测
+
+仅统一实验版 PILOT_OG_HS200_LAB=1 放行 4K OG PAL HS50 q8 422 10bit，Proxy Off。原厂 bank_hs50 第 0 行 0x8；未改变 OG50 AV、内存排列、生成表、Proxy 路径或 5.7K。标准构建开关关闭。进入前、enforcement 和稳定回读记录 HS200 LAB，非录制成功证据，不采集 CP 崩溃转储。
+
+Host 先复现 q8 被拒；改后验证目标行、禁用行异常恢复、两次采样、Proxy On/NTSC/5.7K/HS100 拒绝。WSL ext4 默认回归、统一版 AV/菜单/PAL50、AArch64 GLIBC 2.17、双包解压 SHA 通过。pilot/local/videomodel-hs200/，SO f40822e32a8f2246a4527e6c28d19ca190173902cc572c38a82cda8ccbd7810a。未部署、未验机。旧卡 -92，先原模块 Movie > Standard 核实恢复。对照 150M 与 200M；偏色、报错或重启即停止，保留日志、原片及发生阶段。确认 Standard 后换默认包；恢复失败禁止反复尝试。
