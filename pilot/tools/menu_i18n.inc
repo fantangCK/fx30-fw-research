@@ -14,13 +14,16 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
                 return zh ? sdb[i].cn : sdb[i].en;
         return value;
     }
-    if ((strcmp(module,"pilot_checks.so") &&
-        strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_opengate.so") &&
+    if ((strcmp(module,"pilot_fan.so") && strcmp(module,"pilot_checks.so") &&
+        strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_videomodel.so") &&
         strcmp(module,"pilot_playback.so"))) return value;
     static const struct { const char *en, *cn; } entries[] = {
+        {"Burst Cooling","连拍散热"}, {"Read only","只读"},
+        {"Sony Fan Policy","原厂风扇策略"},
+        {"Auto","自动"}, {"Minimum","最低"}, {"Off in Rec","录制时关闭"}, {"Always Off","始终关闭"},
         {"Standard","标准模式"}, {"4K Open Gate","4K OpenGate"},
-        {"5.7K Open Gate","5.7K OpenGate"},
-        {"HD Oversampling","1080P超采"}, {"Video Mode","视频模式"}, {"Open Gate","全域读出"},
+        {"5.7K Open Gate (Test)","5.7K OpenGate-测"},
+        {"HD Oversampling","1080P超采"}, {"Video Mode","模式切换"}, {"Open Gate","全域读出"},
         {"3:2 Playback","3:2回放"},
         {"Playback Status","回放状态"}, {"Playback blocked","回放已禁用"},
         {"Cold boot required","需冷启动"}, {"Decoder only","仅解码器"},
@@ -33,6 +36,7 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         {"CL index read failed","索引读取失败"}, {"Verified","已验证"},
         {"Wi-Fi Log Start / Stop","启动或停止 Wi-Fi 日志"},
         {"Wi-Fi Log Status","Wi-Fi 日志状态"}, {"LCD Calibration Table","液晶屏校色表"},
+        {"Next Thermal Zone","下一温区"}, {"Sampled Peak","采样峰值"},
         {"SDB Diagnostics","SDB 诊断"}, {"Temperature (Highest Zone)","最高温区温度"},
         {"RAW Menu Slot","RAW 菜单槽位"}, {"ADC14 Selector Status","ADC14 选择器状态"},
         {"CP UIPC Bridge","CP UIPC 通信状态"}, {"Check","检查"}, {"Read","读取"},
@@ -79,10 +83,10 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
         const char *const *choices=option_localized_choices(opt,en,cn,3,g_menu_lang);
         if (choices) text.choices=choices;
     }
-    if (module && !strcmp(module,"pilot_opengate.so") && opt && opt->kind==PILOT_UI_OPT_ENUM &&
+    if (module && !strcmp(module,"pilot_videomodel.so") && opt && opt->kind==PILOT_UI_OPT_ENUM &&
         option_text_matches(opt->label,"Video Mode","视频模式")) {
-        static const char *const en[]={"Standard","4K Open Gate","5.7K Open Gate","HD Oversampling"};
-        static const char *const cn[]={"标准","4K OpenGate","5.7K OpenGate","1080P超采"};
+        static const char *const en[]={"Standard","4K Open Gate","5.7K Open Gate (Test)","HD Oversampling"};
+        static const char *const cn[]={"标准","4K OpenGate","5.7K OpenGate-测","1080P超采"};
         const char *const *choices=option_localized_choices(opt,en,cn,4,g_menu_lang);
         if (choices) text.choices=choices;
     }

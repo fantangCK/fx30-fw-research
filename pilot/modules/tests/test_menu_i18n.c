@@ -21,10 +21,16 @@ int main(void) {
         assert(!strcmp(fx30_menu_text("pilot_sdb.so","Remote Shell",zh),zh?"远程 Shell":"Remote Shell"));
         assert(!strcmp(fx30_menu_text("pilot_sdb.so","立即重启",zh),zh?"立即重启":"Restart now"));
         assert(sdb.choices==wifi && !strcmp(sdb.label,"WiFi 配置"));
+        static const char *const modes[]={"Standard","4K Open Gate","5.7K Open Gate (Test)","HD Oversampling"};
+        static const char *const cn[]={"标准","4K OpenGate","5.7K OpenGate-测","1080P超采"};
+        PilotUiOption video={.kind=PILOT_UI_OPT_ENUM,.label="Video Mode",.choices=modes,.choice_count=4};
+        PilotOptionText v=fx30_option_text("pilot_videomodel.so",&video);
+        assert(!strcmp(v.label,zh?"模式切换":"Video Mode"));
+        for(int j=0;j<4;j++) assert(!strcmp(v.choices[j],zh?cn[j]:modes[j]));
         PilotOptionText t=fx30_option_text("pilot_looks.so",&look);
         assert(!strcmp(t.label,zh?"创意外观":"Creative Look"));
         assert(!strcmp(t.choices[2],zh?"富士":"Fujifilm"));
-        assert(!strcmp(fx30_option_text("pilot_opengate.so",&os).label,zh?"1080P超采":"HD Oversampling"));
+        assert(!strcmp(fx30_option_text("pilot_videomodel.so",&os).label,zh?"1080P超采":"HD Oversampling"));
         assert(!strcmp(fx30_menu_text("pilot_checks.so","Check",zh),zh?"检查":"Check"));
         assert(!strcmp(fx30_menu_text("pilot_playback.so","Playback blocked",zh),zh?"回放已禁用":"Playback blocked"));
         assert(!strcmp(fx30_menu_text("other.so","Check",zh),"Check"));

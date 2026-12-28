@@ -18,25 +18,17 @@ python3 - "$ui/pilot_menu_ui.c" <<'PY'
 from pathlib import Path
 import sys
 p=Path(sys.argv[1]); s=p.read_text()
-a='    g_pilot_root_page.component_count = count;'
-assert s.count(a)==1
-# Only trim trailing guards: Sony uses row-1 as the module index.
-s=s.replace(a,'''    if (count == g_mod_count + 1) {
-        while (count > 1 && (!strcmp(g_mod_names[count-2], "pilot_cardspeed.so") ||
-                             !strcmp(g_mod_names[count-2], "pilot_fwverify.so"))) --count;
-    }
-'''+a)
 decl='static void refresh_module_ui_strings(size_t i)'
 assert s.count(decl)==1
 s=s.replace(decl,'static const char *fx30_menu_text(const char *, const char *, int);\n'+decl)
 anchor='    format_list_label_truncated(g_mod_list_labels[i],'
 assert s.count(anchor)==1
 s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } labels[]={
-        {"pilot_menu_ui.so","Menu Language","菜单语言"},
+        {"pilot_menu_ui.so","Extensions","扩展功能"},
         {"pilot_checks.so","System Diagnostics","系统诊断"},
         {"pilot_raw.so","RAW File Type","RAW 文件类型"},
         {"pilot_fan.so","Fan Control","风扇控制"},
-        {"pilot_opengate.so","Video Settings","视频设置"},
+        {"pilot_videomodel.so","Video Settings","视频设置"},
         {"pilot_playback.so","Playback and Display","回放与显示"},
         {"pilot_looks.so","Creative Looks","创意外观"},
         {"pilot_burst.so","Continuous Shooting","连拍"},
@@ -55,9 +47,18 @@ s=s.replace('PilotOptionText text = pilot_option_text(', 'PilotOptionText text =
 act='        snprintf(val_out, val_cap, "%.24s (%d)", act, opt->value);'
 assert s.count(act)==1
 s=s.replace(act,'        act = fx30_menu_text(module,act,g_menu_lang==PILOT_LANG_ZH);\n'+act)
+# Never silently cycle video pipelines if Sony cannot open the picker.
+cycle='        opt->value = (int32_t)(((size_t)cur + 1u) % opt->choice_count);'
+assert s.count(cycle)==1
+s=s.replace(cycle,'        if (!strcmp(g_mod_names[mod_idx],"pilot_videomodel.so")) return 1;\n'+cycle)
 p.write_text(s)
 PY
 python3 "$(dirname "$0")/menu_rows.py" "$ui/pilot_menu_ui.c"
+cp "$(dirname "$0")/menu_v3.inc" "$ui/"
+python3 "$(dirname "$0")/menu_v3.py" "$ui/pilot_menu_ui.c"
+cc -std=c11 -DPILOT_MODEL_FX30 -I"$ui/tests" -I"$ui" -I"$src/patch" \
+    "$(dirname "$0")/../modules/tests/test_menu_v3.c" -rdynamic -pthread -ldl -o "$t/v3"
+"$t/v3"
 bash "$ui/build.sh" "$t/menu.so"
 [[ $(readelf -W --dyn-syms "$t/menu.so" | grep -oE 'GLIBC_[0-9.]+' | sort -u) == GLIBC_2.17 ]]
 readelf -W --dyn-syms "$t/menu.so" | grep 'GLOBAL .* pilot_module_model_fx30$'
