@@ -189,3 +189,7 @@ ramfx-history.md 末节。5.7K 回放本身仍是硬件/管线级不可能，长
 3. **5.7K OG 限制 25p 及以下，PAL/NTSC 都支持，30p 不支持**——已落地 `video-rates.h`；残留一致性问题：`quality.c` 的 5.7K 质量过滤仍为 `rate <= RATE50`，应为 `RATE30`（实际不可达，纵深对齐）
 4. **HS 50p OG 移除 200M 4:2:0（value 9）**——已落地：`hs50og` 表剩 150M/75M/45M，guard 同步剔除；200M 4:2:0 改装（donor=原生 200M 4:2:2）仍是待定研究项，见 `hevc30-port-recipe.md` §10
 5. **fmt 10 门控 bug 待拍板**——改 fmt 9 / 回退 6+7 / 保留并正名，见 §2.1
+
+### 4K OG 内存排列实验（非支持项）
+
+`RAMFX_OG4_ORDER_LAB=1` 仅替换解压后 4K av-cam 表的一行目标值，覆盖全部 4K OG 档位。默认关闭，HS 4:2:2 保护不变。仅完成 host 表检查与交叉编译。切换构建前用原版执行 Reset 并核对 stock；恢复与未测范围见 `docs/13-tested-content-index.md`。

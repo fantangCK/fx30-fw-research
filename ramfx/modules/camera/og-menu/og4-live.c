@@ -513,6 +513,9 @@ int ramfx_og_preview_cp(int op){return run_cp(op,&screen_plan);}
 
 /* END inlined implementation: og-output-cp.c */
 #include "og4-data.h"
+#if RAMFX_OG4_ORDER_LAB
+#include "og4-order.h"
+#endif
 #include "og-ntsc.h"
 extern int ramfx_og_region(void);
 static int sensor_region=-1;
@@ -556,6 +559,9 @@ static int unpack(void){
         if(j>=end)return 0;
         raw[j++]=b;
     }
+#if RAMFX_OG4_ORDER_LAB
+    if (!og57_sel && j==end) return og4_order(raw+AP,LM-AP);
+#endif
     return j==end;
 }
 static u32 word(const u8 *p){u32 w;memcpy(&w,p,4);return w;}

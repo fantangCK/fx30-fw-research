@@ -31,3 +31,9 @@ This index separates results that are already documented and tested from experim
 Experimental source, generated headers, prebuilt binaries, and local captures stay out of the verified-results batch unless a matching test note and reproducible command are included. The ADC14 RAMFX menu is currently only a request bridge; it is not a completed CP-side writer and must not be advertised as producing 14-bit ARW.
 
 
+
+## 4K OG encoder order lab — FX30 6.01 / 69def6e + working tree
+
+- Host only: `ramfx/tests/og4-order.c` and `pilot/modules/tests/test_og4_order.c` passed independently. Both default and lab modules built AArch64 / GLIBC_2.17. Pilot build includes pre-existing local edits. No device, QEMU or recording acceptance.
+- Independent opt-ins: `RAMFX_OG4_ORDER_LAB=1` (build-camera.sh) or `PILOT_OG4_ORDER_LAB=1` (opengate/build.sh). Issue #29 candidate at av-cam +0x3926e8: 486/474/477/47a → 477/486/474/47a (hex). Shared by all 4K OG modes, not just HS PAL 50p. No 5.7K changes or relaxation of quality guards.
+- Before changing builds, Reset with the originating build and verify stock. Stop on mixed state; do not force a different layout over it. No background replay. Suspend/resume, WBI and battery cold boot each need independent sensor/encoder readback. Preserve restart logs before power cycling. PAL HS 50p 420 recording/playback and other 4K regressions remain untested; 422 is not qualified.
