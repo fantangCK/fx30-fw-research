@@ -40,7 +40,11 @@ static PilotStatus expose_fan(const PilotApi *api, uintptr_t base)
         return PILOT_STATUS_CONFLICT;
     return PILOT_STATUS_SYSTEM;
 }
+#include "pilot_ui.h"
+#include "upm_read.h"
 #include "cooling.inc"
+static const struct fx_anchor funcs[]={{0x1dfdf6c,0x47464a80},{0x1e4f048,0x139c2461}};
+
 __attribute__((visibility("default"))) PilotStatus pilot_module_init(const PilotApi *api)
 {
     if (!api || api->abi_version<PILOT_ABI_VERSION || api->struct_size<sizeof(*api))
@@ -53,8 +57,9 @@ __attribute__((visibility("default"))) PilotStatus pilot_module_init(const Pilot
     if (api->mlog && api->mlog->print) (void)api->mlog->print(api->mlog,
         rc==PILOT_STATUS_OK ? "fan: native Always Off visible; policy unchanged" : "fan: native gate failed");
     if (rc!=PILOT_STATUS_OK) return rc;
-    fan_reader.memory_read=api->memory_read;
-    fan_reader.feature_flags=api->feature_flags;
+    /* Native menu visibility does not depend on the optional Still backend. */
+    if (!fan_upm_matches() || !fan_bind_osal(&fan_bus)) return PILOT_STATUS_OK;
+    fan_log=api->mlog;
     rc=pilot_ui_register_options("pilot_fan.so",fan_page,1);
     /* Preserve the existing native picker on installations without Pilot UI. */
     return rc==PILOT_STATUS_NOT_FOUND ? PILOT_STATUS_OK : rc;
