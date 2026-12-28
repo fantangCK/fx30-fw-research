@@ -55,8 +55,46 @@ static void test_adc_probe(void) {
  * message synchronously and emulates the CP handler status receipt. */
 static unsigned char test_uipc_msg[128];
 static size_t test_uipc_alloc_size;
+static struct heat_sample heat_msg;
+static int heat_busy,heat_fail;
+static unsigned heat_half=132;
+int osal_snd_sync_msg(uint32_t route,void *p)
+{
+    assert(route==0x809208d0 && p==&heat_msg && heat_busy && heat_msg.cmd==0x920111);
+    assert(heat_msg.fields[1]==65535);
+    if (heat_msg.id==2) { heat_msg.fields[0]=514; heat_msg.fields[1]=heat_half; }
+    else { assert(heat_msg.id==9); heat_msg.fields[1]=78; }
+    return heat_fail;
+}
+static void test_upm_temperature(void)
+{
+    struct temp_report r={0};
+    upm_temperatures(&r,-1);
+    assert(!heat_busy && r.count==2 && r.mc==46000 && !strcmp(r.tag,"CMOS"));
+    heat_half=133;r=(struct temp_report){0};upm_temperatures(&r,0);
+    assert(r.mc==46500 && r.selected==0);
+    r=(struct temp_report){0};upm_temperatures(&r,1);
+    assert(r.mc==19000 && !strcmp(r.tag,"BATT"));
+    assert(r.max_mc==46500 && !strcmp(r.max_tag,"CMOS"));
+    heat_half=65535;r=(struct temp_report){0};upm_temperatures(&r,1);
+    assert(r.count==1 && r.mc==19000 && r.selected==0);
+    heat_half=41;r=(struct temp_report){0};upm_temperatures(&r,-1);
+    assert(r.count==1 && r.mc==19000);
+    heat_fail=1;r=(struct temp_report){0};upm_temperatures(&r,-1);
+    assert(!r.count && !heat_busy && r.io);
+    heat_fail=0;heat_half=132;
+    PilotUiOption a={.label="Sensor Temperature"},b={.label="Battery Temperature"},p={.label="Sampled Peak"};
+    named_temp(&a,NULL); named_temp(&b,NULL); temperature(&p,NULL);
+    assert(!strcmp(a.action_text,"CMOS 46.0 C") && !strcmp(b.action_text,"BATT 19.0 C"));
+    assert(!strcmp(p.action_text,"CMOS 46.5 C"));
+    heat_fail=1; named_temp(&a,NULL); assert(!strcmp(a.action_text,"Unavailable")); heat_fail=0;
+}
 int osal_valloc_msg_wait(uint32_t route, void **out_msg, uint32_t size, int32_t timeout)
 {
+    if (route==0x809208d0) {
+        assert(!heat_busy && size==16 && timeout==1);
+        heat_busy=1;*out_msg=&heat_msg;return 0;
+    }
     assert(route==FX30_CP_UIPC_ROUTE && size<=sizeof test_uipc_msg && timeout==FX30_CP_UIPC_TIMEOUT);
     test_uipc_alloc_size=size;
     *out_msg=test_uipc_msg;
@@ -99,6 +137,7 @@ int osal_snd_msg(uint32_t route, void *msg)
 }
 int osal_free_msg(uint32_t route, void *msg)
 {
+    if (route==0x809208d0) { assert(heat_busy && msg==&heat_msg);heat_busy=0;return 0; }
     assert(route==FX30_CP_UIPC_ROUTE && msg==test_uipc_msg);
     return 0;
 }
@@ -185,6 +224,7 @@ int main(int argc,char **argv)
     assert(parse_temp("42125\n",&mc) && mc==42125);
     assert(parse_temp("-5230",&mc) && mc==-5230);
     assert(!parse_temp("42125C",&mc) && !parse_temp("",&mc) && !parse_temp("999999",&mc));
+    test_upm_temperature();
     assert(!hottest("/dev/null",&zone,&mc));
     if (argc==3) assert(hottest(argv[2],&zone,&mc) && zone==7 && mc==55123);
     char root[]="/tmp/fx30-temp-XXXXXX",dir[128],file[160];

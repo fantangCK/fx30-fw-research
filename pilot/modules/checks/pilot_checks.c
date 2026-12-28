@@ -100,8 +100,70 @@ static void remember_peak(int zone,int mc)
 {
     if (peak_zone<0 || mc>peak_mc) { peak_zone=zone; peak_mc=mc; }
 }
-static int cp_thermal_probe(int *cmos_mc, int *body_mc, int *batt_mc, int *confidence, const char **source);
 #include "temperature.inc"
+#include "upm_heat.h"
+/* DEVICE_TEMP_ID_IMAGER and BATT_INFO_1 have a half-degree field.
+ * Do not interpret the other channels' raw ADC codes as degrees. */
+#include <pthread.h>
+static pthread_mutex_t heat_lock=PTHREAD_MUTEX_INITIALIZER;
+static int heat_peak=-40001;
+static unsigned heat_peak_id;
+static int upm_sample(unsigned id,int *mc)
+{
+    struct heat_sample s;
+    if ((id!=2 && id!=9) || !heat_get(id,&s)) return -1;
+    unsigned half=s.fields[1];
+    if (!half || half>300) return 0;
+    if (id==2) {
+        unsigned ad=s.fields[0];
+        if (ad<100 || ad>940) return 0;
+        static const short lut[22] = {
+            1312, 1136, 1008, 908, 825, 752, 688, 630,
+             576,  525,  476, 429, 383, 338, 292, 245,
+             197,  146,   90,  29, -43, -133
+        };
+        unsigned idx = (ad - 100u) / 40u, rem = (ad - 100u) % 40u;
+        int ad_c10 = idx >= 21u ? lut[21]
+            : lut[idx] + (lut[idx + 1] - lut[idx]) * (int)rem / 40;
+        if (abs(ad_c10-((int)half*5-200))>100) return 0;
+    }
+    *mc=(int)half*500-20000;
+    return 1;
+}
+static int upm_temperature(unsigned id,int *mc)
+{
+    if(pthread_mutex_trylock(&heat_lock)) return -1;
+    int rc=upm_sample(id,mc);
+    if(rc==1 && *mc>heat_peak) { heat_peak=*mc; heat_peak_id=id; }
+    pthread_mutex_unlock(&heat_lock);
+    return rc;
+}
+#include "lv_temp.inc"
+static void named_temp(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    static char labels[2][32];
+    int battery=!strcmp(o->label,"Battery Temperature"),mc;
+    int rc=upm_temperature(battery ? 9 : 2,&mc);
+    if(!strcmp(o->label,"Sensor Status")) {
+        o->action_text=rc==1 ? "CMOS temp valid" : rc ? "UPM unavailable" : "CMOS temp invalid";
+        return;
+    }
+    if(rc!=1) { o->action_text=rc ? "Unavailable" : "Invalid reading"; return; }
+    snprintf(labels[battery],32,"%s %s%d.%d C",battery ? "BATT" : "CMOS",
+             mc<0 ? "-" : "",abs(mc)/1000,abs(mc)%1000/100);
+    o->action_text=labels[battery];
+}
+static void upm_temperatures(struct temp_report *r,int pick)
+{
+    static const struct {unsigned id; const char *tag;} zones[]={{2,"CMOS"},{9,"BATT"}};
+    for (unsigned i=0;i<sizeof zones/sizeof *zones;i++) {
+        int mc,ok=upm_temperature(zones[i].id,&mc);
+        if (ok>0) temp_add(r,zones[i].tag,mc,pick);
+        else if (ok<0) r->io++;
+        else r->invalid++;
+    }
+}
 static struct temp_report scan;
 static int read_zone(const char *root,int i,int *mc)
 {
@@ -158,7 +220,12 @@ static void temperature(PilotUiOption *o,void *unused)
     scan=(struct temp_report){0};
     if (!strcmp(o->label,"Sampled Peak")) {
         kind=TEMP_PEAK;
-        if (peak_zone>=0) { zone=peak_zone; mc=peak_mc; }
+        if(pthread_mutex_trylock(&heat_lock)) { o->action_text="Busy"; return; }
+        int peak=heat_peak; unsigned id=heat_peak_id;
+        pthread_mutex_unlock(&heat_lock);
+        if(id && (peak_zone<0 || peak>=peak_mc) && (!*fallback_peak || peak>=peak_value)) {
+            snprintf(tag,sizeof tag,"%s",id==2 ? "CMOS" : "BATT"); mc=peak;
+        } else if (peak_zone>=0 && (!*fallback_peak || peak_mc>=peak_value)) { zone=peak_zone; mc=peak_mc; }
         else if (*fallback_peak) {
             snprintf(tag,sizeof tag,"%s",fallback_peak);
             mc=peak_value;
@@ -171,7 +238,8 @@ static void temperature(PilotUiOption *o,void *unused)
             if (next) cursor=zone+1;
         } else {
             int pick=next ? alternate : -1;
-            temp_class(&scan,"/sys/class/hwmon",0,pick);
+            upm_temperatures(&scan,pick);
+            if (!scan.count) temp_class(&scan,"/sys/class/hwmon",0,pick);
             if (!scan.count) temp_class(&scan,"/sys/class/power_supply",1,pick);
             if (pilot_log && pilot_log->print) {
                 char line[152];
@@ -180,36 +248,16 @@ static void temperature(PilotUiOption *o,void *unused)
                 pilot_log->print(line);
             }
             if (!scan.count) {
-                int cmos_mc = 0, body_mc = 0, batt_mc = 0, confidence = 0;
-                const char *source = NULL;
-                if (cp_thermal_probe(&cmos_mc, &body_mc, &batt_mc, &confidence, &source)) {
-                    int mc = cmos_mc > -40000 ? cmos_mc : (body_mc > -40000 ? body_mc : batt_mc);
-                    const char *tag = cmos_mc > -40000 ? "CP:CMOS" :
-                                      body_mc > -40000 ? "CP:BODY" : "CP:BATT";
-                    static char cp_text[64];
-                    unsigned tenth=(unsigned)(abs(mc)+50)/100;
-                    snprintf(cp_text,sizeof cp_text,"%s %s%u.%u C",tag,mc<0 ? "-" : "",tenth/10,tenth%10);
-                    o->action_text=cp_text;
-                    (void)pilot_ui_show_text(cp_text,5000);
-                    if (pilot_log && pilot_log->print) {
-                        char line[160];
-                        snprintf(line,sizeof line,"THERMAL_CP_V1 source=%s confidence=%d cmos_mc=%d body_mc=%d batt_mc=%d",
-                                 source ? source : "candidate",confidence,cmos_mc,body_mc,batt_mc);
-                        pilot_log->print(line);
-                    }
-                    return;
-                }
-                o->action_text = source && !strcmp(source, "no-verified-cp-block")
-                    ? "No verified CP thermal block" : temp_reason(&scan);
+                o->action_text=temp_reason(&scan);
                 (void)pilot_ui_show_text(o->action_text,5000);
                 return;
             }
-            if (next) alternate=(scan.selected+1)%scan.count;
+            alternate=(scan.selected+1)%scan.count;
             snprintf(tag,sizeof tag,"%s",scan.tag);
             mc=scan.mc;
-            if (!*fallback_peak || tag[0]!=fallback_peak[0] || mc>peak_value) {
-                snprintf(fallback_peak,sizeof fallback_peak,"%s",tag);
-                peak_value=mc;
+            if (!*fallback_peak || scan.max_mc>peak_value) {
+                snprintf(fallback_peak,sizeof fallback_peak,"%s",scan.max_tag);
+                peak_value=scan.max_mc;
             }
         }
     }
@@ -228,74 +276,6 @@ static atomic_int last_slot=-1;
 static PilotApi read_api;
 static const PilotApi *diag_api;
 
-static unsigned cp_rd16(const unsigned char *p, unsigned off)
-{
-    return (unsigned)p[off] | ((unsigned)p[off + 1u] << 8);
-}
-
-/* FX30 has no Linux thermal class.  Probe only CP RAM, read-only, and accept a
- * block only when the imager half-degree field and the adjacent battery field
- * are both internally plausible.  The addresses are candidates, not a claim
- * that another camera's UPM layout is valid; the log preserves which one was
- * accepted so a live cold/warm comparison can promote it to a frozen target.
- */
-static int cp_thermal_probe(int *cmos_mc, int *body_mc, int *batt_mc,
-                            int *confidence, const char **source)
-{
-    static const struct { uint64_t va; const char *name; } candidates[] = {
-        {0x011F700Cull, "fx30-neighbor-011f700c"},
-        {0x011F6F38ull, "fx30-liroseq-neighbor-011f6f38"},
-            };
-    unsigned char block[0x240];
-    if (cmos_mc) *cmos_mc = -99900;
-    if (body_mc) *body_mc = -99900;
-    if (batt_mc) *batt_mc = -99900;
-    if (confidence) *confidence = 0;
-    if (source) *source = NULL;
-    if (!diag_api || !(diag_api->feature_flags & PILOT_FEATURE_CP_MEMORY) ||
-        !diag_api->cp_mem || !diag_api->cp_mem->read)
-        return 0;
-
-    for (unsigned i = 0; i < sizeof(candidates)/sizeof(candidates[0]); ++i) {
-        memset(block, 0, sizeof(block));
-        if (diag_api->cp_mem->read(candidates[i].va, block, sizeof(block)) != PILOT_STATUS_OK)
-            continue;
-        unsigned cmos_half = cp_rd16(block, 0x168u);
-        unsigned batt_half = cp_rd16(block, 0x1aeu);
-        unsigned body_ad[5] = {
-            cp_rd16(block, 0x152u), cp_rd16(block, 0x15cu),
-            cp_rd16(block, 0x170u), cp_rd16(block, 0x18eu),
-            cp_rd16(block, 0x1a2u)
-        };
-        int cmos_ok = cmos_half != 0xffffu && cmos_half >= 60u && cmos_half <= 260u;
-        int batt_ok = batt_half != 0xffffu && batt_half >= 20u && batt_half <= 300u;
-        int body_ok = 0;
-        for (unsigned j = 0; j < 5; ++j)
-            if (body_ad[j] >= 100u && body_ad[j] <= 940u) body_ok++;
-        /* Require the imager field plus at least one independent corroborator.
-         * This prevents a random readable CP page from becoming a temperature. */
-        if (!cmos_ok || (!batt_ok && body_ok < 2))
-            continue;
-        if (cmos_mc) *cmos_mc = (int)cmos_half * 5 - 200;
-        if (batt_mc && batt_ok) *batt_mc = (int)batt_half * 5 - 200;
-        if (confidence) *confidence = 2 + (body_ok >= 2 ? 1 : 0);
-        if (source) *source = candidates[i].name;
-        if (pilot_log && pilot_log->print) {
-            char line[192];
-            snprintf(line, sizeof(line),
-                     "THERMAL_CP_PROBE_V1 va=0x%llx cmos_half=%u batt_half=%u body_ad=%u,%u,%u,%u,%u confidence=%d",
-                     (unsigned long long)candidates[i].va, cmos_half, batt_half,
-                     body_ad[0], body_ad[1], body_ad[2], body_ad[3], body_ad[4],
-                     confidence ? *confidence : 0);
-            pilot_log->print(line);
-        }
-        return 1;
-    }
-    if (source) *source = "no-verified-cp-block";
-    if (pilot_log && pilot_log->print)
-        pilot_log->print("THERMAL_CP_PROBE_V1 no_verified_candidate");
-    return 0;
-}
 static const char *raw_result(unsigned visible, unsigned mask)
 {
     if (visible>1) return "Unknown";
@@ -614,6 +594,10 @@ static PilotUiOption options[]={
     {.label="CP UIPC Probe",.kind=PILOT_UI_OPT_ACTION,.action_text="No target write",.on_change=uipc_probe_status},
     {.label="ADC14 Echo Write Test",.kind=PILOT_UI_OPT_ACTION,.action_text="Same bytes only",.on_change=uipc_echo_status},
     {.label="Next Thermal Zone",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=temperature},
+    {.label="Sensor Status",.kind=PILOT_UI_OPT_ACTION,.action_text="UPM check",.on_change=named_temp},
+    {.label="Sensor Temperature",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=named_temp},
+    {.label="Battery Temperature",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=named_temp},
+    {.label="Temperature Display",.kind=PILOT_UI_OPT_ACTION,.action_text="OFF",.on_change=lv_temp_toggle},
     {.label="Sampled Peak",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=temperature},
 };
 __attribute__((visibility("default")))

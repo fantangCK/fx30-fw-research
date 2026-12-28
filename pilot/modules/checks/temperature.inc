@@ -4,7 +4,8 @@
 struct temp_report {
     unsigned missing,denied,invalid,io,seen;
     int count,selected,mc;
-    char tag[24];
+    char tag[24],max_tag[24];
+    int max_mc;
 };
 static void temp_error(struct temp_report *r,int e)
 {
@@ -27,6 +28,10 @@ static int temp_string(const char *path,char *buf,size_t cap)
 }
 static void temp_add(struct temp_report *r,const char *tag,int mc,int pick)
 {
+    if (!r->count || mc>r->max_mc) {
+        snprintf(r->max_tag,sizeof r->max_tag,"%s",tag);
+        r->max_mc=mc;
+    }
     if (!r->count || (pick<0 ? mc>r->mc : pick==r->count)) {
         snprintf(r->tag,sizeof r->tag,"%s",tag);
         r->mc=mc; r->selected=r->count;
