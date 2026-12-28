@@ -179,7 +179,7 @@ def feature_menu():
         print("=" * 64)
         print(translate('OG 支持临时解锁与恢复。测试和诊断入口位于开发选项。'))
         print(warning(translate('提醒：RAM 补丁会写相机内存；拔电池 10 秒恢复；只在支持版本执行。')))
-        print(translate('主菜单第 6 项提供 PDT、内存实验与 Pilot 工具。'))
+        print(translate('主菜单第 6 项提供 PDT、OG 与 Pilot 工具。'))
         print("-" * 64)
 
         for item in FEATURE_ITEMS:
@@ -316,48 +316,6 @@ FLASH_ITEMS = [
         "script": "fx30_burst_write.py", "args": ["burst-self2", "--yes", "--experimental"],
     },
     {
-        "num": 15, "group": 'PDT 注入', "subgroup": 'RAW 无损压缩（oracle 测定）',
-        "command": "RAW: probe",
-        "description": '查看当前 RAW 压缩类型（singleton 0x913a2）。',
-        "notice": '连接相机并读取当前状态。不写 PDT。',
-        "script": "pdt_lossless_raw.py", "args": ["probe"],
-    },
-    {
-        "num": 16, "group": 'PDT 注入', "subgroup": 'RAW 无损压缩（oracle 测定）',
-        "command": "RAW: write-lossless --dry-run",
-        "description": '预览写入无损压缩，不会修改相机。',
-        "notice": '连接相机并计算差异。不写 PDT。oracle 测定写入集=单字节 0x913a2。',
-        "script": "pdt_lossless_raw.py", "args": ["write-lossless", "--dry-run"],
-    },
-    {
-        "num": 17, "group": 'PDT 注入', "subgroup": 'RAW 无损压缩（oracle 测定）',
-        "command": "RAW: write-lossless",
-        "description": '写入无损压缩 RAW（QEMU oracle 测定的原厂写入集）。',
-        "notice": '写入 PDT 单字节 0x913a2: 05->01。执行前自动保存完整快照。写后冷启动，拍一张 RAW 用 exiftool 验证编码。',
-        "script": "pdt_lossless_raw.py", "args": ["write-lossless", "--yes"],
-    },
-    {
-        "num": 18, "group": 'PDT 注入', "subgroup": 'RAW 无损压缩（oracle 测定）',
-        "command": "RAW: write-uncompressed --dry-run",
-        "description": '预览写入无压缩 RAW，不会修改相机。',
-        "notice": '连接相机并计算差异。不写 PDT。实验项：oracle 未测定,值取自同一解码表。',
-        "script": "pdt_lossless_raw.py", "args": ["write-uncompressed", "--dry-run"],
-    },
-    {
-        "num": 19, "group": 'PDT 注入', "subgroup": 'RAW 无损压缩（oracle 测定）',
-        "command": "RAW: write-uncompressed",
-        "description": '写入无压缩 RAW（实验项,实机待验证）。',
-        "notice": '写入 PDT 单字节 0x913a2: ->00。执行前自动保存完整快照。写后冷启动并拍 RAW 验证。',
-        "script": "pdt_lossless_raw.py", "args": ["write-uncompressed", "--yes"],
-    },
-    {
-        "num": 20, "group": 'PDT 注入', "subgroup": 'RAW 无损压缩（oracle 测定）',
-        "command": "RAW: write-compressed",
-        "description": '恢复默认压缩 RAW。',
-        "notice": '写入 PDT 回滚值 01->05。执行前会自动保存完整快照。',
-        "script": "pdt_lossless_raw.py", "args": ["write-compressed", "--yes"],
-    },
-    {
         "num": 24, "group": 'OG 功能', "subgroup": None,
         "command": "OG: plan",
         "description": '查看 open gate 实现方式、版本边界和安全步骤。',
@@ -399,41 +357,6 @@ FLASH_ITEMS = [
         "notice": '写入 RAM 回滚值。执行过程中相机保持开机；拔电池 10 秒也可恢复 stock。',
         "script": "fx30_open_gate.py", "args": ["putback", "--yes"],
     },
-    {
-        "num": 30, "group": '内存实验（RAM-only）', "subgroup": 'RAW 纯内存 14bit（免 flash 写入，无 RAMFX）',
-        "command": "RAW: mem-14bit-guide",
-        "description": '查看纯内存 14bit RAW 完整流程（31/32 + 33 组合，不写 flash）。',
-        "notice": '纯说明项：先 31/32 内存写 RAW 格式，再 33 强制 ADC14，拍完后拔电池全部复原。',
-        "script": "", "args": [],
-    },
-    {
-        "num": 31, "group": '内存实验（RAM-only）', "subgroup": 'RAW 纯内存 14bit（免 flash 写入，无 RAMFX）',
-        "command": "RAW: write-lossless-mem",
-        "description": '内存写入无损压缩 RAW（不保存 flash，冷启动自动复原）。',
-        "notice": '写 mem1 内存镜像不提交 flash，读回校验生效。成功后自动联动强制 ADC14（A000）；拔电池全部复原。',
-        "script": "pdt_lossless_raw.py", "args": ["write-lossless-mem", "--yes"],
-    },
-    {
-        "num": 32, "group": '内存实验（RAM-only）', "subgroup": 'RAW 纯内存 14bit（免 flash 写入，无 RAMFX）',
-        "command": "RAW: write-uncompressed-mem",
-        "description": '内存写入无压缩 RAW（不保存 flash，实验项）。',
-        "notice": '写 mem1 内存镜像不提交 flash，读回校验生效。成功后自动联动强制 ADC14（A000）；拔电池全部复原。',
-        "script": "pdt_lossless_raw.py", "args": ["write-uncompressed-mem", "--yes"],
-    },
-    {
-        "num": 33, "group": '内存实验（RAM-only）', "subgroup": 'RAW 纯内存 14bit（免 flash 写入，无 RAMFX）',
-        "command": "RAW: adc14-force-a000",
-        "description": '强制 CP 枚举表 0xa000（ADC14，RAM-only）。',
-        "notice": '一次性 USB helper 写 CP 枚举表，带旧值守卫与写后读回；仅改 RAM。必须在拍摄前最后一个 USB 会话写入，且拍摄前不得冷启动。与 31/32 组合即 14bit RAW。',
-        "script": "fx30_adc14_test.py", "args": ["force-a000"],
-    },
-    {
-        "num": 34, "group": '内存实验（RAM-only）', "subgroup": 'RAW 纯内存 14bit（免 flash 写入，无 RAMFX）',
-        "command": "RAW: adc14-restore",
-        "description": '恢复 CP 枚举表 stock（任意强制态收敛）。',
-        "notice": '一次性 USB helper，把 CP 枚举表写回 stock；其实冷启动也会自动复原，此项用于不想冷启动的场合。',
-        "script": "fx30_adc14_test.py", "args": ["restore"],
-    },
 ]
 
 FLASH_BY_ID = {str(item["num"]): item for item in FLASH_ITEMS}
@@ -459,30 +382,9 @@ def execute_flash(choice):
         print(warning(translate('无效选择。')))
         input(translate('按回车继续。'))
         return
-    if choice == "30":
-        print(translate('纯内存 14bit RAW 流程（不写 flash，不用 RAMFX）：'))
-        print(option(translate('  1. 第 31 或 32 项：内存写入 RAW 格式，成功后自动联动 ADC14，一步到位。')))
-        print(translate('     adjust 写 mem1 内存镜像但不提交 flash——读回一致即生效，冷启动自动复原。'))
-        print(translate('  2.（自动联动，无需手动）仅当联动失败时用第 33 项补救。'))
-        print(option(translate('  3. 直接拍摄（不要冷启动！两项都只在 RAM 里）。')))
-        print(option(translate('  4. 电脑 exiftool 验证位深与压缩编码。')))
-        print(option(translate('  5. 收尾：拔电池冷启动全部复原；不想冷启动可用第 34 项恢复枚举表。')))
-        print(translate('  注意：内存 PDT 镜像写入后是否需要模式切换才被读取，属真机待验证项；'))
-        print(translate('  若拍出来仍是压缩/12bit，先确认读回一致再排查时序。'))
-        input(translate('按回车返回。'))
-        return
     action = f'{item["command"]} --- {translate(item["description"])}'
     if confirm_execution(action, item["notice"]):
-        rc = core.run_tool(item["script"], item["args"])
-        if choice in ("31", "32") and rc == 0:
-            print()
-            print(translate('RAW 格式内存写入成功。自动联动：强制 CP 枚举表 A000（ADC14）…'))
-            print(translate('（lossless/uncompressed 必须配套 ADC14 读出，否则仍是 12bit）'))
-            rc2 = core.run_tool("fx30_adc14_test.py", ["force-a000"])
-            if rc2 == 0:
-                print(translate('联动完成：内存 RAW 格式 + ADC14 均已生效。直接拍摄（切勿冷启动）。'))
-            else:
-                print(warning(translate('警告：ADC14 强制失败——拍出来将是 12bit。可手动用第 33 项重试。')))
+        core.run_tool(item["script"], item["args"])
         input(translate('\n按回车返回。'))
 
 
@@ -490,9 +392,9 @@ def flash_feature_menu():
     while True:
         clear_screen()
         print("=" * 64)
-        print(title(translate('PDT 注入与内存实验')))
+        print(title(translate('PDT 注入与 OG')))
         print("=" * 64)
-        print(warning(translate('提醒：PDT 写入项（1-20）持久化、拔电池不恢复；OG 与 30-34 为 RAM-only。')))
+        print(warning(translate('提醒：PDT 写入项持久化、拔电池不恢复；OG 项为 RAM-only，拔电池复原。')))
         print("-" * 64)
 
         current_group = None
@@ -516,157 +418,6 @@ def flash_feature_menu():
         if choice == "0":
             return
         execute_flash(choice)
-
-
-# --- RAW format and timing tests ---
-
-def raw_timing_prompt():
-    print(option(translate('  1. 平均暗纹间距')))
-    print(option(translate('  2. 暗纹数量和首末中心行号')))
-    print(option(translate('  3. 仅全图暗纹总数（粗估）')))
-    print(option(translate('  0. 返回')))
-    method = input(title(translate('输入数字: '))).strip()
-    if method == "0":
-        return
-    fields = {
-        "1": [("--spacing", '平均暗纹间距（原始图像行）: ')],
-        "2": [
-            ("--count", '同相暗纹数（含首尾）: '),
-            ("--first-row", '第一条暗纹中心行号（从 0 起）: '),
-            ("--last-row", '最后一条暗纹中心行号（从 0 起）: '),
-        ],
-        "3": [("--count", '同相暗纹数（含首尾）: ')],
-    }
-    if method not in fields:
-        print(warning(translate('无效选择。')))
-        input(translate('按回车返回。'))
-        return
-    args = []
-    for flag, prompt in [
-        ("--hz", '测试所用调光频率（Hz）: '),
-        ("--height", '原始 Bayer 图像高度（行）: '),
-        *fields[method],
-    ]:
-        value = input(translate(prompt)).strip()
-        if not value:
-            print(translate('已取消。'))
-            return
-        args.extend([flag, value])
-    core.run_tool("arw/pwm_timing.py", args)
-    input(translate('\n按回车返回。'))
-
-
-def raw_camera_test():
-    """ADC14 A/B test: PDT raw-format byte (persistent) plus CP enum-table force (RAM-only,
-    one-time USB helper). The CP writes are 0xa000 (ADC14 candidate) / 0xa100 (ADC12 control)
-    into the stills-mode enum table, with a read-only probe and a converging restore."""
-    adc14_phases = {"3": "probe", "4": "force-a000", "5": "force-a100", "6": "restore"}
-    while True:
-        clear_screen()
-        print(translate('真机 ADC14 对照（PDT 注入/恢复 + CP 枚举表 0xa000/0xa100 写入）'))
-        print(translate('顺序要点：PDT 是持久写入，先做并可冷启动；CP 强制仅 RAM，冷启动即失效，'))
-        print(translate('必须在拍摄前最后一个 USB 会话写入，且拍摄前不得冷启动。'))
-        print(option(translate('  1. PDT：写入 Lossless（0x913A2=01，持久）')))
-        print(option(translate('  2. PDT：恢复 Compressed（0x913A2=05，持久）')))
-        print(option(translate('  3. CP：probe 枚举表状态（只读）')))
-        print(option(translate('  4. CP：强制 0xa000（ADC14 候选，RAM-only）')))
-        print(option(translate('  5. CP：强制 0xa100（ADC12 对照，RAM-only）')))
-        print(option(translate('  6. CP：恢复 stock（任意强制态收敛）')))
-        print(option(translate('  7. 完整交互式 A/B 流程（probe→强制→拍摄→对照→恢复，推荐）')))
-        print(option(translate('  8. 实拍暗纹时序换算（拍摄后测量工具）')))
-        print(option(translate('  0. 返回')))
-        choice = input(title(translate('输入数字: '))).strip()
-        if choice == "0":
-            return
-        if choice in ("1", "2"):
-            item = FLASH_BY_ID["17" if choice == "1" else "20"]
-            if confirm_execution(item["command"], item["notice"]):
-                core.run_tool(item["script"], item["args"])
-                input(translate('按回车继续。'))
-        elif choice in adc14_phases:
-            notice = ('CP 枚举表写入通过一次性 USB helper 完成，带旧值守卫与写后读回；'
-                      '仅改 RAM，冷启动可还原。仍属实验性写入。')
-            if confirm_execution("fx30_adc14_test.py " + adc14_phases[choice], notice):
-                core.run_tool("fx30_adc14_test.py", [adc14_phases[choice]])
-                input(translate('按回车继续。'))
-        elif choice == "7":
-            notice = ('完整 A/B 流程会多次连接/断开 USB 并引导拍摄两组照片；'
-                      '中途按提示操作，切勿在强制后冷启动。')
-            if confirm_execution("fx30_adc14_test.py run", notice):
-                core.run_tool("fx30_adc14_test.py", ["run"])
-                input(translate('按回车继续。'))
-        elif choice == "8":
-            print(translate('冷启动后固定光源和曝光拍单张 RAW，并测量暗纹。'))
-            if input(translate('输入 Y 继续换算，其他输入返回: ')).strip().lower() == "y":
-                raw_timing_prompt()
-
-
-def raw_combination_test():
-    profiles = (
-        (None, None, "0xA000"),
-        (None, None, "0xA100"),
-        ("Lossless", "0x01", "0xA000"),
-        ("Lossless", "0x01", "0xA100"),
-        ("Uncompressed", "0x00", "0xA000"),
-        ("Uncompressed", "0x00", "0xA100"),
-    )
-    print(translate('CP 离线预检。可选单独模式或带 RAW 格式的对照组合。'))
-    for number, (raw_format, _, mode) in enumerate(profiles, 1):
-        label = f"{raw_format} + {mode}" if raw_format else mode
-        print(f"  {number}. {label}")
-    print(option(translate('  0. 返回')))
-    choice = input(title(translate('输入数字: '))).strip()
-    profile = {str(number): item for number, item in enumerate(profiles, 1)}.get(choice)
-    if profile is None:
-        return
-    raw_format, pdt_value, mode = profile
-    if raw_format:
-        print(f"RAW: {raw_format} (PDT 0x913A2 = {pdt_value}) | CP: {mode}")
-    path = prompt_path(translate('输入本地 FX30 6.01 cpapp-b.bin 路径（留空返回）: '))
-    if path:
-        core.run_tool("fx30_cp_raw_mode.py", [mode, path])
-        input(translate('\n按回车返回。'))
-
-
-def raw_pdt_format_menu(preview, write):
-    print(option(translate('  1. 预览 PDT 差异')))
-    print(option(translate('  2. 写入 RAW 格式')))
-    print(option(translate('  0. 返回')))
-    choice = input(title(translate('输入数字: '))).strip()
-    if choice == "1":
-        execute_flash(preview)
-    elif choice == "2":
-        execute_flash(write)
-
-
-def raw_test_menu():
-    formats = {"2": ("16", "17"), "3": ("18", "19")}
-    pdt_actions = {"1": "15", "4": "20"}
-    while True:
-        clear_screen()
-        print(translate('RAW 对照测试（PDT 注入与时序换算）'))
-        print(translate('第 1–4 项使用 PDT。写入项只保存 RAW 格式字段 0x913A2。'))
-        print(option(translate('  1. 读取当前 RAW 格式')))
-        print(option(translate('  2. Lossless（预览 / 写入）')))
-        print(option(translate('  3. Uncompressed（实验项，预览 / 写入）')))
-        print(option(translate('  4. 恢复默认 Compressed')))
-        print(option(translate('  5. 实拍暗纹时序换算')))
-        print(option(translate('  6. 真机 RAW 写入与 ADC 时序测试')))
-        print(option(translate('  7. CP 模式与 RAW 组合离线预检')))
-        print(option(translate('  0. 返回')))
-        choice = input(title(translate('输入数字: '))).strip()
-        if choice == "0":
-            return
-        if choice == "5":
-            raw_timing_prompt()
-        elif choice == "6":
-            raw_camera_test()
-        elif choice == "7":
-            raw_combination_test()
-        elif choice in formats:
-            raw_pdt_format_menu(*formats[choice])
-        else:
-            execute_flash(pdt_actions.get(choice))
 
 
 # --- Pilot SD card tools ---
@@ -1172,14 +923,13 @@ def flash_menu():
     while True:
         clear_screen()
         print("=" * 64)
-        print(title(translate('FX30 持久化修改 / 内存实验 / Pilot 工具')))
+        print(title(translate('FX30 持久化修改 / OG / Pilot 工具')))
         print("=" * 64)
-        print(warning(translate('警告：PDT 与 Pilot 固件写入持久化；OG/内存实验项 RAM-only 拔电池复原。')))
+        print(warning(translate('警告：PDT 与 Pilot 固件写入持久化；OG 项 RAM-only 拔电池复原。')))
         print("-" * 64)
-        print(option(translate('  1. PDT 注入与内存实验')))
+        print(option(translate('  1. PDT 注入与 OG')))
         print(option(translate('  2. Pilot SD 卡与离线检查')))
         print(option(translate('  3. Pilot 框架固件注入 / 还原（AP / CP / WBI）')))
-        print(option(translate('  4. RAW 对照测试（PDT 注入与时序换算）')))
         print(option(translate('  0. 返回')))
 
         choice = input(title(translate('输入数字: '))).strip()
@@ -1189,8 +939,6 @@ def flash_menu():
             pilot_menu()
         elif choice == "3":
             pilot_flash_menu()
-        elif choice == "4":
-            raw_test_menu()
         elif choice == "0":
             return 0
         else:
@@ -1220,7 +968,7 @@ def menu():
         print(option(translate('  3. 功能解锁')))
         print(option(translate('  4. 开发选项（仅做开发使用）')))
         print(option(translate('  5. Windows USB 驱动管理（安装 / 恢复）')))
-        print(option(translate('  6. PDT / 内存实验 / Pilot 工具')))
+        print(option(translate('  6. PDT / OG / Pilot 工具')))
         print(option('  7. Language / 语言'))
         print(option(translate('  8. RAMFX 真机菜单导入')))
         print(option(translate('  0. 关闭')))
