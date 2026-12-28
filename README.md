@@ -12,10 +12,10 @@
 
 | 功能 | 验证结果 | 如何恢复 |
 |---|---|---|
-| 无损压缩 RAW | 真机样片已验证。修改 PDT 即可，无需额外打菜单补丁 | `write-compressed` 或恢复原快照 |
+| 无损压缩 RAW | 真机样片已验证（PDT 写入路径已退役，现由 RAMFX/Pilot 承担） | 恢复原快照；RAW 设置走 RAMFX/Pilot |
 | 隐藏连拍 | 真机已测试 `burst` 和 `single`。其他档位仍在实验中 | `single` 或恢复原快照 |
-| 无压缩 RAW | 仍需用真机样片核验 | `write-compressed` 或恢复原快照 |
-| RAW 菜单 | [15 字节补丁](docs/6-raw-menu-patch.md)已在 QEMU 中显示三种选项并可选中 | 恢复原始 appFw，真机部署前清理 WBI |
+| 无压缩 RAW | 仍需用真机样片核验（实验项） | 恢复原快照 |
+| ~~RAW 菜单~~ | 15 字节补丁仅 QEMU 验证，已退役：不含 ADC14 联动 | — |
 | Open Gate | [公开工具](docs/2-open-gate.md)支持 6.01 的 4K 模式 | 取出电池，等待 10 秒 |
 | RAMFX | QEMU 已验证 RAW、连拍和风扇策略的设置回读 | 退出前改回原值，菜单随进程退出而消失 |
 | Pilot RAW↔ADC14 | raw 模块真机已确认：RAW 文件类型联动 ADC14 selector | 模块内切回 Stock 或卸载模块 |
@@ -110,15 +110,13 @@ python fx30.py driver restore --pid 0336
 
 ### RAW 压缩类型
 
+PDT RAW 格式写入已退役（不含 ADC14 联动）；RAW 文件类型与位深由 RAMFX/Pilot 承担。仍可只读查看当前 RAW 压缩类型：
+
 ```bash
 python tools/pdt_lossless_raw.py probe
-python tools/pdt_lossless_raw.py write-lossless --dry-run
-python tools/pdt_lossless_raw.py write-lossless --yes
-# 恢复压缩 RAW 时再执行
-python tools/pdt_lossless_raw.py write-compressed --yes
 ```
 
-`write-lossless` 写入 `0x913a2 = 01`。写入后需要冷启动：拔 USB、取电池、等待至少 30 秒、装回电池再开机。随后拍摄一张 RAW，并用 ARW 工具确认实际编码：
+拍摄 RAW 后用 ARW 工具确认实际编码：
 
 ```bash
 python tools/arw_check.py image.ARW

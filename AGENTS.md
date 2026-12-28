@@ -7,7 +7,6 @@ QEMU 全系统模拟验证、真机部署工具链。
 
 ```
 tools/                    # Windows 侧固件分析/补丁工具（纯 Python 提取链、PDT 工具）
-  patch_appfw_rawmenu.py  # RAW 菜单 v2 补丁器（三槽 15 字节）
   fx30_tool.py, pdt_*.py  # 真机 PDT 读写工具
 docs/                     # 精简后的使用指南与稳定结论
 qemu/                     # QEMU 模拟器区（大产物已 gitignore）
@@ -95,12 +94,10 @@ bash qemu/start.sh --web
 
 ### 补丁工作流
 
-```
-tools/patch_appfw_rawmenu.py: patch_bytes(source, expected_sha256) -> (patched, audit)
-  - v2 三槽 15 字节等长补丁: 0x387/0x38d/0x393 各含支持表 + 父项可见性 + 3 叶行
-  - 全部结构校验 (pre-image assert), 拒绝覆盖原件
-  - 可与连拍补丁链式组合 (字节不重叠): FX30_APPFW_BURST=1 FX30_RAW_MENU=1
-```
+RAW 菜单固化补丁已退役（2026-12-28）：仓库级 `tools/patch_appfw_rawmenu.py` 删除，
+QEMU kit 自留副本 `qemu/kit/overlay/tools/patch-appfw-rawmenu.py` 仅供模拟。
+真机 RAW 文件类型/ADC14 由 RAMFX/Pilot 承担。连拍菜单离线补丁器仍在
+`tools/firmware_menu_patch.py`（只读写本地 appFw.so 副本）。
 
 ## 血泪教训（别再踩）
 
@@ -146,10 +143,12 @@ tools/patch_appfw_rawmenu.py: patch_bytes(source, expected_sha256) -> (patched, 
 长运行实验用 `ramfx/start.sh --power-save-off`（bootseq 自动走菜单设为 `切` 并确认）。
 该设置不持久、不补丁固件。
 
-~~RAW 菜单~~ **已于 2026-12-08 QEMU 验证通过**（v2 三槽 15 字节补丁）：
-菜单行出现/三选项齐全/无损压缩可选中。见 `docs/6-raw-menu-patch.md`。
-注意：三槽是状态互斥切换（运行时状态=3 → 0x38d/0x393 组，≠3 → 0x387 组），
-只补单槽必然阴性。真机出片验证仍未做（capture_verified=false）。
+~~RAW 菜单~~ **已退役（2026-12-28）**：v2 三槽 15 字节补丁曾在 QEMU 验证
+菜单行出现/三选项齐全/无损压缩可选中（见 `docs/6-raw-menu-patch.md`，
+三槽状态互斥：状态=3 → 0x38d/0x393 组，≠3 → 0x387 组）。因单独固化路径
+不含 ADC14 联动、无法提供 14-bit RAW，仓库级补丁器与 fx30.py 的 PDT RAW
+写入/内存 14bit/ADC14 实验入口已全部移除；RAW+ADC14 统一由 RAMFX/Pilot
+模块实现。QEMU kit 的模拟副本保留。
 
 PDT 稳定结论见 `docs/3-pdt.md`；完整部署见 `docs/5-qemu.md`
 

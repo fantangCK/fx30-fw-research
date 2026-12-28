@@ -16,10 +16,10 @@ This project explores how the Sony ILME-FX30 stores camera settings and decides 
 
 | Feature | Status | Restore |
 |---|---|---|
-| Lossless compressed RAW | Verified on a real camera via PDT only | `write-compressed` or snapshot restore |
+| Lossless compressed RAW | Verified on a real camera (PDT write path retired; now covered by RAMFX/Pilot) | Restore the original snapshot; RAW settings via RAMFX/Pilot |
 | Hidden burst | `burst` and `single` tested on real camera; other presets experimental | `single` or snapshot restore |
-| Uncompressed RAW | Still needs real-sample verification | `write-compressed` or snapshot restore |
-| RAW menu | [15-byte patch](docs/6-raw-menu-patch.md) shows all three options in QEMU | Restore stock appFw; clean WBI before real-device use |
+| Uncompressed RAW | Still needs real-sample verification (experimental) | Restore the original snapshot |
+| ~~RAW menu~~ | 15-byte patch verified in QEMU only; retired — no ADC14 linkage | — |
 | Open Gate | Public kit supports 4K mode on 6.01 | Remove battery for 10 s |
 | RAMFX | RAW, burst and fan-policy read-back verified in QEMU | Restore values before exit; menu disappears with the process |
 | Pilot RAW↔ADC14 | raw module confirmed on real camera | Switch back to Stock in the module or unload it |

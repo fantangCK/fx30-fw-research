@@ -2,6 +2,8 @@
 
 本文记录 FX30 6.01 `appFw.so` RAW 文件类型菜单 v2 补丁的稳定结论。补丁已在 QEMU 中验证菜单显示和选中链；**不代表真机出片验证**。
 
+> **状态（2026-12-28）：已退役。** 仓库级副本 `tools/patch_appfw_rawmenu.py` 已删除；QEMU kit 自带副本 `qemu/kit/overlay/tools/patch-appfw-rawmenu.py` 保留，仅用于模拟研究。原因：该补丁只暴露菜单行，不含 ADC14 联动，单独固化路径已无法提供 14-bit RAW；真机 RAW 文件类型与位深统一由 RAMFX/Pilot 模块承担。本文保留为 QEMU 验证证据与坐标档案。
+
 ## 结论
 
 v2 补丁对三个互斥槽位 `0x387` / `0x38d` / `0x393` 共翻转 15 个字节，全部 `00 → 01`、等长、不改布局。QEMU 验证结果：
@@ -49,10 +51,11 @@ v1 只补 `0x387`，运行时命中另一组时菜单仍不可见。v2 同时补
 
 ## 补丁器
 
-维护副本：
+维护副本（仅 QEMU kit）：
 
 - `qemu/kit/overlay/tools/patch-appfw-rawmenu.py`
-- `tools/patch_appfw_rawmenu.py`（同一 v2 离线副本）
+
+`tools/` 下的同名副本已于 2026-12-28 随固化 RAW 菜单功能退役删除。
 
 补丁器执行这些检查：
 
@@ -62,10 +65,10 @@ v1 只补 `0x387`，运行时命中另一组时菜单仍不可见。v2 同时补
 4. 负对照行保持隐藏。
 5. 输出后读回比对，不写回原输入文件。
 
-手工构建示例：
+手工构建示例（在 QEMU clone 内，文件名为连字符版）：
 
 ```bash
-python tools/patch_appfw_rawmenu.py \
+python tools/patch-appfw-rawmenu.py \
   --input appFw.so \
   --output appFw.rawmenu.so \
   --manifest rawmenu-audit.json

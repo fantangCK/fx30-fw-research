@@ -32,9 +32,7 @@ python tools/arw_check.py --quick dumps/arw
 
 ## FX30 暗纹时序换算
 
-从根目录启动 `python fx30.py`，依次选择 **6 → 4** 进入 RAW 对照测试。第 **1** 项读取 PDT 格式，第 **2、3** 项分别为 Lossless 和 Uncompressed 的预览／写入，第 **4** 项恢复默认 Compressed。拍摄后选择 **5**，输入实测调光频率、Bayer 图像高度和条纹数据。每个换算输入留空可取消。实际模式 ID 以曝光提交记录为准。
-
-`pwm_timing.py` 可单独运行。它只需要 Python 标准库，输出暗纹间距、行周期、有效图像首末行扫描时间，以及两套固件模式的标称时序对照。`--help` 列出三个输入方式。
+`pwm_timing.py` 可单独运行（fx30.py 菜单入口已随 RAW 对照测试退役）。它只需要 Python 标准库，输出暗纹间距、行周期、有效图像首末行扫描时间，以及两套固件模式的标称时序对照。`--help` 列出三个输入方式。
 
 - `--spacing` 输入平均暗纹间距。
 - `--count` 与 `--first-row`、`--last-row` 一起使用时，按首末中心之间的完整周期换算。计数包括首尾。
@@ -42,12 +40,10 @@ python tools/arw_check.py --quick dumps/arw
 
 命令行需要用 `--hz` 提供频率，`--height` 默认采用 4168 行。条纹量测使用原始图像行号，屏幕标称频率可先用于筛查。确认时序前须核对实际调光频率及亮度曲线的主周期。
 
-## 真机 RAW 与 ADC 时序对照
+## 真机 RAW 与 ADC 时序对照（已退役）
 
-从 **6 → 4 → 6** 选择 Compressed、Lossless 或实验性的 Uncompressed。确认后通过现有 PDT 工具备份、写入和回读 RAW 格式。冷启动拍摄后，可继续输入实测暗纹。建议固定光源、ISO 和快门，先拍 Compressed，再拍 Lossless。RAW 菜单第 4 项恢复默认 Compressed。实际 CP 模式由原厂固件选择。
+原 fx30.py「RAW 对照测试」菜单（6 → 4）及其 PDT 写入、ADC14 helper、CP 离线预检入口已于 2026-12-28 删除：单独固化 RAW 路径不含 ADC14 联动。RAW 文件类型与位深由 RAMFX/Pilot 承担；本目录的 ARW 解码/位深验证工具仍用于核验其输出样片。
 
-## FX30 CP 模式离线实验
+## FX30 CP 模式离线实验（已退役）
 
-RAW 对照测试菜单第 **7** 项可单独选择 `0xA000` 或 `0xA100`，也可选择带 Lossless 或 Uncompressed 标签的对照组合。输入 FX30 6.01 `cpapp-b.bin`，脚本校验已知 stock 或 Pilot 镜像哈希，在模拟 CP RAM 中运行模式选择，并显示索引、配置列和描述符变化。组合中的 RAW 格式是实验标签。传感器提交和实际曝光仍需真机取证。
-
-此实验需要 `reference/fx30-qemu` 子模块及运行菜单的 Python 环境中安装 `unicorn==2.1.4`。菜单的 PDT 写入项独立保存 `0x913A2` 的 RAW 格式。
+原菜单第 7 项调用的 `tools/fx30_cp_raw_mode.py` 已删除（git 历史可查）。

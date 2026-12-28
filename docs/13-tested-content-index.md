@@ -16,7 +16,7 @@ This index separates results that are already documented and tested from experim
 
 - External-flash menu/CP/hotshoe paths exist in the firmware, while the FX30 product mapping marks the devices unsupported. See `docs/11-flash.md`.
 - ADC14 runtime mode selection is formally successful on the real camera: V9.4 Force selector A000 reads back as `ID 0000A000 / Index 25`, with visibly reduced readout stripes. This proves mode selection/entry, not final 14-bit ARW output. The authoritative record is `docs/7-adc14-mode-trace.md`.
-- RAW format and burst patches retain pre-image checks and rollback guards.
+- Burst patch retains pre-image checks and rollback guards; the standalone baked RAW-menu patcher was retired on 2026-12-28 (no ADC14 linkage) — RAW file type and bit depth are covered by RAMFX/Pilot instead.
 
 ## Not completed / do not claim as verified
 

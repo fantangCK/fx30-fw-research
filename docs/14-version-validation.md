@@ -8,11 +8,7 @@
 |---|---|---|---|
 | 环境与双语 | `python fx30.py`，主菜单 2、7；`--lang en` | 双语菜单和子菜单跳转已验证 | 入口、确认、取消、返回；子工具日志可能使用自身语言 |
 | RAMFX 预编译包 | 主菜单 6 → 3 → 1；`python fx30.py export-ramfx OUTPUT_DIR` | FX30 6.01 AArch64 模块可校验和导出 | 核对 SHA-256、重导出、同名冲突；真机加载单独验收 |
-| PDT 无损 RAW | 主菜单 6 → 1 或 6 → 4 | 有真机出片记录 | 快照、只读检查、预览、写入、冷启动、ARW 编码和恢复 |
-| PDT 无压缩 RAW | 主菜单 6 → 4 | 实验项 | 同 RAW 流程，独立确认样片编码 |
 | PDT 隐藏连拍 | 主菜单 6 → 1 | `burst` / `single` 有真机验证记录 | 成对字段读回，测持续张数和帧率，恢复 Single 或快照 |
-| 固件菜单补丁 | `tools/patch_appfw_rawmenu.py`、`tools/firmware_menu_patch.py` | RAW 三槽补丁已在 QEMU 验证菜单和选择 | 用原件校验，生成独立副本，验证三项可见并可选择 |
-| RAW / ADC 对照 | 主菜单 6 → 4 | ADC14 A000 运行时选择已通过 V9.4 真机验证；最终 14-bit ARW 仍待成对样片验收 | 只按 `docs/7-adc14-mode-trace.md` 的未完成项目复测 |
 | Open Gate | 主菜单 3，开发选项有检查、导出与 dry-run | 公开 kit 有 FX30 6.01 录制验证 | 按对应格式和制式测试，检查回滚、样片尺寸和帧率 |
 | Pilot SD / OG / 超采 | 主菜单 6 → 2，独立 `pilot/` 工具 | 见 Pilot 各自的机型、制式和样片记录 | 单独验包、装载与撤销；RAMFX 回归不调用 Pilot |
 | QEMU 及 RAMFX 原厂菜单 | `ramfx/start.sh`、`qemu/start.sh` | 启动、输入、菜单挂载、RAW/Burst setter 读回有 QEMU 证据 | 验键、触控、菜单往返与退出，记录 guest 稳定性 |
@@ -49,7 +45,7 @@ bash ramfx/start.sh --native-menu --web
 
 PDT 逻辑为 MSC → Senser 认证 → HASP 与版本读取 → 保存快照 → 预览或写入 → 读回 → `StopSenser`。失败时也尝试退出服务会话。下一次操作前确认重新枚举为 MSC，避免将上一次连接记录当作本次状态。
 
-PDT 写入后按脚本提示断开 USB、取出电池至少 30 秒、重新开机，并使用样片或帧率证据核实。PDT 回滚用明确的原厂值或完整快照。RAMFX 的菜单挂载随进程消失，菜单调用原厂 setter 后留下的设置需另验恢复。持久固件部署前按仓库纪要清理 WBI。见 [PDT](3-pdt.md)、[RAW 菜单补丁](6-raw-menu-patch.md) 和 [RAW ADC](4-raw-adc.md)。
+PDT 写入后按脚本提示断开 USB、取出电池至少 30 秒、重新开机，并使用样片或帧率证据核实。PDT 回滚用明确的原厂值或完整快照。RAMFX 的菜单挂载随进程消失，菜单调用原厂 setter 后留下的设置需另验恢复。持久固件部署前按仓库纪要清理 WBI。见 [PDT](3-pdt.md)、[RAW 菜单补丁](6-raw-menu-patch.md) 和 [RAW ADC](4-raw-adc.md)。（注：PDT RAW 格式写入与一次性 ADC14 helper 已从 fx30.py 退役，RAW/ADC14 统一走 RAMFX/Pilot；6、4 两篇保留为历史证据。）
 
 ## 4. Creative Look 回归
 

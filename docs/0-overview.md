@@ -11,19 +11,18 @@
 5. [QEMU 部署与操作](5-qemu.md)
 6. [RAW 菜单补丁](6-raw-menu-patch.md)
 7. [ADC14 模式请求与 ARW 标签取证](7-adc14-mode-trace.md)
-8. [ADC14 真机测试指南](8-adc14-real-camera-guide.md)
-9. [CP RAW14 静态分析](9-fx30-cp-raw14-static.md)
-10. [ARW14 样片分析](10-arw14-analysis-2026-12-23.md)
-11. [外接闪光灯交互链](11-flash.md)
-12. [RAMFX 维护与构建入口](12-ramfx-maintenance.md)
-13. [已验证内容索引](13-tested-content-index.md)
-14. [版本交接与快速验收](14-version-validation.md)
+8. [CP RAW14 静态分析](9-fx30-cp-raw14-static.md)
+9. [ARW14 样片分析](10-arw14-analysis-2026-12-23.md)
+10. [外接闪光灯交互链](11-flash.md)
+11. [RAMFX 维护与构建入口](12-ramfx-maintenance.md)
+12. [已验证内容索引](13-tested-content-index.md)
+13. [版本交接与快速验收](14-version-validation.md)
 
 ## 当前结论
 
 - **ADC14 运行时模式：正式成功加入。** 2026-12-23 的 V9.4 真机记录已确认 Force selector A000 生效，回读 `ID 0000A000 / Index 25`，A000 下条纹显著减少；原理、证据链和边界统一写在 [7-adc14-mode-trace.md](7-adc14-mode-trace.md)，其他文档不重复展开。
 - **ADC14 ≠ 已证明最终 14-bit ARW。** 仍需完成 A100/A000 同场景成对 ARW、黑场、有效位统计和连续拍摄不回跳验证；不要把 A000 模式成功重复表述为 ADC 位深最终验收。
-- RAW 菜单 v2 三槽 15 字节补丁已在 QEMU 验证菜单显示和选中链；真机出片仍未完成。
+- ~~RAW 菜单 v2 三槽补丁~~ 已退役：单独固化 RAW 菜单/格式路径不含 ADC14 联动，RAW 文件类型与 14-bit 读出统一由 RAMFX/Pilot 承担（见 `ramfx/`、`pilot/`）。QEMU 侧补丁器仍留在 `qemu/kit/overlay/tools/` 供模拟研究。
 - 无损压缩 RAW 已有真机出片记录；无压缩 RAW 仍是实验项。
 - QEMU 长运行 slab 崩溃根因已定位并通过 initrd/DDR 布局修复。
 - 空闲黑屏由原厂节能计时触发，不是 RAMFB/GPE 故障。

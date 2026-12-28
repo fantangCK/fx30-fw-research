@@ -47,28 +47,7 @@ QEMU oracle 差分测得：原厂菜单 setter 选择无损压缩时，唯一写
 
 无损压缩已通过真机出片验证。无压缩使用同一偏移写入 `00`，但仍按实验项处理。
 
-### 检查和写入
-
-```bash
-python tools/pdt_lossless_raw.py probe
-python tools/pdt_lossless_raw.py write-lossless --dry-run
-python tools/pdt_lossless_raw.py write-lossless --yes
-```
-
-恢复出厂 compressed：
-
-```bash
-python tools/pdt_lossless_raw.py write-compressed --yes
-```
-
-实验性无压缩：
-
-```bash
-python tools/pdt_lossless_raw.py write-uncompressed --dry-run
-python tools/pdt_lossless_raw.py write-uncompressed --yes
-```
-
-写入后冷启动，拍摄一张单张 RAW。
+> **状态（2026-12-28）：PDT RAW 格式写入已退役。** `pdt_lossless_raw.py` 的 `write-*` 子命令已移除；RAW 文件类型与 14-bit 读出统一由 RAMFX/Pilot 承担。本节偏移结论保留为逆向档案，`probe`/`restore` 仍可用。
 
 ### 验证 ARW
 
