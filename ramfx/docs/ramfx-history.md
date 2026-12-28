@@ -1364,3 +1364,33 @@ create-ch 解码通道分配：要么在更上游的回放管线构建（og57 co
   （无保护不进 5.7K）。og57+PB 配对同步撤销：回放已禁，PB 只剩无谓扰动。
 - **真机验证**：og57 内点任意片段→干净"无法播放"可退出；切回 4K OG、
   退回 Standard 回放完全正常；4K OG+PB 基线无损。v1.0.4 随此发布。
+
+
+## 2026-12-29 HD OS 真机无效定位：应用时机改为 Still 前置（待真机验证）
+
+用户真机反馈：RAMFX 菜单显示 OS 已激活但录制为普通 1080p。对照 pilot
+（同补丁字节、UIPC 写入路径、真机可用）与参考实现
+`fx30-6.01-1080p-oversample`（sen_dma_transfer 同款写入、冷启动后应用、
+真机出片验证）定位：**补丁字节本身无差异，差异在应用时机**。
+
+- 参考协议要求冷启动、CP RAM 干净后、**进 Movie 之前**经 USB 服务进程
+  应用——此时 LiveGetMode/RecGetMode 的 HD 高帧率路径尚未执行，补丁落地
+  后首次取指即命中新字节。
+- ramfx 原门控 `*mode!=1 → "Switch to Movie"` 强制在 Movie 模式应用：
+  LiveGetMode 已在进 Movie 时跑过，CP 侧模式结果/指令缓存处于旧状态，
+  DMA 写入虽回读一致但执行路径不更新——表现为"激活但普通 1080p"。
+- pilot 不受此限是因为其 code-range 写入走 UIPC handler，在 `cpsid i`
+  下写入并统一 cache maintenance（`pilot/docs/p0-validation.md`），
+  写入即可见性不依赖应用时机。
+
+改动（最小集）：`modules/camera/os.c` `ramfx_os_select_current` 启用路径
+`*mode!=1`（Movie）改为 `*mode!=0`（Still），提示 `Switch to Still`。
+其余门控不变：expo!=2、fmt==8、region<=1、rate 白名单照旧；disable 路径
+无模式检查，Still/Movie 均可关闭。`native-menu.c` 为旧文件不在构建内，
+生产路径 `menu-actions.c`/`menu-core.c`/`menu-recording.c` 无需改动。
+
+使用纪律（写入发布说明）：**冷启动后先在 Still 模式应用 HD OS，再进
+Movie 录制**；若本次启动已进过 Movie，建议退出到 Still 稍候再应用
+（等 CP 侧 movie 路径缓存自然换出，未验证）。已知边界：仅 NTSC 59.94p
+有参考出片证据，PAL 50p 仅静态映射；其余帧率补丁路径未覆盖，维持现有
+rate 白名单不变（与 pilot 一致），逐档真机验证仍待完成。

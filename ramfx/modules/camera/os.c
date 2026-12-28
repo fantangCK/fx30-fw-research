@@ -50,7 +50,9 @@ const char *ramfx_os_select_current(uintptr_t base, int enable)
         const unsigned *region=((cell)(base+0x293dc78u))();
         if (!mode || !expo) return "Mode Read Failed";
         if (*expo==2) return "Exit S&Q";
-        if (*mode!=1) return "Switch to Movie";
+        /* The patch rewrites CP code paths via DMA; it must land before
+         * Movie entry so the new drive-mode path is not already cached. */
+        if (*mode!=0) return "Switch to Still";
         if (((getter)(base+0x1de69f4u))()!=8) return "Use XAVC-S-HD";
         if (!region || *region>1 || !ramfx_hd_os_rate_ok(*region, ((getter)(base+0x1de736cu))()))
             return "Check HD Rate";
