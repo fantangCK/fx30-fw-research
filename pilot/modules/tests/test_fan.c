@@ -15,6 +15,10 @@ static PilotStatus patch(uintptr_t a,const void *from,const void *to,size_t n){
 }
 int main(int argc,char **argv){
     const PilotApi api={.memory_read=read_mem,.memory_patch=patch};
+    assert(fan_page[0].kind==PILOT_UI_OPT_SUBMENU && fan_page[0].sub_count==1);
+    assert(fan_page[0].sub_options[0].on_change==fan_policy);
+    fan_policy(&cooling[0],NULL);
+    assert(!strcmp(cooling[0].action_text,"Unavailable") && !writes);
     if(argc==2){
         FILE *f=fopen(argv[1],"rb");assert(f);
         assert(!fseek(f,FAN_PARENT-0x10000,SEEK_SET));

@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
-#include "../app_base.h"
-#include "../fx30_abi.h"
+#include "../common/app_base.h"
+#include "../common/fx30_abi.h"
 PILOT_DECLARE_MODULE_MODEL();
 
 /* FX30 6.01: the native 0x603 picker already contains four rows.
@@ -40,16 +40,22 @@ static PilotStatus expose_fan(const PilotApi *api, uintptr_t base)
         return PILOT_STATUS_CONFLICT;
     return PILOT_STATUS_SYSTEM;
 }
+#include "cooling.inc"
 __attribute__((visibility("default"))) PilotStatus pilot_module_init(const PilotApi *api)
 {
     if (!api || api->abi_version<PILOT_ABI_VERSION || api->struct_size<sizeof(*api))
         return PILOT_STATUS_INVALID_ARGUMENT;
     uintptr_t base=0;
     dl_iterate_phdr(find_app,&base);
-    const struct fx_anchor funcs[]={{0x1dfdf6c,0x47464a80},{0x1e4f048,0x139c2461}};
+
     if (!api->memory_patch || !fx_check_anchors(api,base,funcs,2)) return PILOT_STATUS_UNSUPPORTED;
     PilotStatus rc=expose_fan(api,base);
     if (api->mlog && api->mlog->print) (void)api->mlog->print(api->mlog,
         rc==PILOT_STATUS_OK ? "fan: native Always Off visible; policy unchanged" : "fan: native gate failed");
-    return rc;
+    if (rc!=PILOT_STATUS_OK) return rc;
+    fan_reader.memory_read=api->memory_read;
+    fan_reader.feature_flags=api->feature_flags;
+    rc=pilot_ui_register_options("pilot_fan.so",fan_page,1);
+    /* Preserve the existing native picker on installations without Pilot UI. */
+    return rc==PILOT_STATUS_NOT_FOUND ? PILOT_STATUS_OK : rc;
 }

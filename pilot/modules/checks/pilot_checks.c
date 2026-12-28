@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "pilot_ui.h"
-#include "../cp_uipc_tx.h"
+#include "../common/cp_uipc_tx.h"
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
@@ -94,44 +94,208 @@ static int parse_temp(const char *text, int *mc)
     *mc=sign*n;
     return 1;
 }
-static int hottest(const char *root, int *zone, int *mc)
+/* UI callbacks only. Peak is over explicit samples, not a background monitor. */
+static int peak_zone=-1,peak_mc;
+static void remember_peak(int zone,int mc)
+{
+    if (peak_zone<0 || mc>peak_mc) { peak_zone=zone; peak_mc=mc; }
+}
+static int cp_thermal_probe(int *cmos_mc, int *body_mc, int *batt_mc, int *confidence, const char **source);
+#include "temperature.inc"
+static struct temp_report scan;
+static int read_zone(const char *root,int i,int *mc)
+{
+    char path[256],buf[24];
+    int len=snprintf(path,sizeof path,"%s/thermal_zone%d/temp",root,i);
+    if (len<0 || (size_t)len>=sizeof path) return 0;
+    int err=temp_string(path,buf,sizeof buf);
+    if (err) { temp_error(&scan,err); return 0; }
+    scan.seen++;
+    if (!parse_temp(buf,mc)) { scan.invalid++; return 0; }
+    return 1;
+}
+static int next_zone(const char *root,unsigned start,int *zone,int *mc)
+{
+    for(unsigned n=0;n<64;n++) {
+        int i=(start+n)%64;
+        if (read_zone(root,i,mc)) {
+            *zone=i;
+            remember_peak(i,*mc);
+            return 1;
+        }
+    }
+    return 0;
+}
+static int hottest(const char *root,int *zone,int *mc)
 {
     int found=0;
-    for (int i=0;i<32;++i) {
-        char path[256], buf[24];
-        int len=snprintf(path,sizeof path,"%s/thermal_zone%d/temp",root,i);
-        if (len<0 || (size_t)len>=sizeof path) return 0;
-        int fd=open(path,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
-        if (fd<0) continue;
-        ssize_t n=read(fd,buf,sizeof buf-1);
-        close(fd);
-        if (n<=0 || n>=(ssize_t)sizeof buf-1 || memchr(buf,0,n)) continue;
-        buf[n]=0;
+    for(int i=0;i<64;i++) {
         int value;
-        if (parse_temp(buf,&value) && (!found || value>*mc)) {
+        if (!read_zone(root,i,&value)) continue;
+        remember_peak(i,value);
+        if (pilot_log && pilot_log->print) {
+            char line[80];
+            snprintf(line,sizeof line,"THERMAL_V1 zone=%d mc=%d",i,value);
+            pilot_log->print(line);
+        }
+        if (!found || value>*mc) {
             *mc=value; *zone=i; found=1;
         }
     }
     return found;
 }
+enum { TEMP_MAX, TEMP_NEXT, TEMP_PEAK };
 static void temperature(PilotUiOption *o,void *unused)
 {
     (void)unused;
-    static char text[32];
-    int zone=0,mc=0;
-    if (!hottest("/sys/class/thermal",&zone,&mc)) { o->action_text="Unavailable"; return; }
+    static char labels[3][48],fallback_peak[24];
+    static int peak_value;
+    static unsigned cursor;
+    static int alternate;
+    int zone=0,mc=0,kind=TEMP_MAX;
+    char tag[24]={0};
+    const char *root="/sys/class/thermal";
+    scan=(struct temp_report){0};
+    if (!strcmp(o->label,"Sampled Peak")) {
+        kind=TEMP_PEAK;
+        if (peak_zone>=0) { zone=peak_zone; mc=peak_mc; }
+        else if (*fallback_peak) {
+            snprintf(tag,sizeof tag,"%s",fallback_peak);
+            mc=peak_value;
+        } else { o->action_text="Read temp first"; return; }
+    } else {
+        int next=!strcmp(o->label,"Next Thermal Zone");
+        kind=next ? TEMP_NEXT : TEMP_MAX;
+        int ok=next ? next_zone(root,cursor,&zone,&mc) : hottest(root,&zone,&mc);
+        if (ok) {
+            if (next) cursor=zone+1;
+        } else {
+            int pick=next ? alternate : -1;
+            temp_class(&scan,"/sys/class/hwmon",0,pick);
+            if (!scan.count) temp_class(&scan,"/sys/class/power_supply",1,pick);
+            if (pilot_log && pilot_log->print) {
+                char line[152];
+                snprintf(line,sizeof line,"THERMAL_V2 fallback seen=%u ok=%d missing=%u denied=%u invalid=%u io=%u",
+                         scan.seen,scan.count,scan.missing,scan.denied,scan.invalid,scan.io);
+                pilot_log->print(line);
+            }
+            if (!scan.count) {
+                int cmos_mc = 0, body_mc = 0, batt_mc = 0, confidence = 0;
+                const char *source = NULL;
+                if (cp_thermal_probe(&cmos_mc, &body_mc, &batt_mc, &confidence, &source)) {
+                    int mc = cmos_mc > -40000 ? cmos_mc : (body_mc > -40000 ? body_mc : batt_mc);
+                    const char *tag = cmos_mc > -40000 ? "CP:CMOS" :
+                                      body_mc > -40000 ? "CP:BODY" : "CP:BATT";
+                    static char cp_text[64];
+                    unsigned tenth=(unsigned)(abs(mc)+50)/100;
+                    snprintf(cp_text,sizeof cp_text,"%s %s%u.%u C",tag,mc<0 ? "-" : "",tenth/10,tenth%10);
+                    o->action_text=cp_text;
+                    (void)pilot_ui_show_text(cp_text,5000);
+                    if (pilot_log && pilot_log->print) {
+                        char line[160];
+                        snprintf(line,sizeof line,"THERMAL_CP_V1 source=%s confidence=%d cmos_mc=%d body_mc=%d batt_mc=%d",
+                                 source ? source : "candidate",confidence,cmos_mc,body_mc,batt_mc);
+                        pilot_log->print(line);
+                    }
+                    return;
+                }
+                o->action_text = source && !strcmp(source, "no-verified-cp-block")
+                    ? "No verified CP thermal block" : temp_reason(&scan);
+                (void)pilot_ui_show_text(o->action_text,5000);
+                return;
+            }
+            if (next) alternate=(scan.selected+1)%scan.count;
+            snprintf(tag,sizeof tag,"%s",scan.tag);
+            mc=scan.mc;
+            if (!*fallback_peak || tag[0]!=fallback_peak[0] || mc>peak_value) {
+                snprintf(fallback_peak,sizeof fallback_peak,"%s",tag);
+                peak_value=mc;
+            }
+        }
+    }
+    if (!*tag) snprintf(tag,sizeof tag,"Z%d",zone);
+    char *text=labels[kind];
     unsigned tenth=(unsigned)(abs(mc)+50)/100;
-    snprintf(text,sizeof text,"Z%d %s%u.%u C",zone,mc<0 ? "-" : "",tenth/10,tenth%10);
+    snprintf(text,sizeof labels[0],"%s %s%u.%u C",tag,mc<0 ? "-" : "",tenth/10,tenth%10);
     o->action_text=text;
     (void)pilot_ui_show_text(text,5000);
 }
 
-#include "../fx30_abi.h"
-#include "../app_base.h"
+#include "../common/fx30_abi.h"
+#include "../common/app_base.h"
 #include <stdatomic.h>
 static atomic_int last_slot=-1;
 static PilotApi read_api;
 static const PilotApi *diag_api;
+
+static unsigned cp_rd16(const unsigned char *p, unsigned off)
+{
+    return (unsigned)p[off] | ((unsigned)p[off + 1u] << 8);
+}
+
+/* FX30 has no Linux thermal class.  Probe only CP RAM, read-only, and accept a
+ * block only when the imager half-degree field and the adjacent battery field
+ * are both internally plausible.  The addresses are candidates, not a claim
+ * that another camera's UPM layout is valid; the log preserves which one was
+ * accepted so a live cold/warm comparison can promote it to a frozen target.
+ */
+static int cp_thermal_probe(int *cmos_mc, int *body_mc, int *batt_mc,
+                            int *confidence, const char **source)
+{
+    static const struct { uint64_t va; const char *name; } candidates[] = {
+        {0x011F700Cull, "fx30-neighbor-011f700c"},
+        {0x011F6F38ull, "fx30-liroseq-neighbor-011f6f38"},
+            };
+    unsigned char block[0x240];
+    if (cmos_mc) *cmos_mc = -99900;
+    if (body_mc) *body_mc = -99900;
+    if (batt_mc) *batt_mc = -99900;
+    if (confidence) *confidence = 0;
+    if (source) *source = NULL;
+    if (!diag_api || !(diag_api->feature_flags & PILOT_FEATURE_CP_MEMORY) ||
+        !diag_api->cp_mem || !diag_api->cp_mem->read)
+        return 0;
+
+    for (unsigned i = 0; i < sizeof(candidates)/sizeof(candidates[0]); ++i) {
+        memset(block, 0, sizeof(block));
+        if (diag_api->cp_mem->read(candidates[i].va, block, sizeof(block)) != PILOT_STATUS_OK)
+            continue;
+        unsigned cmos_half = cp_rd16(block, 0x168u);
+        unsigned batt_half = cp_rd16(block, 0x1aeu);
+        unsigned body_ad[5] = {
+            cp_rd16(block, 0x152u), cp_rd16(block, 0x15cu),
+            cp_rd16(block, 0x170u), cp_rd16(block, 0x18eu),
+            cp_rd16(block, 0x1a2u)
+        };
+        int cmos_ok = cmos_half != 0xffffu && cmos_half >= 60u && cmos_half <= 260u;
+        int batt_ok = batt_half != 0xffffu && batt_half >= 20u && batt_half <= 300u;
+        int body_ok = 0;
+        for (unsigned j = 0; j < 5; ++j)
+            if (body_ad[j] >= 100u && body_ad[j] <= 940u) body_ok++;
+        /* Require the imager field plus at least one independent corroborator.
+         * This prevents a random readable CP page from becoming a temperature. */
+        if (!cmos_ok || (!batt_ok && body_ok < 2))
+            continue;
+        if (cmos_mc) *cmos_mc = (int)cmos_half * 5 - 200;
+        if (batt_mc && batt_ok) *batt_mc = (int)batt_half * 5 - 200;
+        if (confidence) *confidence = 2 + (body_ok >= 2 ? 1 : 0);
+        if (source) *source = candidates[i].name;
+        if (pilot_log && pilot_log->print) {
+            char line[192];
+            snprintf(line, sizeof(line),
+                     "THERMAL_CP_PROBE_V1 va=0x%llx cmos_half=%u batt_half=%u body_ad=%u,%u,%u,%u,%u confidence=%d",
+                     (unsigned long long)candidates[i].va, cmos_half, batt_half,
+                     body_ad[0], body_ad[1], body_ad[2], body_ad[3], body_ad[4],
+                     confidence ? *confidence : 0);
+            pilot_log->print(line);
+        }
+        return 1;
+    }
+    if (source) *source = "no-verified-cp-block";
+    if (pilot_log && pilot_log->print)
+        pilot_log->print("THERMAL_CP_PROBE_V1 no_verified_candidate");
+    return 0;
+}
 static const char *raw_result(unsigned visible, unsigned mask)
 {
     if (visible>1) return "Unknown";
@@ -449,6 +613,8 @@ static PilotUiOption options[]={
     {.label="CP UIPC Bridge",.kind=PILOT_UI_OPT_ACTION,.action_text="Check",.on_change=uipc_status},
     {.label="CP UIPC Probe",.kind=PILOT_UI_OPT_ACTION,.action_text="No target write",.on_change=uipc_probe_status},
     {.label="ADC14 Echo Write Test",.kind=PILOT_UI_OPT_ACTION,.action_text="Same bytes only",.on_change=uipc_echo_status},
+    {.label="Next Thermal Zone",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=temperature},
+    {.label="Sampled Peak",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=temperature},
 };
 __attribute__((visibility("default")))
 PilotStatus pilot_module_init(const PilotApi *api)

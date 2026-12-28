@@ -1,5 +1,6 @@
 #include "../checks/pilot_checks.c"
 #include <assert.h>
+#include <sys/stat.h>
 #include <stdio.h>
 static char report[160];
 static PilotStatus capture(const char *msg) {
@@ -186,6 +187,51 @@ int main(int argc,char **argv)
     assert(!parse_temp("42125C",&mc) && !parse_temp("",&mc) && !parse_temp("999999",&mc));
     assert(!hottest("/dev/null",&zone,&mc));
     if (argc==3) assert(hottest(argv[2],&zone,&mc) && zone==7 && mc==55123);
+    char root[]="/tmp/fx30-temp-XXXXXX",dir[128],file[160];
+    assert(mkdtemp(root));
+    for(int i=0;i<3;i++) {
+        snprintf(dir,sizeof dir,"%s/thermal_zone%d",root,i*20);
+        assert(!mkdir(dir,0700));
+        snprintf(file,sizeof file,"%s/temp",dir);
+        FILE *f=fopen(file,"w"); assert(f);
+        fputs(i==0?"bad":i==1?"-2000\n":"52125\n",f); fclose(f);
+    }
+    assert(hottest(root,&zone,&mc) && zone==40 && mc==52125);
+    assert(strstr(report,"zone=40 mc=52125"));
+    assert(next_zone(root,0,&zone,&mc) && zone==20 && mc==-2000);
+    assert(next_zone(root,21,&zone,&mc) && zone==40 && mc==52125);
+    assert(next_zone(root,41,&zone,&mc) && zone==20);
+    assert(!next_zone("/dev/null",0,&zone,&mc));
+    assert(peak_zone==40 && peak_mc==52125);
+    remember_peak(20,-2000); assert(peak_mc==52125);
+    remember_peak(1,53000); assert(peak_zone==1 && peak_mc==53000);
+    for(int i=0;i<3;i++) {
+        snprintf(dir,sizeof dir,"%s/thermal_zone%d",root,i*20);
+        snprintf(file,sizeof file,"%s/temp",dir);
+        assert(!unlink(file) && !rmdir(dir));
+    }
+    struct temp_report sample={0};
+    snprintf(dir,sizeof dir,"%s/hwmon7",root); assert(!mkdir(dir,0700));
+    snprintf(file,sizeof file,"%s/temp12_input",dir);
+    FILE *tf=fopen(file,"w"); assert(tf); fputs("53600\n",tf); fclose(tf);
+    temp_class(&sample,root,0,-1);
+    assert(sample.count==1 && sample.mc==53600 && !strcmp(sample.tag,"H7:T12"));
+    char fault[160]; snprintf(fault,sizeof fault,"%s/temp12_fault",dir);
+    tf=fopen(fault,"w"); assert(tf); fputs("1\n",tf); fclose(tf);
+    sample=(struct temp_report){0}; temp_class(&sample,root,0,-1);
+    assert(!sample.count && sample.invalid && !strcmp(temp_reason(&sample),"Invalid reading"));
+    assert(!unlink(file) && !unlink(fault) && !rmdir(dir));
+    snprintf(dir,sizeof dir,"%s/BAT0",root); assert(!mkdir(dir,0700));
+    snprintf(file,sizeof file,"%s/type",dir);
+    tf=fopen(file,"w"); assert(tf); fputs("Battery\n",tf); fclose(tf);
+    snprintf(fault,sizeof fault,"%s/temp",dir);
+    tf=fopen(fault,"w"); assert(tf); fputs("321\n",tf); fclose(tf);
+    sample=(struct temp_report){0}; temp_class(&sample,root,1,-1);
+    assert(sample.count==1 && sample.mc==32100 && !strcmp(sample.tag,"BAT:BAT0"));
+    assert(!unlink(file) && !unlink(fault) && !rmdir(dir));
+    sample=(struct temp_report){0}; temp_error(&sample,EACCES);
+    assert(!strcmp(temp_reason(&sample),"Access denied"));
+    assert(!rmdir(root));
     assert(options[2].on_change==temperature);
     assert(options[5].on_change==uipc_status);
     assert(options[6].on_change==uipc_probe_status);
