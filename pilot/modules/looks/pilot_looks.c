@@ -21,7 +21,9 @@ PILOT_DECLARE_MODULE_MODEL();
 
 enum { CL_ORIGINAL = 0, CL_FL2_FL3 = 1, CL_FUJIFILM = 2, CL_LEICA = 3,
        INDEX = 0x01329a40, AUX = 0x0132dc80, GRID = 0x01329aa8,
-       STRIDE = 768, MATRIX = 576, WINDOW = 640, MAP_BYTES = 128 };
+       STRIDE = 768, MATRIX = 576, WINDOW = 640, MAP_BYTES = 128,
+       /* Observed FX30 6.01 native Creative Look/ST caption RID. */
+       NATIVE_LOOK_RID = 0x020063acu };
 
 static const PilotCpMemApi *cp;
 static atomic_int current;
@@ -36,6 +38,32 @@ static const unsigned char *const packs[] = {NULL, fl2fl3, fuji, leica};
 static const unsigned char zeros[MATRIX];
 static unsigned char before[7][WINDOW], after[7][WINDOW];
 static char detail[40] = "Look Idle";
+
+static const char *native_look_label(int pack)
+{
+    switch (pack) {
+    case CL_FL2_FL3: return "FL2/FL3";
+    case CL_FUJIFILM: return "Fujifilm";
+    case CL_LEICA: return "Leica";
+    default: return NULL;
+    }
+}
+
+__attribute__((visibility("default")))
+const char *pilot_cl_native_label_v1(void)
+{
+    return native_look_label(atomic_load(&current));
+}
+
+static void update_native_look_label(int pack)
+{
+    const char *label = native_look_label(pack);
+    PilotStatus st = pilot_ui_set_rid_override(NATIVE_LOOK_RID, label);
+    char line[128];
+    snprintf(line, sizeof line, "CL native label rid=0x%x pack=%d text=%s status=%d",
+             NATIVE_LOOK_RID, pack, label ? label : "ST", (int)st);
+    if (module_log && module_log->print) module_log->print(module_log, line);
+}
 
 /* ---------- CP transport: stable reads, verified compare-write ---------- */
 static int read_window(void *ctx, unsigned address, unsigned char *out, unsigned size)
@@ -62,6 +90,7 @@ static int replace(void *ctx, unsigned address, const unsigned char *expected,
 
 /* ---------- engine: byte-faithful port of ramfx cl.c ---------- */
 int pilot_cl_current(void) { return atomic_load(&current); }
+__attribute__((visibility("default"))) int pilot_cl_current_v1(void) { return pilot_cl_current(); }
 
 static const unsigned char *matrix(int pack, unsigned slot)
 {
@@ -214,11 +243,15 @@ static int cl_select(int pack)
     int rc=cl_transaction(NULL,pack,read_window,replace);
     if (!rc) {
         int live=live_pack();
-        if (live!=pack) {
+        int live_again = live >= 0 ? live_pack() : -1;
+        if (live != pack || live_again != pack) {
             atomic_store(&current,-1);
             snprintf(detail,sizeof detail,"CL verify failed");
             rc=-2;
-        } else snprintf(detail,sizeof detail,"Verified");
+        } else {
+            snprintf(detail,sizeof detail,"Verified");
+            update_native_look_label(pack);
+        }
     }
     report(pack,rc,detail);
     atomic_flag_clear(&cl_busy);
@@ -262,6 +295,15 @@ static void on_check(PilotUiOption *opt, void *user)
         options[0].value=live;
     }
     const char *label=live<0 ? "CP unknown" : look_labels[live];
+    if (live >= 0) {
+        int live_again = live_pack();
+        if (live_again != live) {
+            live = -1;
+            label = "CP unstable";
+        } else {
+            update_native_look_label(live);
+        }
+    }
     report(-1,live,label);
     atomic_flag_clear(&cl_busy);
     show(opt,pilot_cl_current()<0 ? "Restart Required" : label);
