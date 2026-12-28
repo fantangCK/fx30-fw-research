@@ -13,6 +13,9 @@ class PreviewTests(unittest.TestCase):
             im=render(Image.new('RGB',(300,200),(v,v,v)))
             self.assertEqual(im.getpixel((1200,240)),color)
             self.assertEqual(im.getpixel((16,558+255-v)),(255,255,255))
-            self.assertEqual(im.getpixel((816,558+255-v)),(255,0,0))
+    def test_thresholds(self):
+        for v,color in [(8,(68,28,130)),(9,(36,74,200)),(235,(255,210,0)),(236,(230,35,32))]:
+            im=render(Image.new('RGB',(300,200),(v,v,v)))
+            self.assertEqual(im.getpixel((1200,240)),color)
 
 if __name__=='__main__': unittest.main()

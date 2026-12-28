@@ -22,7 +22,7 @@ def density(x,y,width):
     return np.rint(levels*255/max(levels.max(),0.001)).astype('uint8')
 
 
-def render(image,primary='16:9',secondary='9:16',mask=35):
+def render(image,primary='16:9',secondary='9:16',mask=35,lut=None):
     if not 0<=mask<=100:
         raise ValueError('Mask must be 0..100')
     image=ImageOps.exif_transpose(image).convert('RGB')
@@ -33,7 +33,7 @@ def render(image,primary='16:9',secondary='9:16',mask=35):
     y=rgb @ np.array([0.2126,0.7152,0.0722],dtype=np.float32)
     codes=np.clip(np.rint(y),0,255).astype('uint8')
     boxes=[(guide(w,h,r),c) for r,c in [(primary,'white'),(secondary,'cyan')] if r!='off']
-    overlay=image.copy()
+    overlay=image.point(lut) if lut else image.copy()
     if boxes:
         matte=Image.new('L',image.size,round(255*mask/100))
         for rect,_ in boxes:
@@ -46,29 +46,19 @@ def render(image,primary='16:9',secondary='9:16',mask=35):
     false=Image.fromarray(colors[np.searchsorted([8,24,60,100,132,170,235],codes)])
     x=np.arange(w)*768//w
     wave=Image.fromarray(density(x,255-codes,768))
-    parade=np.zeros((256,768,3),dtype='uint8')
-    for c in range(3):
-        parade[:,256*c:256*(c+1),c]=density(x//3,255-rgb[:,:,c],256)
-    cb=np.clip(np.rint(128+(rgb[:,:,2]-y)/1.8556),0,255).astype(int)
-    cr=np.clip(np.rint(128+(rgb[:,:,0]-y)/1.5748),0,255).astype(int)
-    scope=Image.fromarray(density(cb,255-cr,256)).convert('RGB')
-    draw=ImageDraw.Draw(scope)
-    draw.line((128,0,128,255),fill='#31434b'); draw.line((0,127,255,127),fill='#31434b')
-    draw.ellipse((5,5,251,251),outline='#31434b')
-    hist=Image.new('RGB',(256,256)); d=ImageDraw.Draw(hist)
-    bins=np.log1p(np.bincount(codes.ravel(),minlength=256))
-    for col,n in enumerate(bins):
-        if n: d.line((col,255,col,255-int(n*250/bins.max())),fill='#8adbe4')
-    sheet=Image.new('RGB',(1600,1120),'#14191d'); draw=ImageDraw.Draw(sheet)
+    sheet=Image.new('RGB',(1600,820),'#14191d'); draw=ImageDraw.Draw(sheet)
     for item,label,left,top,area in [
         (overlay,f'GUIDES   {primary} / {secondary}',16,12,(768,490)),
         (false,'FALSE COLOR   Y8 cuts: 8 / 24 / 60 / 100 / 132 / 170 / 235',816,12,(768,490)),
-        (wave,'LUMA   255 - 0',16,536,(768,256)),
-        (Image.fromarray(parade),'RGB PARADE',816,536,(768,256)),
-        (scope,'Cb / Cr',16,824,(768,256)),(hist,'Y8 HISTOGRAM',816,824,(768,256))]:
+        (wave,'LUMA   255 - 0',16,536,(768,256))]:
         draw.text((left,top),label,fill='white')
         tile=ImageOps.contain(item,area)
         sheet.paste(tile,(left+(area[0]-tile.width)//2,top+22))
+    for i,(color,band) in enumerate(zip(colors,['0-8','9-24','25-60','61-100','101-132','133-170','171-235','236-255'])):
+        left=816+96*i
+        draw.rectangle((left,580,left+90,695),fill=tuple(color))
+        draw.text((left,705),band,fill='white')
+    draw.text((816,750),'Full range Y8  /  display approximation, not IRE',fill='white')
     return sheet
 
 
