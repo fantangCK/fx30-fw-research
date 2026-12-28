@@ -39,8 +39,8 @@ static get_fn fx_get(unsigned id)
 {
     if (id == FX_FMT_GET) return get_fmt;
     if (id == FX_PROXY_GET) return get_proxy;
-    if (id == bank_fps_s.get || id == bank_fps_hd.get) return get_fps;
-    if (id == bank_s24.get || id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get || id == bank_hd25.get || id == bank_hd24.get) return get_quality;
+    if (id == bank_fps_hs.get || id == bank_fps_s.get || id == bank_fps_hd.get) return get_fps;
+    if (id == bank_hs24.get || id == bank_s24.get || id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get || id == bank_hd25.get || id == bank_hd24.get) return get_quality;
     if (id == 0x1e34708 || id == 0x1e33954) return show;
     const struct bank *rates_to_show[]={&bank_fps_s,&bank_fps_hd};
     for (unsigned i=0;i<2;i++) for(unsigned j=0;j<7;j++)
@@ -60,7 +60,7 @@ static set_fn fx_set(unsigned id)
 }
 static PilotStatus mock_read(uintptr_t a, void *out, size_t len)
 {
-    const struct bank *banks[] = {&bank_format,&bank_fps_s,&bank_fps_hd,&bank_s24,&bank_s25,&bank_hd50,&bank_hd25,&bank_hd24,&bank_s50};
+    const struct bank *banks[] = {&bank_format,&bank_fps_hs,&bank_hs24,&bank_fps_s,&bank_fps_hd,&bank_s24,&bank_s25,&bank_hd50,&bank_hd25,&bank_hd24,&bank_s50};
     a -= g_appfw;
     for (size_t j=0;j<REC_LEN(banks);++j) {
         const struct bank *b=banks[j];
@@ -159,6 +159,17 @@ int main(void)
     assert(!native_begin(VM_OG4K) && fmt==7 && fps==4 && quality==18);
     quality=16; /* user changed bitrate in the Sony menu */
     assert(!native_restore() && fmt==8 && fps==0 && quality==25);
+#if PILOT_OG57_HS_LAB
+    fmt=6; fps=4; quality=16; n=writes;
+    assert(!native_prepare_57() && fmt==6 && fps==4 && quality==16 && writes==n);
+    assert(!native_restore() && !native_pending && writes==n);
+    proxy=0; assert(native_prepare_57()==-92 && !native_pending && writes==n); proxy=1;
+    fmt=7; quality=18;
+    assert(!native_prepare_57() && fmt==7 && fps==4 && writes==n && !native_restore());
+    region=1; fps=3;
+    assert(!native_prepare_57() && fmt==7 && fps==3 && writes==n && !native_restore());
+    puts("OK: 5.7K NTSC HS24 q16, proxy refusal, S24 and PAL S25");
+#endif
     n=writes; mode=0; assert(native_begin(VM_HDOS)<0 && !native_pending && writes==n);
     mode=1; corrupt=1; assert(native_begin(VM_OG4K)<0 && !native_pending && writes==n);
     puts("OK: Sony profile PAL/NTSC auto-selection, busy owner, restore/retry and context guards");

@@ -12,6 +12,11 @@ MODEL_MACRO="${PILOT_MODEL_MACRO:-PILOT_MODEL_FX30}"
 OUT="${1:-$ROOT/build/pilot_videomodel.so}"
 
 EXTRA_DEFS=()
+case "${PILOT_OG_HS100_LAB:-0}" in
+    1) EXTRA_DEFS+=(-DPILOT_OG_HS100_LAB=1);;
+    0) ;;
+    *) echo 'Invalid PILOT_OG_HS100_LAB' >&2; exit 2;;
+esac
 case "${PILOT_OG_HS200_LAB:-0}" in
     1) EXTRA_DEFS+=(-DPILOT_OG_HS200_LAB=1);;
     0) ;;
@@ -21,6 +26,11 @@ case "${PILOT_OG_INTENT_LAB:-0}" in
     1) EXTRA_DEFS+=(-DPILOT_OG_INTENT_LAB=1);;
     0) ;;
     *) echo 'Invalid PILOT_OG_INTENT_LAB' >&2; exit 2;;
+esac
+case "${PILOT_OG57_HS_LAB:-0}" in
+    1) EXTRA_DEFS+=(-DPILOT_OG57_HS_LAB=1);;
+    0) ;;
+    *) echo 'Invalid PILOT_OG57_HS_LAB' >&2; exit 2;;
 esac
 case "${PILOT_OG57_LCD_LAB:-0}" in
     1) EXTRA_DEFS+=(-DPILOT_OG57_LCD_LAB=1);;

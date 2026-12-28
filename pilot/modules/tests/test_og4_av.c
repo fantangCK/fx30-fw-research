@@ -41,9 +41,14 @@ static uint8_t *mpr_image=mpr;
 #define memcpy(d,s,n) ((void)store(d,s,n))
 #include "../videomodel/pilot_videomodel.c"
 #undef memcpy
+static void seed_si(void){
+    for(size_t i=0;i<REC_LEN(OG_SI_AV);i++) memcpy(image+OG_SI_AV[i].addr,OG_SI_AV[i].stock,OG_SI_AV[i].len);
+    for(size_t i=0;i<REC_LEN(OG_SI_AV_GUARDS);i++) memcpy(image+OG_SI_AV_GUARDS[i].addr,OG_SI_AV_GUARDS[i].stock,OG_SI_AV_GUARDS[i].len);
+}
 static void seed(void){
     for(size_t i=0;i<REC_LEN(OG_AVCAM);i++) memcpy(image+OG_AVCAM[i].addr,OG_AVCAM[i].stock,OG_AVCAM[i].len);
     for(size_t i=0;i<REC_LEN(OG_AVCAM_GUARDS);i++) memcpy(image+OG_AVCAM_GUARDS[i].addr,OG_AVCAM_GUARDS[i].stock,OG_AVCAM_GUARDS[i].len);
+    seed_si();
     calls=short_at=foreign_at=fail_back=bad_map=0;
 }
 static PilotStatus get(uint64_t a,void *dst,size_t n){
@@ -91,6 +96,7 @@ static void layers(void){
     profile57=0; cp_calls=0;
 #endif
     SEED(mpr,OG_LIBMPR); SEED(mpr,OG_LIBMPR_GUARDS);
+    SEED(mpr,OG_SI_MPR); SEED(mpr,OG_SI_MPR_GUARDS);
     word(0x13bd0d8,0x200000); word(0x200690,0x210000);
     word(0x210004,VM_N_RECS); word(0x210008,0x220000); word(0x210010,0x230000);
     for(int i=0;i<VM_N_RECS;i++) {
@@ -127,10 +133,13 @@ int main(void){
     route4=ROUTE_HS50; pal50_active=1;
     for(size_t i=0;i<REC_LEN(OG50_AV);i++) memcpy(image+OG50_AV[i].addr,OG50_AV[i].stock,OG50_AV[i].len);
     for(size_t i=0;i<REC_LEN(OG50_GUARDS);i++) memcpy(image+OG50_GUARDS[i].addr,OG50_GUARDS[i].stock,OG50_GUARDS[i].len);
-    assert(patch_avcam(1,&done)==1 && !memcmp(image+0x3926e8,OG50_AV[1].patch,16));
+    seed_si();
+    static const uint8_t hs50_order[16]={0x77,0x04,0x00,0x00,0x86,0x04,0x00,0x00,0x74,0x04,0x00,0x00,0x7a,0x04,0x00,0x00};
+    assert(patch_avcam(1,&done)==1 && !memcmp(image+0x3926e8,hs50_order,16));
     assert(patch_avcam(0,&done)==1);
     route4=ROUTE_BASE; pal50_active=0; seed();
-    assert(patch_avcam(1,&done)==1 && !memcmp(image+0x3926e8,OG_AVCAM[0].patch,16));
+    static const uint8_t base_order[16]={0x77,0x04,0x00,0x00,0x86,0x04,0x00,0x00,0x74,0x04,0x00,0x00,0x7a,0x04,0x00,0x00};
+    assert(patch_avcam(1,&done)==1 && !memcmp(image+0x3926e8,base_order,16));
     assert(patch_avcam(0,&done)==1);
     route4=ROUTE_ORDER;
     assert(!route_matches(7,1,3) && route_matches(7,1,1));
