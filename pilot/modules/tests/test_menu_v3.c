@@ -76,21 +76,38 @@ int main(void) {
     assert(pilot_ui_register_options_v1(names[0],g_menu_ui_options,1)==PILOT_STATUS_OK);
     PilotUiOption checks[]={
         {.label="Sampled Peak",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
-        {.label="ADC14 Selector Status",.kind=PILOT_UI_OPT_ACTION,.on_change=change}};
+        {.label="ADC14 Selector Status",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="Sensor Status",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="RAW Menu Slot",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="CP UIPC Bridge",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="CP UIPC Probe",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="ADC14 Echo Write Test",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="LCD Calibration Table",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="SDB Diagnostics",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="Temperature (Highest Zone)",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="Next Thermal Zone",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="Sensor Temperature",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="Battery Temperature",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="Temperature Display",.kind=PILOT_UI_OPT_ACTION,.on_change=change}};
     const char *choices[]={"Standard","4K Open Gate"};
-    PilotUiOption video={.label="Video Mode",.kind=PILOT_UI_OPT_ENUM,.choices=choices,.choice_count=2,.on_change=change};
+    PilotUiOption video[]={
+        {.label="Video Mode",.kind=PILOT_UI_OPT_ENUM,.choices=choices,.choice_count=2,.on_change=change},
+        {.label="Video Pipeline",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="Encoder Status",.kind=PILOT_UI_OPT_ACTION,.on_change=change}};
     PilotUiOption fan={.label="Still Fan",.kind=PILOT_UI_OPT_BOOL,.on_change=change};
-    assert(!pilot_ui_register_options_v1(names[1],checks,2));
-    assert(!pilot_ui_register_options_v1(names[2],&video,1));
+    assert(!pilot_ui_register_options_v1(names[1],checks,sizeof checks/sizeof *checks));
+    assert(!pilot_ui_register_options_v1(names[2],video,sizeof video/sizeof *video));
     assert(!pilot_ui_register_options_v1(names[8],&fan,1));
     const PilotUiPage *root=build_root_page(NULL);
-    assert(root->component_count==10);
-    size_t counts[]={4,3,7,3,3,5,5,7,2,6};
-    for(size_t i=0;i<10;i++) {
+    assert(root->component_count==9);
+    size_t counts[]={4,3,7,3,3,5,5,14,6};
+    for(size_t i=0;i<9;i++) {
         const PilotUiPage *page=resolve_page(root->components[i].target_page);
         assert(page==&fx_pages[i] && page->component_count==counts[i]);
         assert(!strcmp(page->title,root->components[i].label));
     }
+    const PilotUiPage *diag=resolve_page(&fx_pages[7]);
+    for(size_t i=0;i<14;i++) assert(diag->components[i].kind==PILOT_UI_COMP_TOGGLE);
     g_active_page=resolve_page(&fx_pages[3]);
     assert(pilot_handle_opt_list_click(NULL,0) && !called);
     assert(pilot_handle_opt_list_click(NULL,2) && called==&checks[1]);
@@ -101,26 +118,25 @@ int main(void) {
     g_pilot_2a7_mod_idx=8; g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(0);
     assert(called==&fan && fan.value==1);
     g_active_page=resolve_page(&fx_pages[0]);
-    pilot_2a7_apply_selection(1); assert(!video.value);
-    g_pilot_2a7_mod_idx=2; pilot_2a7_apply_selection(1); assert(video.value==1);
-    assert(pilot_handle_opt_list_click(NULL,3) && !video.value && called==&video);
-    const PilotUiPage *ext=resolve_page(&fx_pages[8]);
-    assert(ext->components[0].target_page==&g_modules_detail_pages[6]);
-    assert(ext->components[1].target_page==&g_modules_detail_pages[7]);
-    assert(resolve_page(fx_rows[9][3].target_page)->component_count==g_mod_count);
+    pilot_2a7_apply_selection(1); assert(!video[0].value);
+    g_pilot_2a7_mod_idx=2; pilot_2a7_apply_selection(1); assert(video[0].value==1);
+    assert(pilot_handle_opt_list_click(NULL,3) && !video[0].value && called==&video[0]);
+    assert(resolve_page(fx_rows[FX_SETTINGS][3].target_page)->component_count==g_mod_count);
     const size_t expected[]={2,4,3,8,1,6,7,0,5,9};
     for(size_t i=0;i<g_mod_count;i++) {
         size_t owner=expected[i];
         assert(fx_manage_row[owner]==i);
         assert(fx_rows[FX_MANAGE][i].target_page==(owner==1?&g_mod_opt_pages[owner]:&g_modules_detail_pages[owner]));
     }
+    assert(fx_rows[FX_MANAGE][fx_manage_row[6]].target_page==&g_modules_detail_pages[6]);
+    assert(fx_rows[FX_MANAGE][fx_manage_row[7]].target_page==&g_modules_detail_pages[7]);
     assert(!strchr(fx_rows[5][4].value,'('));
-    assert(fx_rows[9][5].target_page==&g_pilot_version_page);
+    assert(fx_rows[FX_SETTINGS][5].target_page==&g_pilot_version_page);
     g_active_page=resolve_page(&fx_pages[7]);
-    assert(pilot_handle_opt_list_click(NULL,6) && !strcmp(log_copy,log_source));
+    assert(pilot_handle_opt_list_click(NULL,13) && !strcmp(log_copy,log_source));
     assert(!strcmp(fx_export.action_text,"log-tail.txt"));
     io_fail=2; fx_export_log(&fx_export,NULL); assert(!strcmp(fx_export.action_text,"Export failed")); io_fail=0;
-    g_active_page=resolve_page(&fx_pages[9]);
+    g_active_page=resolve_page(&fx_pages[FX_SETTINGS]);
     g_pilot_2a7_mod_idx=0; g_pilot_2a7_row_idx=1; pilot_2a7_apply_selection(1);
     assert(!fx_boot && fx_osd);
     g_lv_ui_available=1; assert(!pilot_ui_text_show_v1("test",1000));
@@ -134,14 +150,15 @@ int main(void) {
     for(io_fail=1;io_fail<=2;io_fail++) { pilot_2a7_apply_selection(1); assert(!fx_boot && !fx_osd && !fx_prefs[2].value); }
     io_fail=0; pilot_2a7_apply_selection(1);
     assert(fx_boot && fx_osd && g_menu_lang==PILOT_LANG_EN && !g_mod_enabled[7]);
-    g_active_page=ext;
+    g_active_page=resolve_page(&fx_pages[FX_MANAGE]);
     g_menu_lang=PILOT_LANG_ZH; refresh_all_ui_language();
-    assert(!strcmp(resolve_page(ext)->title,"09  扩展功能"));
+    assert(!strcmp(resolve_page(&fx_pages[FX_SETTINGS])->title,"09  Pilot 设置"));
     assert(!strcmp(root->components[0].label,"01  视频设置"));
-    assert(!strcmp(ext->components[1].value,ui_str()->toggle_off));
+    size_t burst_row=fx_manage_row[7];
+    assert(!strcmp(fx_rows[FX_MANAGE][burst_row].value,ui_str()->toggle_off));
     g_mod_enabled[7]=1; fx30_update_value(7,ui_str()->toggle_on);
-    assert(!strcmp(ext->components[1].value,ui_str()->toggle_on));
-    assert(build_root_page(NULL)->component_count==10);
+    assert(!strcmp(fx_rows[FX_MANAGE][burst_row].value,ui_str()->toggle_on));
+    assert(build_root_page(NULL)->component_count==9);
     for(size_t i=0;i<g_mod_count;i++) assert(!strcmp(names[i],g_mod_names[i]));
     /* Legacy registry may have applied the startup locale before registration. */
     assert(resolve_page(&fx_pages[6])->components[0].kind==PILOT_UI_COMP_TEXT);
@@ -165,5 +182,5 @@ int main(void) {
     localized[0].label="Unknown";
     assert(resolve_page(&fx_pages[6])->components[0].kind==PILOT_UI_COMP_TEXT);
     puts("OK: localized wireless rows and unknown-label refusal");
-    puts("OK: ten groups, mixed owners, shared ADC14, picker, reset, language and extension targets");
+    puts("OK: nine groups, full diagnostics, shared ADC14, picker, reset, language and module management");
 }

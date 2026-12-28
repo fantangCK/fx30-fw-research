@@ -1,5 +1,5 @@
 /* FX30: the view never changes manifest order or copies registered options. */
-enum { FX_SETTINGS=9, FX_MANAGE=10, FX_GROUPS=10, FX_ROWS=7 };
+enum { FX_SETTINGS=8, FX_MANAGE=9, FX_GROUPS=9, FX_ROWS=14 };
 _Static_assert(PILOT_LIST_ITEMS_MAX >= FX_GROUPS,"Pilot list too small");
 typedef struct { const char *en,*zh,*module,*key; } FxRow;
 typedef struct { const char *en,*zh; FxRow rows[FX_ROWS]; } FxGroup;
@@ -38,15 +38,21 @@ static const FxGroup fx_groups[FX_GROUPS]={
         FX_OPT("Wi-Fi Configuration","Wi-Fi 配置",sdb,"WiFi Configuration"),
         FX_OPT("Restart Camera","重启相机",sdb,"Restart Camera")}},
     {"08  System Diagnostics","08  系统诊断",{
-        FX_OPT("Video Pipeline","视频管线",videomodel,"Video Pipeline"), FX_OPT("Encoder Status","编码器状态",videomodel,"Encoder Status"),
-        FX_OPT("Sensor Status","传感器状态",checks,"Sensor Status"), FX_OPT("ADC14 Status","ADC14 状态",checks,"ADC14 Selector Status"),
+        FX_OPT("Video Pipeline","视频管线",videomodel,"Video Pipeline"),
+        FX_OPT("Encoder Status","编码器状态",videomodel,"Encoder Status"),
+        FX_OPT("Sensor Status","传感器状态",checks,"Sensor Status"),
+        FX_OPT("ADC14 Status","ADC14 状态",checks,"ADC14 Selector Status"),
+        FX_OPT("RAW Menu Slot","RAW 菜单槽位",checks,"RAW Menu Slot"),
         FX_OPT("CP Communication","CP 通信",checks,"CP UIPC Bridge"),
+        FX_OPT("CP Probe","CP 探测",checks,"CP UIPC Probe"),
+        FX_OPT("ADC14 Echo Test","ADC14 回写测试",checks,"ADC14 Echo Write Test"),
         FX_OPT("LCD Calibration Table","液晶屏校色表",checks,"LCD Calibration Table"),
+        FX_OPT("SDB Diagnostics","SDB 诊断",checks,"SDB Diagnostics"),
+        FX_OPT("Highest Thermal Zone","最高温区",checks,"Temperature (Highest Zone)"),
+        FX_OPT("Next Thermal Zone","下一温区",checks,"Next Thermal Zone"),
+        FX_OPT("Sampled Peak","采样峰值",checks,"Sampled Peak"),
         FX_OPT("Export Logs","导出日志",menu_ui,"Export Logs")}},
-    {"09  Extensions","09  扩展功能",{
-        FX_OPT("RAW File Type","RAW 文件类型",raw,NULL),
-        FX_OPT("Continuous Shooting","连拍",burst,NULL)}},
-    {"10  Pilot Settings","10  Pilot 设置",{
+    {"09  Pilot Settings","09  Pilot 设置",{
         FX_OPT("Language","语言",menu_ui,"Language"), FX_OPT("Startup Notification","启动通知",menu_ui,"Startup Notification"),
         FX_OPT("OSD Notification","屏幕通知",menu_ui,"OSD Notification"), FX_WAIT("Module Management","模块管理"),
         FX_OPT("Reset Settings","重置设置",menu_ui,"Reset Settings"),
