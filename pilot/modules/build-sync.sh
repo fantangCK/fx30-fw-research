@@ -5,6 +5,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 : "${PILOT_SDK:?set PILOT_SDK to the frozen FX30 menu SDK (absolute path)}"
 sdk=$(realpath "$PILOT_SDK")
+export PILOT_SDK="$sdk"
+if [[ ${PILOT_LOOK_TONE:-0} == 1 ]]; then
+    export PILOT_TONE_DIR=$(realpath "${PILOT_TONE_DIR:-$root/local/tone}")
+fi
 cd "$root"
 : "${PILOT_A6700_SYSROOT:?set PILOT_A6700_SYSROOT to the FX30 sysroot}"
 export AARCH64_CC="${AARCH64_CC:-aarch64-linux-gnu-gcc}" PILOT_MODEL=fx30 PILOT_MODEL_MACRO=PILOT_MODEL_FX30
@@ -23,6 +27,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/modules"
 cp -R modules/{common,burst,cardspeed,checks,fan,fwverify,looks,videomodel,playback,raw} "$work/modules/"
+mkdir -p "$work/modules/menu_ui"
+cp modules/menu_ui/menu_cl_labels.inc "$work/modules/menu_ui/"
 ln -s "$sdk" "$work/upstream"
 cd "$work"
 for retired in pilot_opengate.so pilot_stills.so stills.so pilot_adc14.so adc14.so hdos.so pilot_oversample.so; do
@@ -60,7 +66,7 @@ done
 cd "$out"
 mkdir -p modules/pilot_playback modules/pilot_fan modules/pilot_checks
 printf '%s\n' '{"title_en":"System Diagnostics","title_zh":"系统诊断","description_en":"Temperature, LCD table and SDB read-only checks; no display or network changes.","description_zh":"只读系统检查。"}' > modules/pilot_checks/config.json
-printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Adds Always Off to Sony Fan Control.","description_zh":"增加始终关闭。"}' > modules/pilot_fan/config.json
+printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Still Fan On/Off. Sony settings unchanged.","description_zh":"静态拍摄风扇开关，不改原厂设置。"}' > modules/pilot_fan/config.json
 printf '%s\n' '{"title_en":"Playback and Display","title_zh":"回放与显示","description_en":"Open Gate playback and 3:2 display.","description_zh":"OG回放与显示。"}' > modules/pilot_playback/config.json
 mkdir -p modules/pilot_videomodel modules/pilot_raw modules/pilot_burst
 if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
@@ -105,7 +111,7 @@ RAMFX-derived camera features:
   pilot_looks.so     Creative Look menu
 
 Other Pilot features:
-  pilot_fan.so       fan policy
+  pilot_fan.so       Still Fan On/Off (experimental)
   pilot_checks.so    read-only LCD and SDB checks
   pilot_fwverify.so  firmware identity/guard
 
@@ -118,6 +124,9 @@ elif [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 3 ]]; then
     echo 'RAW write-sync build: ADC14 selector writes enabled for stable still-mode RAW state.' >> README.txt
 else
     echo 'RAW monitor build: ADC14 selector is read-only.' >> README.txt
+fi
+if [[ ${PILOT_LOOK_TONE:-0} == 1 ]]; then
+    echo 'Experimental LOOK_TONE 6.01: stop recording, check state before use; restore Stock before downgrade.' >> README.txt
 fi
 sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_videomodel/config.json README.txt "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS

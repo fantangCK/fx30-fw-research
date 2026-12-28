@@ -17,7 +17,10 @@ PILOT_DECLARE_MODULE_MODEL();
 
 /* stock_indices, stock_matrices, fl2fl3, fuji, leica: generated tables,
  * byte-identical to ramfx/modules/creative-look/cl-data.h. */
+#ifndef PILOT_LOOK_TONE
 #include "cl-data.h"
+#endif
+#include "../menu_ui/menu_cl_labels.inc"
 
 enum { CL_ORIGINAL = 0, CL_FL2_FL3 = 1, CL_FUJIFILM = 2, CL_LEICA = 3,
        INDEX = 0x01329a40, AUX = 0x0132dc80, GRID = 0x01329aa8,
@@ -34,19 +37,20 @@ static void report(int request,int result,const char *msg)
     snprintf(line,sizeof line,"CL request=%d result=%d current=%d detail=%s",request,result,atomic_load(&current),msg);
     if (module_log && module_log->print) module_log->print(module_log,line);
 }
+#ifdef PILOT_LOOK_TONE
+enum { IO_LIMIT = 1024 };
+#else
+enum { IO_LIMIT = WINDOW };
 static const unsigned char *const packs[] = {NULL, fl2fl3, fuji, leica};
 static const unsigned char zeros[MATRIX];
 static unsigned char before[7][WINDOW], after[7][WINDOW];
+#endif
 static char detail[40] = "Look Idle";
 
 static const char *native_look_label(int pack)
 {
-    switch (pack) {
-    case CL_FL2_FL3: return "FL2/FL3";
-    case CL_FUJIFILM: return "Fujifilm";
-    case CL_LEICA: return "Leica";
-    default: return NULL;
-    }
+    /* The ST caption is a single slot, not the pack selector. */
+    return pilot_cl_matrix_text("ST", pack);
 }
 
 __attribute__((visibility("default")))
@@ -55,13 +59,26 @@ const char *pilot_cl_native_label_v1(void)
     return native_look_label(atomic_load(&current));
 }
 
+/* Also publish the real CL resource IDs. The live-view caption alone
+ * does not cover the native picker. NULL clears prior pack overrides. */
+static unsigned publish_cl_rows(int pack, PilotStatus (*set)(uint32_t, const char *))
+{
+    unsigned failed = 0;
+    for (size_t i=0; i<sizeof pilot_cl_labels / sizeof pilot_cl_labels[0]; ++i) {
+        const char *text = pack >= 1 && pack <= 3 ? pilot_cl_labels[i].labels[pack-1] : NULL;
+        if (set(pilot_cl_labels[i].rid, text) != PILOT_STATUS_OK) failed |= 1u << i;
+    }
+    return failed;
+}
+
 static void update_native_look_label(int pack)
 {
     const char *label = native_look_label(pack);
     PilotStatus st = pilot_ui_set_rid_override(NATIVE_LOOK_RID, label);
+    unsigned failed = publish_cl_rows(pack, pilot_ui_set_rid_override);
     char line[128];
-    snprintf(line, sizeof line, "CL native label rid=0x%x pack=%d text=%s status=%d",
-             NATIVE_LOOK_RID, pack, label ? label : "ST", (int)st);
+    snprintf(line, sizeof line, "CL native label rid=0x%x pack=%d text=%s status=%d rows_failed=0x%02x",
+             NATIVE_LOOK_RID, pack, label ? label : "ST", (int)st, failed);
     if (module_log && module_log->print) module_log->print(module_log, line);
 }
 
@@ -69,8 +86,8 @@ static void update_native_look_label(int pack)
 static int read_window(void *ctx, unsigned address, unsigned char *out, unsigned size)
 {
     (void)ctx;
-    unsigned char again[WINDOW];
-    if (size > WINDOW) return 0;
+    unsigned char again[IO_LIMIT];
+    if (size > IO_LIMIT) return 0;
     if (cp->read(address, out, size) != PILOT_STATUS_OK) return 0;
     if (cp->read(address, again, size) != PILOT_STATUS_OK) return 0;
     return memcmp(out, again, size) == 0;
@@ -80,8 +97,8 @@ static int replace(void *ctx, unsigned address, const unsigned char *expected,
                    const unsigned char *desired, unsigned size)
 {
     (void)ctx;
-    unsigned char line[WINDOW];
-    if (size > WINDOW) return 0;
+    unsigned char line[IO_LIMIT];
+    if (size > IO_LIMIT) return 0;
     if (!read_window(ctx, address, line, size) || memcmp(line, expected, size)) return 0;
     if (!memcmp(expected, desired, size)) return 1;
     if (cp->write(address, desired, size) != PILOT_STATUS_OK) return 0;
@@ -92,6 +109,9 @@ static int replace(void *ctx, unsigned address, const unsigned char *expected,
 int pilot_cl_current(void) { return atomic_load(&current); }
 __attribute__((visibility("default"))) int pilot_cl_current_v1(void) { return pilot_cl_current(); }
 
+#ifdef PILOT_LOOK_TONE
+#include "look_tone.inc"
+#else
 static const unsigned char *matrix(int pack, unsigned slot)
 {
     if (!pack || (pack == 1 && slot >= 4)) return zeros;
@@ -235,11 +255,21 @@ static int live_pack(void)
     if (!read_window(NULL,INDEX,check,MAP_BYTES) || memcmp(check,map,MAP_BYTES)) return -1;
     return pack;
 }
+static int state_pack(int state) { return state; }
+#endif
 static atomic_flag cl_busy=ATOMIC_FLAG_INIT;
-static int cl_select(int pack)
+static int cl_apply(int pack, int explicit_restore)
 {
     if (atomic_flag_test_and_set(&cl_busy)) return -3;
     snprintf(detail,sizeof detail,"CL transaction failed");
+#ifdef PILOT_LOOK_TONE
+    int rc=tone_select(pack,explicit_restore);
+    if (!rc) {
+        snprintf(detail,sizeof detail,"%s",tone_names[pack]);
+        update_native_look_label(pack);
+    }
+#else
+    (void)explicit_restore;
     int rc=cl_transaction(NULL,pack,read_window,replace);
     if (!rc) {
         int live=live_pack();
@@ -253,10 +283,13 @@ static int cl_select(int pack)
             update_native_look_label(pack);
         }
     }
+#endif
     report(pack,rc,detail);
     atomic_flag_clear(&cl_busy);
     return rc;
 }
+
+static int cl_select(int pack) { return cl_apply(pack,0); }
 
 /* ---------- menu ---------- */
 static const char *const look_labels[] = {"Original", "FL2/FL3", "Fujifilm", "Leica"};
@@ -290,18 +323,20 @@ static void on_check(PilotUiOption *opt, void *user)
     (void)user;
     if (atomic_flag_test_and_set(&cl_busy)) return;
     int live=live_pack();
-    if (live>=0 && pilot_cl_current()>=0) {
-        atomic_store(&current,live);
-        options[0].value=live;
-    }
+#ifdef PILOT_LOOK_TONE
+    const char *label=live<0 ? "CP unknown" : tone_names[live];
+#else
     const char *label=live<0 ? "CP unknown" : look_labels[live];
+#endif
     if (live >= 0) {
         int live_again = live_pack();
         if (live_again != live) {
             live = -1;
             label = "CP unstable";
-        } else {
-            update_native_look_label(live);
+        } else if (pilot_cl_current() >= 0) {
+            atomic_store(&current,state_pack(live));
+            options[0].value=state_pack(live);
+            update_native_look_label(state_pack(live));
         }
     }
     report(-1,live,label);
@@ -312,7 +347,7 @@ static void on_restore(PilotUiOption *opt, void *user)
 {
     (void)user;
     if (pilot_cl_current()<0) { show(opt,"Restart Required"); return; }
-    int rc=cl_select(CL_ORIGINAL);
+    int rc=cl_apply(CL_ORIGINAL,1);
     if (rc==-3) return;
     if (!rc) options[0].value=CL_ORIGINAL;
     show(opt,!rc ? "Original restored" : detail);
@@ -338,6 +373,9 @@ PilotStatus pilot_module_init(const PilotApi *api)
         return PILOT_STATUS_UNSUPPORTED;
     module_log=api->mlog;
     cp = api->cp_mem;
+#ifdef PILOT_LOOK_TONE
+    report(-1,0,"LOOK_TONE 601 recovery v2; unchecked");
+#endif
     return pilot_ui_register_options("pilot_looks.so", options,
                                      sizeof(options) / sizeof(options[0]));
 }

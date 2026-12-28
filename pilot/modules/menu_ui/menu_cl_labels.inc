@@ -15,7 +15,7 @@ static const struct {
     {0x021c7091, "BW",  {NULL,  "Acros",          "Leica Mono HC"}},
 };
 
-static const char *pilot_cl_matrix_label(uint32_t rid, int pack)
+static inline const char *pilot_cl_matrix_label(uint32_t rid, int pack)
 {
     if (pack < 1 || pack > 3) return NULL;
     for (size_t i = 0; i < sizeof pilot_cl_labels / sizeof pilot_cl_labels[0]; ++i)
@@ -24,7 +24,7 @@ static const char *pilot_cl_matrix_label(uint32_t rid, int pack)
     return NULL;
 }
 
-static const char *pilot_cl_matrix_text(const char *text, int pack)
+static inline const char *pilot_cl_matrix_text(const char *text, int pack)
 {
     if (!text || pack < 1 || pack > 3) return NULL;
     for (size_t i = 0; i < sizeof pilot_cl_labels / sizeof pilot_cl_labels[0]; ++i)
