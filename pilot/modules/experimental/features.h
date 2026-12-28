@@ -12,6 +12,5 @@ static inline int valid_y8(Y8Frame f) {
 typedef struct { uint32_t x,y,w,h; } Rect;
 /* Caller owns non-overlapping output. Density layout: [255-Y][column]. */
 int waveform(Y8Frame f, uint32_t *density, size_t columns, size_t capacity_words);
-int histogram(Y8Frame f, uint32_t bins[256]);
 int og_guide(Rect active, uint32_t aspect_w, uint32_t aspect_h, Rect *out);
 #endif

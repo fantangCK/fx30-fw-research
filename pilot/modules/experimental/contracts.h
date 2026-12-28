@@ -14,11 +14,5 @@ typedef struct { int zone, milli_c; uint64_t sampled_ms; } fx30_thermal_spec;
 /* 伪色曝光 — host contract only. 先确认信号范围和伽马，再验证分段边界；不把 Y 码值标作 IRE。 */
 typedef struct { uint8_t upper_y[8]; uint32_t rgb[8]; } fx30_false_color_spec;
 
-/* 双斑马纹 — host contract only. 验证阈值、图案间距和原厂斑马纹互斥。 */
-typedef struct { uint8_t low_y, high_y, period_px; } fx30_zebra_spec;
-
-/* 对焦峰值 — host contract only. 用合成边缘验证噪声抑制，确认放大对焦坐标。 */
-typedef struct { uint16_t edge_threshold; uint32_t rgb; } fx30_focus_peaking_spec;
-
 /* 视频预录制 — host contract only. 独立于照片预拍；先离线验证关键帧、音画时间戳、容量上限和取消释放。 */
 typedef struct { uint32_t window_ms; size_t byte_limit; } fx30_video_preroll_spec;

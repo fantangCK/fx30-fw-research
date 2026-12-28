@@ -2,7 +2,7 @@
 
 SDB and pre-capture are deliberately **not enabled** in the standard FX30 build manifest.
 An experimental FX30 SDB port now exists in `../sdb-fx30/` and may be manually enabled
-for controlled debugging; pre-capture remains unported.
+for controlled debugging; pre-capture is host-only (preview frames, not sensor stills).
 
 - SDB reference: `upstream/modules/sdb/`
 - Pre-capture reference: A6700 community implementation; no FX30 runtime port is
