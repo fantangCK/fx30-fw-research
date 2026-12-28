@@ -187,7 +187,7 @@ install -m 0555 "$run/build/FWVERIFY.SO"  "$mnt/PILOT/FWVERIFY.SO"
 install -m 0555 "$run/build/PLAYBACK.SO" "$mnt/PILOT/PLAYBACK.SO"
 install -m 0555 "$run/build/FAN.SO" "$mnt/PILOT/FAN.SO"
 mkdir -p "$mnt/PILOT/MODULES/FAN.SO"
-printf '%s\n' '{"title":"Fan Control","description":"Adds Always Off to Sony Fan Control. Select Auto before disabling. Restart to apply."}' > "$mnt/PILOT/MODULES/FAN.SO/CONFIG.JSN"
+printf '%s\n' '{"title":"Fan Control","description":"Sony Fan Control policies; Still mode only. Restore Auto before disabling."}' > "$mnt/PILOT/MODULES/FAN.SO/CONFIG.JSN"
 install -m 0555 "$run/build/CHECKS.SO" "$mnt/PILOT/CHECKS.SO"
 modules=(menuui checks opengate playback looks raw fan burst cspd fwverify)
 python3 - "${modules[@]}" > "$mnt/PILOT/MODULES.JSN" <<'PY'
