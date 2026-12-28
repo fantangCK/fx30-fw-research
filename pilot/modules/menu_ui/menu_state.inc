@@ -241,8 +241,6 @@ static ctrl_event_fn g_orig_btn_back2;
 static ctrl_event_fn g_orig_1c3_confirm;
 static text_set_rid_fn g_orig_set_string_rid;
 static text_set_cstr_fn g_orig_set_string_cstr;
-typedef int (*pilot_cl_current_fn)(void);
-static pilot_cl_current_fn g_cl_current;
 
 static int g_lang_list_dirty;
 static int g_lang_sprites_dirty;

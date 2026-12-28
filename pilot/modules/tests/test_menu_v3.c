@@ -1,7 +1,69 @@
 /* Compile against the transformed, frozen menu SDK, not the upstream checkout. */
 #include "pilot_menu_ui.c"
 #include <assert.h>
+static char card_pref[96],log_copy[96],log_source[]="Pilot startup\nTest line\n";
+int Fsys_Seek(void *h,int64_t off,int whence,int64_t *size) {
+    assert(h==log_source && !off);
+    if(whence==SEEK_END) *size=strlen(log_source); else assert(whence==SEEK_SET);
+    return 0;
+}
+static int io_fail,reading;
+int Fsys_Open(const char *path,void **h,int flags) {
+    if(io_fail==1) return -1;
+    if(strstr(path,"/pilot/log.txt")) { assert(flags==1); *h=log_source; reading=1; return 0; }
+    if(strstr(path,"/pilot/log-tail.txt")) { *h=log_copy; reading=flags==1; return 0; }
+    if(!strstr(path,"/pilot/ui.pref")) return -1;
+    *h=card_pref; reading=flags==1; return 0;
+}
+int Fsys_Read(void *h,void *out,size_t cap) {
+    if(!reading) return 0;
+    reading=0; size_t n=strlen(h); assert(n<=cap); memcpy(out,h,n);
+    if(io_fail==2 && h!=log_source && n) ((char*)out)[0]='X';
+    return (int)n;
+}
+int Fsys_Write(void *h,const void *data,size_t n) {
+    assert(n<sizeof card_pref); memcpy(h,data,n); ((char*)h)[n]=0; return (int)n;
+}
+int Fsys_Close(void *h) { (void)h; return 0; }
+int Fsys_Flush(void *h) { (void)h; return 0; }
+static int test_pack;
+int pilot_cl_current_v1(void) { return test_pack; }
+static const char *rendered;
+static void capture(void *sprite, const char *text) { (void)sprite; rendered=text; }
+static void stock(void *sprite, uint32_t rid) { (void)sprite; (void)rid; rendered="stock"; }
+static void test_native_cl(void) {
+    g_orig_set_string_cstr=capture;
+    g_orig_set_string_rid=stock;
+    const char *st[]={"stock","stock","Provia","Leica Classic"};
+    const char *in[]={"IN","FL2","Pro Neg. Hi","Leica Brass"};
+    const char *sh[]={"stock","FL3","Eterna","Leica Teal"};
+    for(test_pack=3;test_pack>=0;--test_pack) {
+        pilot_set_string_rid_hook(NULL,0x021c770c);
+        assert(!strcmp(rendered,st[test_pack]));
+        pilot_lv_set_string_cstr_hook(NULL,"ST");
+        assert(!strcmp(rendered,test_pack<2 ? "ST" : st[test_pack]));
+        pilot_lv_set_string_cstr_hook(NULL,"IN");
+        assert(!strcmp(rendered,in[test_pack]));
+        pilot_set_string_rid_hook(NULL,0x021c6b10);
+        assert(!strcmp(rendered,sh[test_pack]));
+    }
+    g_orig_set_string_cstr=NULL;
+    g_orig_set_string_rid=NULL;
+    puts("OK: FX30 native RID and text hooks, Leica/Fuji/FL2/FL3/stock");
+}
+static PilotUiOption *called;
+static void change(PilotUiOption *o,void *user) { (void)user; called=o; }
 int main(void) {
+    char temp[32];
+    assert(!pilot_fx30_temp_text_v1("UPM 38.5 C"));
+    g_lv_ui_available=1;
+    assert(pilot_fx30_temp_text_v1("UPM 38.5 C"));
+    assert(fx30_temp_snapshot(temp,sizeof temp) && !strcmp(temp,"UPM 38.5 C"));
+    fx30_temp_until=1;
+    assert(!fx30_temp_snapshot(temp,sizeof temp));
+    assert(pilot_fx30_temp_text_v1(NULL) && !fx30_temp_snapshot(temp,sizeof temp));
+    g_lv_ui_available=0;
+    test_native_cl();
     const char *names[]={"pilot_menu_ui.so","pilot_checks.so","pilot_videomodel.so",
         "pilot_playback.so","pilot_looks.so","pilot_fwverify.so","pilot_raw.so",
         "pilot_burst.so","pilot_fan.so","pilot_cardspeed.so"};
@@ -12,27 +74,96 @@ int main(void) {
         g_mod_enabled[i]=i!=7;
     }
     assert(pilot_ui_register_options_v1(names[0],g_menu_ui_options,1)==PILOT_STATUS_OK);
+    PilotUiOption checks[]={
+        {.label="Sampled Peak",.kind=PILOT_UI_OPT_ACTION,.on_change=change},
+        {.label="ADC14 Selector Status",.kind=PILOT_UI_OPT_ACTION,.on_change=change}};
+    const char *choices[]={"Standard","4K Open Gate"};
+    PilotUiOption video={.label="Video Mode",.kind=PILOT_UI_OPT_ENUM,.choices=choices,.choice_count=2,.on_change=change};
+    PilotUiOption fan={.label="Still Fan",.kind=PILOT_UI_OPT_BOOL,.on_change=change};
+    assert(!pilot_ui_register_options_v1(names[1],checks,2));
+    assert(!pilot_ui_register_options_v1(names[2],&video,1));
+    assert(!pilot_ui_register_options_v1(names[8],&fan,1));
     const PilotUiPage *root=build_root_page(NULL);
-    assert(root->component_count==6);
-    int order[]={2,4,3,1,0};
-    for(size_t i=0;i<5;i++) assert(root->components[i+1].label==g_mod_list_labels[order[i]]);
-    const PilotUiPage *ext=resolve_page(root->components[5].target_page);
-    assert(ext==&g_mod_opt_pages[0] && ext->component_count==4);
-    for(size_t i=1;i<=3;i++) assert(ext->components[i].target_page==&g_modules_detail_pages[i+5]);
-    assert(!strcmp(ext->components[2].value,ui_str()->toggle_off));
-    g_menu_lang=PILOT_LANG_ZH; refresh_all_ui_language();
-    ext=resolve_page(ext);
-    assert(!strcmp(ext->title,"扩展功能"));
-    assert(!strcmp(ext->components[2].value,ui_str()->toggle_off));
+    assert(root->component_count==10);
+    size_t counts[]={4,3,7,3,3,5,5,7,2,6};
+    for(size_t i=0;i<10;i++) {
+        const PilotUiPage *page=resolve_page(root->components[i].target_page);
+        assert(page==&fx_pages[i] && page->component_count==counts[i]);
+        assert(!strcmp(page->title,root->components[i].label));
+    }
+    g_active_page=resolve_page(&fx_pages[3]);
+    assert(pilot_handle_opt_list_click(NULL,0) && !called);
+    assert(pilot_handle_opt_list_click(NULL,2) && called==&checks[1]);
+    g_active_page=resolve_page(&fx_pages[7]);
+    assert(pilot_handle_opt_list_click(NULL,3) && checks[1].value==2);
+    g_active_page=resolve_page(&fx_pages[5]);
+    assert(pilot_handle_opt_list_click(NULL,4) && called==checks);
+    g_pilot_2a7_mod_idx=8; g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(0);
+    assert(called==&fan && fan.value==1);
+    g_active_page=resolve_page(&fx_pages[0]);
+    pilot_2a7_apply_selection(1); assert(!video.value);
+    g_pilot_2a7_mod_idx=2; pilot_2a7_apply_selection(1); assert(video.value==1);
+    assert(pilot_handle_opt_list_click(NULL,3) && !video.value && called==&video);
+    const PilotUiPage *ext=resolve_page(&fx_pages[8]);
+    assert(ext->components[0].target_page==&g_modules_detail_pages[6]);
+    assert(ext->components[1].target_page==&g_modules_detail_pages[7]);
+    assert(resolve_page(fx_rows[9][3].target_page)->component_count==g_mod_count);
+    const size_t expected[]={2,4,3,8,1,6,7,0,5,9};
+    for(size_t i=0;i<g_mod_count;i++) {
+        size_t owner=expected[i];
+        assert(fx_manage_row[owner]==i);
+        assert(fx_rows[FX_MANAGE][i].target_page==(owner==1?&g_mod_opt_pages[owner]:&g_modules_detail_pages[owner]));
+    }
+    assert(!strchr(fx_rows[5][4].value,'('));
+    assert(fx_rows[9][5].target_page==&g_pilot_version_page);
+    g_active_page=resolve_page(&fx_pages[7]);
+    assert(pilot_handle_opt_list_click(NULL,6) && !strcmp(log_copy,log_source));
+    assert(!strcmp(fx_export.action_text,"log-tail.txt"));
+    io_fail=2; fx_export_log(&fx_export,NULL); assert(!strcmp(fx_export.action_text,"Export failed")); io_fail=0;
+    g_active_page=resolve_page(&fx_pages[9]);
+    g_pilot_2a7_mod_idx=0; g_pilot_2a7_row_idx=1; pilot_2a7_apply_selection(1);
+    assert(!fx_boot && fx_osd);
+    g_lv_ui_available=1; assert(!pilot_ui_text_show_v1("test",1000));
+    g_pilot_2a7_row_idx=2; pilot_2a7_apply_selection(1);
+    assert(!fx_osd && !g_lv_banner_active && pilot_ui_text_show_v1("test",1000)==PILOT_STATUS_DISABLED);
+    g_pilot_2a7_row_idx=0; pilot_2a7_apply_selection(PILOT_LANG_ZH);
+    fx_boot=fx_osd=1; g_menu_lang=PILOT_LANG_EN; fx_load_settings();
+    assert(g_menu_lang==PILOT_LANG_ZH && !fx_boot && !fx_osd);
+    assert(!fx_parse_settings("UI1 lang=en boot=1 osd=1\nextra"));
+    g_pilot_2a7_row_idx=4; pilot_2a7_apply_selection(0); assert(!fx_osd);
+    for(io_fail=1;io_fail<=2;io_fail++) { pilot_2a7_apply_selection(1); assert(!fx_boot && !fx_osd && !fx_prefs[2].value); }
+    io_fail=0; pilot_2a7_apply_selection(1);
+    assert(fx_boot && fx_osd && g_menu_lang==PILOT_LANG_EN && !g_mod_enabled[7]);
     g_active_page=ext;
-    g_mod_enabled[7]=1;
-    fx30_update_value(7,ui_str()->toggle_on);
-    assert(!strcmp(ext->components[2].value,ui_str()->toggle_on));
-    g_mod_enabled[2]=0;
-    fx30_update_value(2,ui_str()->toggle_off);
-    assert(!strcmp(root->components[1].value,ui_str()->toggle_off));
-    assert(!strcmp(root->components[3].value,ui_str()->toggle_on));
-    assert(build_root_page(NULL)->component_count==6);
+    g_menu_lang=PILOT_LANG_ZH; refresh_all_ui_language();
+    assert(!strcmp(resolve_page(ext)->title,"09  扩展功能"));
+    assert(!strcmp(root->components[0].label,"01  视频设置"));
+    assert(!strcmp(ext->components[1].value,ui_str()->toggle_off));
+    g_mod_enabled[7]=1; fx30_update_value(7,ui_str()->toggle_on);
+    assert(!strcmp(ext->components[1].value,ui_str()->toggle_on));
+    assert(build_root_page(NULL)->component_count==10);
     for(size_t i=0;i<g_mod_count;i++) assert(!strcmp(names[i],g_mod_names[i]));
-    puts("OK: FX30 menu order, language, extension targets and manifest identity");
+    /* Legacy registry may have applied the startup locale before registration. */
+    assert(resolve_page(&fx_pages[6])->components[0].kind==PILOT_UI_COMP_TEXT);
+    strcpy(g_mod_names[g_mod_count],"pilot_sdb.so");
+    g_mod_enabled[g_mod_count++]=1;
+    PilotUiOption localized[]={
+        {.label="远程 Shell",.kind=PILOT_UI_OPT_BOOL},
+        {.label="调试模块执行",.kind=PILOT_UI_OPT_BOOL},
+        {.label="远程重启",.kind=PILOT_UI_OPT_BOOL},
+        {.label="WiFi 配置",.kind=PILOT_UI_OPT_ENUM},
+        {.label="重启相机",.kind=PILOT_UI_OPT_ACTION}};
+    assert(!pilot_ui_register_options_v1("pilot_sdb.so",localized,5));
+    for(int zh=1;zh>=0;zh--) {
+        g_menu_lang=zh?PILOT_LANG_ZH:PILOT_LANG_EN;
+        const PilotUiPage *wifi=resolve_page(&fx_pages[6]);
+        for(size_t j=0;j<5;j++) {
+            assert(wifi->components[j].kind==PILOT_UI_COMP_TOGGLE);
+            assert(fx_find(&fx_groups[6].rows[j],g_mod_count-1)==&localized[j]);
+        }
+    }
+    localized[0].label="Unknown";
+    assert(resolve_page(&fx_pages[6])->components[0].kind==PILOT_UI_COMP_TEXT);
+    puts("OK: localized wireless rows and unknown-label refusal");
+    puts("OK: ten groups, mixed owners, shared ADC14, picker, reset, language and extension targets");
 }

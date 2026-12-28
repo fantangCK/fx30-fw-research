@@ -1,55 +1,178 @@
-/* Only the view is sorted. Module indices remain manifest indices. */
-static int fx30_extension(const char *name)
+/* FX30: the view never changes manifest order or copies registered options. */
+enum { FX_SETTINGS=9, FX_MANAGE=10, FX_GROUPS=10, FX_ROWS=7 };
+_Static_assert(PILOT_LIST_ITEMS_MAX >= FX_GROUPS,"Pilot list too small");
+typedef struct { const char *en,*zh,*module,*key; } FxRow;
+typedef struct { const char *en,*zh; FxRow rows[FX_ROWS]; } FxGroup;
+#define FX_OPT(en,zh,m,k) {en,zh,"pilot_" #m ".so",k}
+#define FX_WAIT(en,zh) {en,zh,NULL,NULL}
+static const FxGroup fx_groups[FX_GROUPS]={
+    {"01  Video Settings","01  视频设置",{
+        FX_OPT("Video Mode","视频模式",videomodel,"Video Mode"),
+        FX_OPT("Remember Video Mode","记住视频模式",videomodel,"Remember Video Mode"),
+        FX_OPT("Auto Restore","自动恢复",videomodel,"Auto Restore"),
+        FX_OPT("Reset Video Mode","重置视频模式",videomodel,"Video Mode")}},
+    {"02  Creative Looks","02  创意外观",{
+        FX_OPT("Creative Look","创意外观",looks,"Creative Look"),
+        FX_OPT("Check Look State","检查外观状态",looks,"Check Look State"),
+        FX_OPT("Restore Original","恢复原厂",looks,"Restore Original Look")}},
+    {"03  Monitoring","03  监看工具",{
+        FX_WAIT("Waveform","波形图"), FX_WAIT("RGB Parade","RGB 分量波形"),
+        FX_WAIT("Histogram","直方图"), FX_WAIT("False Color","伪色"),
+        FX_WAIT("Frame Guides","构图参考线"), FX_WAIT("LCD Calibration","液晶屏校色"),
+        FX_OPT("Temperature Display","温度显示",checks,"Temperature Display")}},
+    {"04  Photography","04  照片功能",{
+        FX_WAIT("Pre-Capture","预拍摄"), FX_WAIT("Pre-Capture Duration","预拍摄时长"),
+        FX_OPT("ADC14 Status","ADC14 状态",checks,"ADC14 Selector Status")}},
+    {"05  Playback and Display","05  回放与显示",{
+        FX_OPT("3:2 Playback","3:2 回放",playback,"3:2 Playback"),
+        FX_OPT("Playback Status","回放状态",playback,"Playback Status"),
+        FX_WAIT("Display Recovery","显示恢复")}},
+    {"06  Cooling","06  散热管理",{
+        FX_OPT("Fan Policy","风扇策略",fan,"Still Fan"),
+        FX_OPT("Sensor Temperature","传感器温度",checks,"Sensor Temperature"), FX_WAIT("Body Temperature","机身温度"),
+        FX_OPT("Battery Temperature","电池温度",checks,"Battery Temperature"), FX_OPT("Peak Temperature","峰值温度",checks,"Sampled Peak")}},
+    {"07  Wireless Debug","07  无线调试",{
+        FX_OPT("Remote Shell","远程 Shell",sdb,"Remote Shell"),
+        FX_OPT("Debug Exec","调试执行",sdb,"Debug Exec"),
+        FX_OPT("Remote Reboot","远程重启",sdb,"Remote Reboot"),
+        FX_OPT("Wi-Fi Configuration","Wi-Fi 配置",sdb,"WiFi Configuration"),
+        FX_OPT("Restart Camera","重启相机",sdb,"Restart Camera")}},
+    {"08  System Diagnostics","08  系统诊断",{
+        FX_OPT("Video Pipeline","视频管线",videomodel,"Video Pipeline"), FX_OPT("Encoder Status","编码器状态",videomodel,"Encoder Status"),
+        FX_OPT("Sensor Status","传感器状态",checks,"Sensor Status"), FX_OPT("ADC14 Status","ADC14 状态",checks,"ADC14 Selector Status"),
+        FX_OPT("CP Communication","CP 通信",checks,"CP UIPC Bridge"),
+        FX_OPT("LCD Calibration Table","液晶屏校色表",checks,"LCD Calibration Table"),
+        FX_OPT("Export Logs","导出日志",menu_ui,"Export Logs")}},
+    {"09  Extensions","09  扩展功能",{
+        FX_OPT("RAW File Type","RAW 文件类型",raw,NULL),
+        FX_OPT("Continuous Shooting","连拍",burst,NULL)}},
+    {"10  Pilot Settings","10  Pilot 设置",{
+        FX_OPT("Language","语言",menu_ui,"Language"), FX_OPT("Startup Notification","启动通知",menu_ui,"Startup Notification"),
+        FX_OPT("OSD Notification","屏幕通知",menu_ui,"OSD Notification"), FX_WAIT("Module Management","模块管理"),
+        FX_OPT("Reset Settings","重置设置",menu_ui,"Reset Settings"),
+        FX_WAIT("About Pilot","关于 Pilot")}},
+};
+#undef FX_OPT
+#undef FX_WAIT
+static PilotUiPage fx_pages[FX_GROUPS+1];
+static PilotUiComponent fx_rows[FX_GROUPS+1][PILOT_LIST_ITEMS_MAX];
+static void format_option_list_value(char *,size_t,const char *,const PilotUiOption *);
+static size_t fx_owner(const char *module)
 {
-    return !strcmp(name,"pilot_raw.so") || !strcmp(name,"pilot_burst.so") ||
-           !strcmp(name,"pilot_fan.so");
+    for(size_t i=0;module && i<g_mod_count && i+1<PILOT_LIST_ITEMS_MAX;i++)
+        if(!strcmp(module,g_mod_names[i])) return i;
+    return SIZE_MAX;
 }
-static int fx30_rank(const char *name)
+static PilotUiOption *fx_find(const FxRow *row,size_t owner)
 {
-    if (!strcmp(name,"pilot_videomodel.so")) return 0;
-    if (!strcmp(name,"pilot_looks.so")) return 1;
-    if (!strcmp(name,"pilot_checks.so")) return 3;
-    if (!strcmp(name,"pilot_menu_ui.so")) return 4;
-    return 2;
+    if(owner>=g_mod_count || !row->key) return NULL;
+    if(!strcmp(row->module,"pilot_menu_ui.so")) {
+        if(!strcmp(row->key,"Export Logs")) return &fx_export;
+        if(!strcmp(row->key,"Language")) return &g_menu_ui_options[0];
+        for(size_t i=0;i<3;i++) if(!strcmp(row->key,fx_prefs[i].label)) return &fx_prefs[i];
+        return NULL;
+    }
+    PilotModOptReg *reg=find_module_opt_reg(row->module);
+    if(reg && reg->options) for(size_t k=0;k<reg->count;k++) {
+        PilotUiOption *opt=&reg->options[k];
+        if(!opt->label || opt->kind==PILOT_UI_OPT_SUBMENU) continue;
+        /* SDB's legacy registration fallback stores the startup language. */
+        const char *key=opt->label;
+        if(!strcmp(row->module,"pilot_sdb.so")) key=fx30_menu_text(row->module,key,0);
+        if(!strcmp(row->key,key)) return opt;
+    }
+    return NULL;
+}
+/* Match primary categories, leaving auxiliary modules in manifest order.
+ * A visible position is never a module index, including on Back. */
+static size_t fx_manage_row[PILOT_LIST_ITEMS_MAX];
+static size_t fx_manage_rank(const char *name)
+{
+    static const char *const order[]={
+        "pilot_videomodel.so","pilot_looks.so","pilot_playback.so","pilot_fan.so",
+        "pilot_sdb.so","pilot_checks.so","pilot_raw.so","pilot_burst.so","pilot_menu_ui.so"
+    };
+    size_t rank=0;
+    while(rank<sizeof order/sizeof *order && strcmp(name,order[rank])) ++rank;
+    return rank;
+}
+static const PilotUiPage *fx_build(void *user)
+{
+    size_t id=(uintptr_t)user;
+    if(id>FX_MANAGE) return &g_pilot_root_page;
+    int zh=g_menu_lang==PILOT_LANG_ZH;
+    PilotUiPage *page=&fx_pages[id];
+    size_t n=0;
+    if(id==FX_MANAGE) {
+        page->title=zh?"模块管理":"Module Management";
+        size_t owners[PILOT_LIST_ITEMS_MAX];
+        for(;n<g_mod_count && n+1<PILOT_LIST_ITEMS_MAX;n++) {
+            size_t pos=n,rank=fx_manage_rank(g_mod_names[n]);
+            while(pos && fx_manage_rank(g_mod_names[owners[pos-1]])>rank) {
+                owners[pos]=owners[pos-1];
+                --pos;
+            }
+            owners[pos]=n;
+        }
+        for(size_t i=0;i<n;i++) {
+            size_t owner=owners[i];
+            fx_manage_row[owner]=i;
+            PilotModOptReg *reg=find_module_opt_reg(g_mod_names[owner]);
+            int full=reg && reg->count && !strcmp(g_mod_names[owner],"pilot_checks.so");
+            fx_rows[id][i]=(PilotUiComponent){.kind=PILOT_UI_COMP_SUBMENU,.label=g_mod_list_labels[owner],
+                .value=g_mod_enabled[owner]?ui_str()->toggle_on:ui_str()->toggle_off,
+                .target_page=full?&g_mod_opt_pages[owner]:&g_modules_detail_pages[owner]};
+        }
+    } else {
+        const FxGroup *group=&fx_groups[id];
+        page->title=zh?group->zh:group->en;
+        for(;n<FX_ROWS && group->rows[n].en;n++) {
+            const FxRow *r=&group->rows[n];
+            size_t owner=fx_owner(r->module);
+            PilotUiComponent *c=&fx_rows[id][n];
+            *c=(PilotUiComponent){.kind=PILOT_UI_COMP_TEXT,.label=zh?r->zh:r->en,.value=zh?"不可用":"N/A"};
+            if(id==FX_SETTINGS && n==3) c->target_page=&fx_pages[FX_MANAGE];
+            else if(id==FX_SETTINGS && n==5) c->target_page=&g_pilot_version_page;
+            else if(owner<g_mod_count && !r->key) c->target_page=&g_modules_detail_pages[owner];
+            if(c->target_page) {
+                c->kind=PILOT_UI_COMP_SUBMENU;
+                c->value=owner<g_mod_count?(g_mod_enabled[owner]?ui_str()->toggle_on:ui_str()->toggle_off):NULL;
+                continue;
+            }
+            PilotUiOption *opt=fx_find(r,owner);
+            if(!opt) continue;
+            c->kind=PILOT_UI_COMP_TOGGLE;
+            if(id==0 && n==3) { c->value=zh?"标准模式":"Standard"; continue; }
+            format_option_list_value(g_mod_opt_values[owner][n],sizeof g_mod_opt_values[owner][n],r->module,opt);
+            c->value=g_mod_opt_values[owner][n];
+        }
+    }
+    page->component_count=n;
+    return page;
 }
 static size_t fx30_sort_root(size_t count)
 {
-    size_t visible=1;
-    int grouped=0;
-    for(size_t i=0;i+1<count;i++)
-        if (!strcmp(g_mod_names[i],"pilot_menu_ui.so") &&
-            g_root_components[i+1].target_page==&g_mod_opt_pages[i]) grouped=1;
-    PilotUiComponent rows[PILOT_LIST_ITEMS_MAX];
-    for(int rank=0;rank<=4;rank++) {
-        for(size_t i=0;i+1<count;i++) {
-            const char *name=g_mod_names[i];
-            if (fx30_rank(name)!=rank || !strcmp(name,"pilot_fwverify.so") ||
-                !strcmp(name,"pilot_cardspeed.so")) continue;
-            if (grouped && fx30_extension(name) &&
-                g_root_components[i+1].target_page==&g_modules_detail_pages[i]) continue;
-            rows[visible++]=g_root_components[i+1];
-        }
+    (void)count;
+    for(size_t i=0;i<=FX_MANAGE;i++) {
+        fx_pages[i]=(PilotUiPage){.kind=PILOT_UI_PAGE_LIST,.components=fx_rows[i],
+            .build_dynamic=fx_build,.user_data=(void *)(uintptr_t)i};
+        if(i<FX_GROUPS) g_root_components[i]=(PilotUiComponent){.kind=PILOT_UI_COMP_SUBMENU,
+            .label=g_menu_lang==PILOT_LANG_ZH?fx_groups[i].zh:fx_groups[i].en,.target_page=&fx_pages[i]};
     }
-    for(size_t i=1;i<visible;i++) g_root_components[i]=rows[i];
-    return visible;
+    return FX_GROUPS;
+}
+static int fx_category(const PilotUiPage *page)
+{
+    return page && page->build_dynamic==fx_build;
 }
 static void fx30_update_value(size_t idx,const char *value)
 {
-    const PilotUiPage *pages[]={&g_pilot_root_page,g_active_page};
-    for(size_t p=0;p<2;p++) {
-        PilotUiPage const *page=pages[p];
-        if (!page || (p && page==pages[0])) continue;
-        PilotUiComponent *rows=g_root_components;
-        if (p) {
-            size_t owner=(size_t)(uintptr_t)page->user_data;
-            if (owner>=g_mod_count || page!=&g_mod_opt_pages[owner]) continue;
-            rows=g_mod_opt_comps[owner];
-        }
-        for(size_t r=0;r<page->component_count;r++) {
-            if (rows[r].target_page!=&g_modules_detail_pages[idx] &&
-                rows[r].target_page!=&g_mod_opt_pages[idx]) continue;
-            rows[r].value=value;
-            if (page==g_active_page) g_list_val_strings[r]=value;
-        }
-    }
+    if(!g_active_page || idx>=g_mod_count) return;
+    PilotUiComponent *rows=NULL;
+    if(fx_category(g_active_page)) rows=fx_rows[(uintptr_t)g_active_page->user_data];
+    else if(g_active_page==&g_mod_opt_pages[idx]) rows=g_mod_opt_comps[idx];
+    if(!rows) return;
+    for(size_t r=0;r<g_active_page->component_count;r++)
+        if(rows[r].target_page==&g_modules_detail_pages[idx] || rows[r].target_page==&g_mod_opt_pages[idx])
+            rows[r].value=g_list_val_strings[r]=value;
 }

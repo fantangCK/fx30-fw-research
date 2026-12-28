@@ -78,44 +78,51 @@ PilotStatus pilot_ui_set_rid_override_v1(uint32_t rid, const char *text)
     return PILOT_STATUS_OK;
 }
 
+/* BEGIN FX30 CL */
 #include "menu_cl_labels.inc"
+
+static int pilot_cl_display_pack(void)
+{
+    typedef int (*current_fn)(void);
+    static current_fn current;
+    current_fn fn = __atomic_load_n(&current, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (current_fn)dlsym(RTLD_DEFAULT, "pilot_cl_current_v1");
+        if (!fn) return 0; /* menu loads before looks */
+        __atomic_store_n(&current, fn, __ATOMIC_RELEASE);
+    }
+    return fn();
+}
 
 static void pilot_set_string_cstr_hook(void *sprite, const char *text)
 {
-    const char *out = text;
-    if (!g_cl_current)
-        g_cl_current = (pilot_cl_current_fn)dlsym(
-            RTLD_DEFAULT, "pilot_cl_current_v1");
-    if (g_cl_current && text) {
-        int pack = g_cl_current();
-        const char *label = pilot_cl_matrix_text(text, pack);
-        if (label && label[0]) {
-            out = label;
-            char line[128];
-            snprintf(line, sizeof line,
-                     "PILOT_CL_NATIVE_TEXT stock=%s pack=%d replacement=%s",
-                     text, pack, label);
-            ui_log(line);
-        }
+    int pack = pilot_cl_display_pack();
+    const char *label = pilot_cl_matrix_text(text, pack);
+    if (label) {
+        char line[128];
+        snprintf(line, sizeof line, "PILOT_CL_NATIVE_TEXT stock=%s pack=%d replacement=%s",
+                 text, pack, label);
+        ui_log(line);
     }
-    if (g_orig_set_string_cstr)
-        g_orig_set_string_cstr(sprite, out ? out : "");
+    if (g_orig_set_string_cstr) g_orig_set_string_cstr(sprite, label ? label : text);
 }
+
+static int pilot_cl_render_rid(void *sprite, uint32_t rid)
+{
+    int pack = pilot_cl_display_pack();
+    const char *label = pilot_cl_matrix_label(rid, pack);
+    if (!label || !g_orig_set_string_cstr) return 0;
+    char line[128];
+    snprintf(line, sizeof line, "PILOT_CL_NATIVE_RID rid=0x%x pack=%d replacement=%s", rid, pack, label);
+    ui_log(line);
+    g_orig_set_string_cstr(sprite, label);
+    return 1;
+}
+/* END FX30 CL */
 
 static void pilot_set_string_rid_hook(void *sprite, uint32_t rid)
 {
-    if (!g_cl_current)
-        g_cl_current = (pilot_cl_current_fn)dlsym(RTLD_DEFAULT, "pilot_cl_current_v1");
-    if (g_cl_current) {
-        const char *label = pilot_cl_matrix_label(rid, g_cl_current());
-        if (label) {
-            char line[112];
-            snprintf(line, sizeof line, "PILOT_CL_NATIVE_RID rid=0x%x replacement=%s", rid, label);
-            ui_log(line);
-            if (g_orig_set_string_cstr) g_orig_set_string_cstr(sprite, label);
-            return;
-        }
-    }
+    if (pilot_cl_render_rid(sprite, rid)) return;
 #ifdef APPFW_ACC_SLOT_FN_LIST
     if (g_orig_set_string_cstr && fn_render_label(sprite, rid)) return;
 #endif

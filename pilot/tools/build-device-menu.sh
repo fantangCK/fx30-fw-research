@@ -24,7 +24,7 @@ s=s.replace(decl,'static const char *fx30_menu_text(const char *, const char *, 
 anchor='    format_list_label_truncated(g_mod_list_labels[i],'
 assert s.count(anchor)==1
 s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } labels[]={
-        {"pilot_menu_ui.so","Extensions","扩展功能"},
+        {"pilot_menu_ui.so","Pilot Settings","Pilot 设置"},
         {"pilot_checks.so","System Diagnostics","系统诊断"},
         {"pilot_raw.so","RAW File Type","RAW 文件类型"},
         {"pilot_fan.so","Fan Control","风扇控制"},

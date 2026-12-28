@@ -18,7 +18,8 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_videomodel.so") &&
         strcmp(module,"pilot_playback.so"))) return value;
     static const struct { const char *en, *cn; } entries[] = {
-        {"Burst Cooling","连拍散热"}, {"Read only","只读"},
+        {"Still Fan","静态拍摄风扇"},
+        {"Fan Policy","风扇策略"}, {"Read Fan Policy","读取风扇策略"},
         {"Sony Fan Policy","原厂风扇策略"},
         {"Auto","自动"}, {"Minimum","最低"}, {"Off in Rec","录制时关闭"}, {"Always Off","始终关闭"},
         {"Standard","标准模式"}, {"4K Open Gate","4K OpenGate"},
@@ -37,6 +38,7 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
         {"Wi-Fi Log Start / Stop","启动或停止 Wi-Fi 日志"},
         {"Wi-Fi Log Status","Wi-Fi 日志状态"}, {"LCD Calibration Table","液晶屏校色表"},
         {"Next Thermal Zone","下一温区"}, {"Sampled Peak","采样峰值"},
+        {"Live View Temperature","实时取景温度"},
         {"SDB Diagnostics","SDB 诊断"}, {"Temperature (Highest Zone)","最高温区温度"},
         {"RAW Menu Slot","RAW 菜单槽位"}, {"ADC14 Selector Status","ADC14 选择器状态"},
         {"CP UIPC Bridge","CP UIPC 通信状态"}, {"Check","检查"}, {"Read","读取"},
@@ -76,6 +78,12 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
     PilotOptionText text=pilot_option_text(module,opt);
     int zh=g_menu_lang==PILOT_LANG_ZH;
     text.label=fx30_menu_text(module,text.label,zh);
+    if(zh && opt && opt->label && module && !strcmp(module,"pilot_menu_ui.so")) {
+        static const char *const reset[]={"取消","仅重置界面"};
+        if(!strcmp(opt->label,"Reset Settings")) { text.label="重置设置"; text.choices=reset; }
+        if(!strcmp(opt->label,"Startup Notification")) text.label="启动通知";
+        if(!strcmp(opt->label,"OSD Notification")) text.label="屏幕通知";
+    }
     if (module && !strcmp(module,"pilot_sdb.so") && opt && opt->kind==PILOT_UI_OPT_ENUM &&
         option_text_matches(opt->label,"WiFi Configuration","WiFi 配置")) {
         static const char *const en[]={"Default","Force wifi.conf","System Wi-Fi only"};

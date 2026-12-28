@@ -14,6 +14,8 @@ int main(void) {
         g_menu_lang=zh?PILOT_LANG_ZH:PILOT_LANG_EN;
         static const char *const wifi[]={"默认","强制使用 wifi.conf","仅使用系统 Wi-Fi"};
         PilotUiOption sdb={.kind=PILOT_UI_OPT_ENUM,.label="WiFi 配置",.choices=wifi,.choice_count=3};
+        assert(!strcmp(fx30_menu_text("pilot_checks.so","Live View Temperature",zh),
+                       zh?"实时取景温度":"Live View Temperature"));
         PilotOptionText w=fx30_option_text("pilot_sdb.so",&sdb);
         assert(!strcmp(w.label,zh?"WiFi 配置":"WiFi Configuration"));
         assert(!strcmp(w.choices[2],zh?"仅使用系统 Wi-Fi":"System Wi-Fi only"));
