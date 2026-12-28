@@ -97,25 +97,12 @@ def command_plan(_args):
     return 0
 
 
-def command_raw_plan(_args):
-    print("RAW settings menu visibility status:")
-    print("  A QEMU-verified 15-byte v2 appFw patch exists (three slots: 0x387/0x38d/0x393).")
-    print("  Use qemu/kit/overlay/tools/patch-appfw-rawmenu.py or tools/patch_appfw_rawmenu.py offline.")
-    print("  QEMU verified menu visibility and lossless selection; capture remains unverified.")
-    print("  PDT RAW type injection is a separate route and does not require this menu patch.")
-    print("  No camera deployment is exposed for this feature; firmware deployment requires WBI cleanup.")
-    return 0
-
-
 def build_parser():
     parser = argparse.ArgumentParser(description="Offline appFw burst-menu patch helper")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("plan", help="print the high-risk injection chain and current scope")
     p.set_defaults(func=command_plan)
-
-    p = sub.add_parser("raw-plan", help="print RAW menu visibility research status")
-    p.set_defaults(func=command_raw_plan)
 
     p = sub.add_parser("inspect", help="inspect a local appFw.so")
     p.add_argument("input")

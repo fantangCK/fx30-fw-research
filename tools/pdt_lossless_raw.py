@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""FX30 PDT lossless RAW experiment tool.
+"""FX30 PDT probe and full-snapshot restore tool.
+
+The dedicated RAW-format write commands were retired: RAW file type and
+ADC14 bit depth are handled by the RAMFX/Pilot paths instead. This tool
+keeps the read-only probe and the generic snapshot restore.
 
 Writes the BK4/PDT settings container only. It does not modify firmware
 partitions and does not use FORMAT or FIRMUP commands.
@@ -17,7 +21,6 @@ from pdt_common import (
     fail,
     ok,
     open_checked_session,
-    patch_offsets,
     print_cold_boot_steps,
     read_pdt,
     read_pdt_status,
@@ -26,7 +29,6 @@ from pdt_common import (
     validate_blob,
     warn,
     write_and_verify,
-    write_mem_and_verify,
 )
 
 # QEMU oracle 实验（docs/pdt.md）测定：原厂菜单 setter 选中无损压缩时
@@ -34,7 +36,6 @@ from pdt_common import (
 # 4 字节数组 0x913a4-7（BKID 0x2cf01d4）保持不动——6.00 阴性根因即写错目标。
 SINGLETON_TARGET_OFFSET = 0x913A2
 TARGET_ARRAY_OFFSETS = range(0x913A4, 0x913A8)
-ACTIVE_TARGET_OFFSET = SINGLETON_TARGET_OFFSET
 
 
 def target_bytes(blob):
@@ -73,57 +74,6 @@ def command_probe(_args):
         return 0
 
 
-def target_offsets(all_slots):
-    # oracle: 写入集=单值; --all-slots 时附加数组槽做对照写入(可选实验)
-    return [SINGLETON_TARGET_OFFSET] + (list(TARGET_ARRAY_OFFSETS) if all_slots else [])
-
-
-def command_write(args, value):
-    if value == 0x01:
-        warn(translate('oracle 修正：目标为单值 0x913a2（6.00 写数组属目标错误）。无损压缩已实机验证出片。'))
-    elif value == 0x00:
-        warn(translate('无压缩为实验项：oracle 只测定了无损写入位置，0x00 取自同一解码表。实机出片待验证。'))
-    with open_checked_session(write_mode=True) as (pmca, dev):
-        step("Reading live mem1 PDT before write.")
-        before = read_pdt(pmca, dev, from_memory=True)
-        validate_blob(before)
-        save_snapshot(before, "before")
-        print_target_state(before, "before")
-
-        offsets = target_offsets(args.all_slots)
-        patched, changes = patch_offsets(before, [(off, value) for off in offsets])
-        if not changes:
-            ok(f"Target already is {value:02x}. No write needed.")
-            return 0
-
-        step("Planned byte changes:")
-        for off, old, new in changes:
-            print(f"  0x{off:06X}: 0x{old:02X} -> 0x{new:02X}", flush=True)
-
-        if args.dry_run:
-            warn("Dry-run only. Nothing was written.")
-            return 0
-
-        if not args.yes:
-            raise RuntimeError(translate('写入需要显式添加 --yes。先使用 --dry-run 检查差异。'))
-
-        if getattr(args, "mem_only", False):
-            after, success = write_mem_and_verify(pmca, dev, before, patched, changes, offsets)
-        else:
-            after, success = write_and_verify(pmca, dev, before, patched, changes, offsets)
-        print_target_state(after, "after")
-        if not success:
-            return 2
-
-        ok("Write sequence completed")
-        if getattr(args, "mem_only", False):
-            print(translate('  纯内存写入完成：未保存 flash，冷启动自动复原。'), flush=True)
-            print(translate('  拍摄前不得冷启动；如需 ADC14，在同一阶段完成 CP 强制后再拍。'), flush=True)
-        else:
-            print_cold_boot_steps(translate('单拍一张 RAW 照片，再用 ExifTool 检查 ARW 元数据。'))
-        return 0
-
-
 def command_restore(args):
     path = Path(args.file).expanduser().resolve()
     if not path.is_file():
@@ -158,7 +108,7 @@ def command_restore(args):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="FX30 PDT lossless RAW experiment. Firmware is not modified."
+        description="FX30 PDT probe and snapshot restore. Firmware is not modified."
     )
     parser.add_argument("--pmca", help="path to Sony-PMCA-RE source tree")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -168,30 +118,6 @@ def build_parser():
 
     p = sub.add_parser("probe", help="read-only session check and mem1 PDT snapshot")
     p.set_defaults(func=command_probe)
-
-    for name, value, help_text in [
-        ("write-lossless", 0x01, "write lossless compressed RAW type (verified on device)"),
-        ("write-uncompressed", 0x00, "write uncompressed RAW type (experimental)"),
-        ("write-compressed", 0x05, "restore compressed RAW type"),
-    ]:
-        p = sub.add_parser(name, help=help_text)
-        p.add_argument("--dry-run", action="store_true", help="show changes without writing")
-        p.add_argument("--yes", action="store_true", help="confirm PDT write")
-        p.add_argument(
-            "--all-slots",
-            action="store_true",
-            help="write all four setting-array slots instead of index0 only",
-        )
-        p.set_defaults(func=lambda args, value=value: command_write(args, value))
-
-    for name, value, help_text in [
-        ("write-lossless-mem", 0x01, "RAM-only lossless RAW (no flash save, cold boot reverts)"),
-        ("write-uncompressed-mem", 0x00, "RAM-only uncompressed RAW (no flash save, experimental)"),
-    ]:
-        p = sub.add_parser(name, help=help_text)
-        p.add_argument("--dry-run", action="store_true", help="show changes without writing")
-        p.add_argument("--yes", action="store_true", help="confirm memory-only write")
-        p.set_defaults(func=lambda args, value=value: command_write(args, value), mem_only=True)
 
     p = sub.add_parser("restore", help="restore a full PDT snapshot")
     p.add_argument("file", help="snapshot .bin file")
