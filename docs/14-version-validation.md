@@ -81,7 +81,7 @@ PDT 写入后按脚本提示断开 USB、取出电池至少 30 秒、重新开�
 5. 当前尚无菜单联动的系数写入或恢复。将来接通时，逐次验 Stock → FL2–FL3 → Fuji → Leica → Stock，分别检查两份系数与索引的读回、异常回滚和切包后实际读取。恢复名称和恢复系数各需证据。重启清除临时 QEMU RAM 改动。
 6. 真机成像先做原厂基线，再验证单槽写入和恢复。固定光源、曝光、白平衡、格式和解码路径，拍原厂、应用、恢复三段色卡。完整滤镜包的 Gamma 和 Chroma 写入分别验收。现有 QEMU 系数读回不能代替真机成像。
 
-细节见 [RAMFX 验收计划](../ramfx/test-plan.md)、[CL 取证与交接](../ramfx/evidence/cl1-cpapp-recon.md) 和 [RAMFX 路线图](../ramfx/RAMFX-HANDOFF.md)。
+细节见 [RAMFX 历史与证据](../ramfx/docs/ramfx-history.md)、[RAMFX 维护](12-ramfx-maintenance.md) 和 [已验证内容索引](13-tested-content-index.md)。（原 `ramfx/test-plan.md`、`ramfx/evidence/cl1-cpapp-recon.md`、`ramfx/RAMFX-HANDOFF.md` 为本地工作文档，未入库。）
 
 ## 5. 每轮验收记录
 

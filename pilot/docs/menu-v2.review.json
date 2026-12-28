@@ -3,12 +3,12 @@
   "purpose": "review_only",
   "device": "ILME-FX30 6.01",
   "pages": [
-    {"title":"视频设置", "existing":["视频模式（原厂 / Open Gate / 超采）","录制设置","回放与显示"], "planned":["视频预录制"]},
-    {"title":"监看辅助", "host_only":["亮度波形图","亮度直方图"], "planned":["伪色曝光","双斑马纹","对焦峰值增强"]},
+    {"title":"视频设置", "existing":["视频模式（原厂 / Open Gate / 超采）","录制设置","回放与显示"], "host_only":["视频预录制","USB 视频流电脑外录"]},
+    {"title":"监看辅助", "host_only":["亮度波形图","伪色曝光"]},
     {"title":"构图参考线", "host_only":["Open Gate 居中框"], "planned":["主框比例","副框比例","框线颜色","框外遮罩","中心标记","安全区域"]},
-    {"title":"照片设置", "existing":["RAW 文件类型","ADC14 联动","连拍"], "planned":["照片预拍摄"]},
-    {"title":"色彩与显示", "existing":["创意外观"], "planned":["LCD 校色"]},
-    {"title":"系统", "existing":["温度（按需读取）","风扇控制","系统诊断"], "planned":["温度常驻显示"]}
+    {"title":"照片设置", "existing":["RAW 文件类型","ADC14 联动","连拍"], "host_only":["预览帧预拍摄"]},
+    {"title":"色彩与显示", "existing":["创意外观"], "host_only":["LCD 曲线预览"]},
+    {"title":"系统", "existing":["温度（按需读取）","风扇控制","系统诊断"], "host_only":["温度日志监看"]}
   ],
   "developer_reference_only":[{"title":"外接闪光灯（外部记录，已回滚）","source":"../modules/experimental/external_flash/README.md","fields":["主闪触发","整幅同步","TTL / 预闪","菜单稳定性","EXIF"]}],
   "native_not_duplicated":["快门角度","变形反挤压"]

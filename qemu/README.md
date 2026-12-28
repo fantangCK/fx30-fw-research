@@ -2,7 +2,7 @@
 
 在 WSL2 中运行索尼 ILME-FX30 6.01 官方固件的增强套件。上游基础是 [chocotan/fx30-qemu](https://github.com/chocotan/fx30-qemu)（MIT）。
 
-完整部署和故障排除见 [`docs/qemu.md`](../docs/qemu.md)。
+完整部署和故障排除见 [`docs/5-qemu.md`](../docs/5-qemu.md)。
 
 ## 统一启动入口
 

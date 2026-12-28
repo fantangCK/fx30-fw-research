@@ -98,7 +98,7 @@ HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL �
 | raw | 原厂 RAW 文件类型联动 ADC14（用户确认真机成功）。含 RAW 的未压缩、无损压缩单拍请求 A000；连拍时拒绝该请求，不修改 Drive。其他已知组合恢复 Stock。 |
 | videomodel | Video Settings 统一管理 Open Gate 和 Oversampling；5.7K 默认允许进入（测试），仍有 Still 和回放保护；PILOT_OG57_LAB=0 关闭。 |
 | playback | 独立的 4K Open Gate 回放修复与画面设置。 |
-| fan | Sony Fan Control: Always Off. No automatic policy change. Restore Auto before disabling the module; overheating risk. |
+| fan | Still Fan On/Off (experimental): one-shot UPM fan request in Still standby only. Exposes the native Always Off row without changing the selected policy. Display reflects controller confirmation, not measured RPM. |
 | burst / cardspeed | 分别负责原厂连拍速度菜单和卡速限制。 |
 | checks | System Diagnostics：按需读取最高温区、检查 LCD 命令表及 SDB 依赖，不写屏、不启动服务。 |
 | menu_ui / fwverify | 菜单宿主和后台固件校验。 |

@@ -1,10 +1,12 @@
 # Sony FX30 固件研究与验证工具
 
-[English](README.en.md) · [文档索引](docs/README.md) · [版本验收记录](docs/version-validation.md)
+[English](README.en.md) · [文档索引](docs/0-overview.md) · [版本验收记录](docs/14-version-validation.md)
+
+本项目以 [GPL-3.0](LICENSE) 开源。
 
 这套工具用来研究 Sony ILME-FX30 的菜单和拍摄设置。我们主要测试 6.00 和 6.01，涉及固定地址的 RAMFX 实验只适用于 **6.01**。
 
-如果你想知道 FX30 能不能拍无损压缩 RAW，可以直接看[真机设置流程](docs/pdt.md)和 [ARW 样片验证方法](tools/arw/README.md)。如果你更关心某个选项为什么没出现在菜单里，可以先用 [QEMU](docs/qemu.md) 跑官方固件，整个过程无需连接相机。
+如果你想知道 FX30 能不能拍无损压缩 RAW，可以直接看[真机设置流程](docs/3-pdt.md)和 [ARW 样片验证方法](tools/arw/README.md)。如果你更关心某个选项为什么没出现在菜单里，可以先用 [QEMU](docs/5-qemu.md) 跑官方固件，整个过程无需连接相机。
 
 ## 已经验证了什么
 
@@ -13,9 +15,37 @@
 | 无损压缩 RAW | 真机样片已验证。修改 PDT 即可，无需额外打菜单补丁 | `write-compressed` 或恢复原快照 |
 | 隐藏连拍 | 真机已测试 `burst` 和 `single`。其他档位仍在实验中 | `single` 或恢复原快照 |
 | 无压缩 RAW | 仍需用真机样片核验 | `write-compressed` 或恢复原快照 |
-| RAW 菜单 | [15 字节补丁](docs/raw-menu-patch.md)已在 QEMU 中显示三种选项并可选中 | 恢复原始 appFw，真机部署前清理 WBI |
-| Open Gate | [公开工具](docs/open-gate.md)支持 6.01 的 4K 模式 | 取出电池，等待 10 秒 |
+| RAW 菜单 | [15 字节补丁](docs/6-raw-menu-patch.md)已在 QEMU 中显示三种选项并可选中 | 恢复原始 appFw，真机部署前清理 WBI |
+| Open Gate | [公开工具](docs/2-open-gate.md)支持 6.01 的 4K 模式 | 取出电池，等待 10 秒 |
 | RAMFX | QEMU 已验证 RAW、连拍和风扇策略的设置回读 | 退出前改回原值，菜单随进程退出而消失 |
+| Pilot RAW↔ADC14 | raw 模块真机已确认：RAW 文件类型联动 ADC14 selector | 模块内切回 Stock 或卸载模块 |
+
+各功能的证据等级与验收边界统一记录在 [已验证内容索引](docs/13-tested-content-index.md)。
+
+## 项目结构
+
+```text
+tools/        主机侧工具：USB 通信、PDT 快照、离线补丁、ARW 验证（索引见 tools/README.md）
+qemu/         QEMU 全系统模拟增强套件（kit/ 交互工具、start.sh、fx30-start.bat）
+ramfx/        RAMFX 原生菜单 + Creative Look 滤镜线（QEMU 验证 + 真机 MSC 分块部署）
+pilot/        Pilot 框架适配线：上游 submodule、真机框架注入/还原、FX30 模块包
+docs/         研究文档，按编号排序；0-overview.md 是总索引
+reference/    只读参考 submodules（用途与许可见文末鸣谢）
+dumps/        本机固件 dump 与快照（不入库）
+```
+
+`ramfx/` 与 `pilot/` 是两条独立演进的线：ramfx 管 QEMU 原生菜单实验和 CL 滤镜，pilot 管 Pilot 框架适配、OG/超采和运行时模块；两边不共享构建入口，互不把对方源码当实现依赖。
+
+## Pilot 线简介
+
+Pilot 是索尼相机的模块化运行时补丁框架（AP/CP 内存读写 + SD 卡模块加载）。本仓库的 pilot 线在上游基础上完成了 FX30 6.01 适配：
+
+- **上游框架**：`pilot/upstream`（[Himpq/Pilot](https://github.com/Himpq/Pilot)，GPL-3.0 submodule）。FX30 的 AP 四窗口补丁图与 CP UIPC v4 补丁图已并入上游 `targets/fx30/`。
+- **框架 DSO**：真机使用钉死 SHA-256 的 `pilot_fx30.so`（[giggity-flip/Pilot-fx30](https://github.com/giggity-flip/Pilot-fx30) `fx30-v0.1.0-pre.1` release）。`python pilot/pilot_flash.py dso-download` 下载；开发者可用 `dso-use-local` 换本地重建件。
+- **真机注入/还原**：`python pilot/pilot_flash.py`（也可从 `python fx30.py` 主菜单第 6 项进入向导）。AP 侧向 appFw.so 打四窗口 DT_INIT 挂钩、写入 `/usr/lib/pilot_fx30.so` 并清 WBI2；CP 侧按需直改 `cpapp-b.bin` 的 UIPC v4 hook。wrapper 在上游 flasher 之上增加了 FX30 身份核对、RAMFX/第三方字节检测、CP 写入顺序证据链和自动备份（状态都在 `pilot/local/`）。
+- **SD 卡模块**：`pilot/modules/` 下的 FX30 模块包——raw（RAW↔ADC14）、burst、cardspeed、videomodel（Open Gate + 超采）、playback（OG 回放修复）、looks（Creative Look 引擎）、fan、checks、fwverify、menu_ui。构建与部署见 [pilot/README.md](pilot/README.md) 和 [sd.md](pilot/sd.md)。
+
+完整移交状态、证据分级和红线见 [pilot/HANDOFF.md](pilot/HANDOFF.md)。
 
 ## 第一次运行
 
@@ -32,14 +62,14 @@ python tools/fx30_tool.py --setup-only
 python tools/fx30_tool.py --env
 ```
 
-需要英文界面时，运行 `python fx30.py --lang en`，或在主菜单选 **7** 切换语言。主菜单 **5** 管理 USB 驱动，**6** 提供 PDT 读写、快照恢复和离线补丁工具。
+需要英文界面时，运行 `python fx30.py --lang en`，或在主菜单选 **7** 切换语言。主菜单 **5** 管理 USB 驱动，**6** 提供 PDT 读写、快照恢复、离线补丁、Pilot SD 卡工具和 Pilot 固件注入向导，**8** 导入 RAMFX 真机菜单包。
 
-- 主菜单 **8** 使用 [RAMFX 正式 RAMFX 分块包](ramfx/README.md)。选 **1** 离线校验、**2** 真机导入、**3** 清理匹配的分块残留。正式包默认；debug 包仅用于诊断。
+- 主菜单 **8** 使用 [RAMFX 正式分块包](ramfx/README.md)。选 **1** 离线校验、**2** 真机导入、**3** 清理匹配的分块残留。正式包默认；debug 包仅用于诊断。
 - `python fx30.py export-ramfx <新目录>` 校验并导出完整分块包。
 
 ## 在 QEMU 里试用风扇菜单
 
-按 [QEMU 部署指南](docs/qemu.md)准备好 WSL2 和 FX30 6.01 固件。然后从仓库根目录运行下面的命令，用当前源码冷启动。旧快照和旧预编译包不会自动获得新菜单。
+按 [QEMU 部署指南](docs/5-qemu.md)准备好 WSL2 和 FX30 6.01 固件。然后从仓库根目录运行下面的命令，用当前源码冷启动。旧快照和旧预编译包不会自动获得新菜单。
 
 ```bash
 bash ramfx/start.sh --native-menu --web
@@ -47,13 +77,13 @@ bash ramfx/start.sh --native-menu --web
 
 打开[本地控制台](http://127.0.0.1:8765/)，进入 **Setup → Operation Customize → RAMFX → System → Fan Control**。从 Auto 向下依次是 Minimum、Off in Rec 和 Always Off。星号表示相机软件当前读回的策略。
 
-选择 **Always Off** 后，确认页默认停在 Cancel。关闭风扇可能导致机身过热。QEMU 能验证四档切换和取消操作，无法测量风扇转速，也无法验证真机散热效果。测试结束后请选回 Auto。详见[风扇测试记录](ramfx/evidence/fan-601.md)。
+选择 **Always Off** 后，确认页默认停在 Cancel。关闭风扇可能导致机身过热。QEMU 能验证四档切换和取消操作，无法测量风扇转速，也无法验证真机散热效果。测试结束后请选回 Auto。风扇策略的验收边界见[已验证内容索引](docs/13-tested-content-index.md)。
 
 ## 连接真机前
 
 **PDT/BK4 写入会保留到下次开机。** 请先保存本机的完整快照，再运行 `probe` 和 `--dry-run`。核对固件版本、偏移、原值和目标值后，才执行带 `--yes` 的命令。每次只改一项，读回不一致时停止操作并检查备份。
 
-只操作自己的设备。禁止使用 `0x4003 FORMAT` 和 `0x4006 FIRMUP`。离线补丁工具只生成文件。若要将修改后的固件部署到真机，必须保留原件、准备恢复方案并清理 WBI（Warm Boot Image），否则相机可能从旧快照恢复。
+只操作自己的设备。禁止使用 `0x4003 FORMAT` 和 `0x4006 FIRMUP`。离线补丁工具只生成文件。若要将修改后的固件部署到真机，必须保留原件、准备恢复方案并清理 WBI（Warm Boot Image），否则相机可能从旧快照恢复。Pilot 固件注入/还原只走 `pilot/pilot_flash.py` 封装链，不要手工调用上游 flash 分区命令。
 
 ## Windows USB 驱动
 
@@ -134,22 +164,41 @@ python tools/pdt_lossless_raw.py restore dumps/pdt_before_YYYYMMDD_HHMMSS.bin --
 python tools/pdt_lossless_raw.py restore dumps/pdt_before_YYYYMMDD_HHMMSS.bin --yes
 ```
 
-## 代码与文档
+### Pilot 框架
 
-- [主机工具](tools/)负责 USB 通信、PDT 快照、离线补丁和 ARW 验证。
-- [QEMU 套件](qemu/)提供模拟器启动脚本、浏览器控制台和按键注入。
-- [RAMFX](ramfx/README.md)负责原生菜单和 Creative Look 实验。[Pilot](pilot/)独立构建，负责 Pilot 模块、Open Gate 和超采样适配。两者不依赖对方的源码。
+```bash
+python pilot/pilot_flash.py plan        # 查看注入/还原流程
+python pilot/pilot_flash.py doctor      # 离线自检（不连相机）
+python pilot/pilot_flash.py dso-download  # 获取钉死哈希的框架 DSO
+```
+
+相机操作（`ap-prepare` → `ap-install` → `cp-install` 等）每步独立 USB 服务会话，顺序与红线见 `pilot_flash.py plan` 输出和 [pilot/HANDOFF.md](pilot/HANDOFF.md)。
+
+## 许可证
+
+本项目原创部分以 [GPL-3.0](LICENSE) 发布。以下组件衍生自 GPL 上游，按其条款保留署名：
+
+- `qemu/kit/astra_web_ui.html` 移植自 [ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public)（GPL-3.0），许可文本见 `qemu/kit/ASTRA-COPYING`。
+- `qemu/cpemu/` 与 Open Gate 相关实现基于 Arcane Lantern 的 [fx30-open-gate-test](https://github.com/ArcaneLantern/fx30-open-gate-test)（GPL-3.0-only + NOTICE 附加条款），见 `qemu/cpemu/README.md`。
+- `pilot/upstream/` 为 [Himpq/Pilot](https://github.com/Himpq/Pilot)（GPL-3.0）submodule。
 
 请自行准备合法取得的索尼固件。仓库不分发固件镜像、解包后的完整分区、机身专属数据或可直接刷写的修改版固件。个人快照请保存在本地 `dumps/` 目录。
 
-## 参考项目
+## 鸣谢
 
-`reference/` 中的 submodule 只用于溯源和对照，不直接修改：
+`reference/` 中的 submodule 只用于溯源和对照，不直接修改。本项目的 QEMU、Pilot、OG 与真机工具链建立在以下工作之上：
 
-- `reference/fx30-senser-map`：FX30 服务通道、PDT、连拍和 Open Gate 实测资料
-- `reference/fx30_fw`：FX30 6.01 固件解包和静态功能普查
-- `reference/Sony-PMCA-RE`：Senser 认证、USB 协议和 backup 结构
-- `reference/fx30-open-gate-test`：Open Gate RAM patch kit
-- `reference/fx30-qemu`：FX30 QEMU 上游基础
-- `reference/wildcard`：a6700 RAM 菜单与功能切换参考
-- `reference/ZVE10-Plugin`：第一代 ZV-E10 的机背 LCD 实时校色，支持按亮度档独立调整 11 位显示曲线、原色对比和 S-Log 监看 LUT。校色仅作用于机背显示。 [校色源码](https://github.com/nolan2628/ZVE10-Plugin/blob/07512df60e9c1f2a5ef437fa505661b7800c5eef/src/zvp_color_cal.c)
+| 项目 | 用途 | 许可 |
+|---|---|---|
+| [chocotan/fx30-qemu](https://github.com/chocotan/fx30-qemu) | QEMU 全系统模拟上游基础 | MIT |
+| [ArcaneLantern/fx30-open-gate-test](https://github.com/ArcaneLantern/fx30-open-gate-test) | Open Gate RAM patch kit；本项目 OG 实现与 `qemu/cpemu` 基于其工作 | GPL-3.0-only（附加条款见其 NOTICE） |
+| [Himpq/Pilot](https://github.com/Himpq/Pilot) | Pilot 运行时补丁框架上游；FX30 DSO 发布件来自 [giggity-flip/Pilot-fx30](https://github.com/giggity-flip/Pilot-fx30) | GPL-3.0 |
+| [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) | Senser 认证、USB/Jiritsu 协议与 backup 结构 | MIT |
+| [t2r05/fx30-senser-map](https://github.com/t2r05/fx30-senser-map) | FX30 服务通道、PDT、连拍与 Open Gate 实测资料 | 文档 CC BY-NC-SA 4.0，工具 MIT |
+| [OlliV/fx30_fw](https://github.com/OlliV/fx30_fw) | FX30 6.01 固件解包与静态功能普查（仅作参考） | CC BY-NC-SA 4.0 |
+| [Mehanna98/Project-Wildcard-a6700](https://github.com/Mehanna98/Project-Wildcard-a6700) | a6700 RAM 菜单与功能切换参考 | GPL-3.0 |
+| [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | QEMU 网页控制台界面移植来源 | GPL-3.0 |
+| [nolan2628/ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin) | ZV-E10 机背 LCD 实时校色参考 | GPL-3.0 |
+| [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) | A7M4 自制固件研究参考 | GPL-3.0 |
+
+索尼固件及相关二进制资源版权归 Sony Group Corporation 所有，本仓库不包含也不分发任何索尼固件镜像。

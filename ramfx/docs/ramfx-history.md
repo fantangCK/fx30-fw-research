@@ -2,6 +2,8 @@
 
 以下内容为历史记录，正式构建以 `../build-camera.sh` 和 `../build-package.sh` 为准。
 
+> 注：文中 `evidence/`、`Looks-Test4.md`、`menu-investigation.md`、`RAMFX-HANDOFF.md` 等链接指向未入库的本地工作文件，仅作历史线索保留。
+
 
 ## Looks-Test4.md
 
@@ -21,7 +23,7 @@ Test 3 真机反馈为 Look Applied，切换 ST、VV 后用户仍未看到画面
 
 ## 离线核对
 
-参照 [Wildcard 切换顺序](../reference/wildcard/src/a6700_looks_pack_ram.c#L641) 和 [参数表](../reference/wildcard/src/a6700_fuji_spec.h)。FX30 原厂 CP 镜像里的 Gamma 描述符与静态、视频曲线分开校验。ST、VV 使用辅助描述符，SE 保留原厂 BW 曲线副本。BW 的 Acros 和 Mono HC 依赖 Gamma，Test 4 未启用这两项。FX30 采样的 Chroma 28、29 槽非空，离线模型保留两槽，使用 30 作为候选替代。矩阵索引不随 Chroma 改号。
+参照 [Wildcard 切换顺序](../../reference/wildcard/src/a6700_looks_pack_ram.c#L641) 和 [参数表](../../reference/wildcard/src/a6700_fuji_spec.h)。FX30 原厂 CP 镜像里的 Gamma 描述符与静态、视频曲线分开校验。ST、VV 使用辅助描述符，SE 保留原厂 BW 曲线副本。BW 的 Acros 和 Mono HC 依赖 Gamma，Test 4 未启用这两项。FX30 采样的 Chroma 28、29 槽非空，离线模型保留两槽，使用 30 作为候选替代。矩阵索引不随 Chroma 改号。
 
 以下命令使用本地原厂 CP 镜像和含 CP Chroma 页的采样目录。输出目录需为空。离线模型使用已知的原厂矩阵索引和空辅助槽，不能代替对相机实时状态的检查。
 
@@ -529,7 +531,7 @@ RAMFX 负责菜单入口与参数读回。传感器、编码器引擎与真机�
 
 ## 6. 文档/工具地图
 
-[版本交接与快速验收](../docs/version-validation.md)
+[版本交接与快速验收](../../docs/14-version-validation.md)
 
 | 文件 | 内容 |
 |---|---|
@@ -754,7 +756,7 @@ RAMFX 菜单和 hook 是 RAM-only，但 RAW/Burst 功能项调用原厂 setter�
 2. **注册和发布。** 使用固件自己的插入函数把描述符注册进非设置项红黑树。按钮和文字处理先就位，然后发布克隆的页面表，最后替换菜单表指针。GOT 写入有旧指针检查和写后读回，发生在相机应用的进程映射中。
 3. **继续使用原厂渲染和控制器。** 自定义 RID 经 `TextSprite::setString` 转为字符串，名单外的 RID 交回原处理。确认与返回由原厂列表控制器发起，钩子按当前页面和行处理 Wildcard 的动作；文字也可随功能状态更新。
 
-源码见 [菜单安装与发布](../reference/wildcard/src/a6700_og_menu_ram.c#L2376) 和 [RID 文本分派](../reference/wildcard/src/a6700_og_menu_ram.c#L2052)。
+源码见 [菜单安装与发布](../../reference/wildcard/src/a6700_og_menu_ram.c#L2376) 和 [RID 文本分派](../../reference/wildcard/src/a6700_og_menu_ram.c#L2052)。
 
 ## FX30 已有对应实现
 
@@ -765,23 +767,23 @@ RAMFX 菜单和 hook 是 RAM-only，但 RAW/Burst 功能项调用原厂 setter�
 | 发布 | 校验组头、空行、页面工厂、虚表、GOT 和原厂 RID。初始化描述符和依赖后，填入 `Operation Customize` 的空行，最后用原子存储把可见行数从 12 改为 13。 |
 | 安装时机 | 预加载模块在 `im.elf` 解析 `Application_System_Init` 时执行安装。服务模块不再依赖该事件：在运行中的 `im.elf` 内从 `/proc/self/maps` 定位 appFw，按固定偏移验证锚点并直接安装。 |
 
-当前实现见 [native-menu.c](modules/menu/native-menu.c#L621) 和 [FX30 菜单结构](menu-investigation.md)。
+当前实现见 [native-menu.c](../modules/menu/native-menu.c#L621) 和 [FX30 菜单结构](menu-investigation.md)。
 
 ## 菜单内存与功能状态
 
 - **菜单本身在 AP 进程内存。** 标签、描述符、页面工厂和按键分派随该进程的生命周期结束。FX30 的 RAW/Burst 动作调用原厂 setter，设置可能走原厂保存路径，需要单独归位并验证。
-- **Creative Look 实际成像在 CP。** Wildcard 的切包通过 DMA 改写并读回 CP 的描述符、Gamma、Chroma、Lmat 和稀疏索引。FX30 已有 Lmat 和索引证据，切包的上机验证还需要 FX30 自身活动槽、数据及刷新时机。QEMU 中显示新标签或读回系数只覆盖各自的验证点。[Wildcard 色彩引擎](../reference/wildcard/src/a6700_looks_pack_ram.c#L641) · [FX30 色彩取证](evidence/cl1-cpapp-recon.md)
+- **Creative Look 实际成像在 CP。** Wildcard 的切包通过 DMA 改写并读回 CP 的描述符、Gamma、Chroma、Lmat 和稀疏索引。FX30 已有 Lmat 和索引证据，切包的上机验证还需要 FX30 自身活动槽、数据及刷新时机。QEMU 中显示新标签或读回系数只覆盖各自的验证点。[Wildcard 色彩引擎](../../reference/wildcard/src/a6700_looks_pack_ram.c#L641) · [FX30 色彩取证](evidence/cl1-cpapp-recon.md)
 - **OG/超采分别验收。** RAMFX 的菜单和 AP 参数读回属于本线，录制引擎和样片按独立 Pilot 记录验收。[RAMFX 交接](RAMFX-HANDOFF.md)
 
 ## 真机入口查证
 
-- **同机型、同固件已有一次性 USB 服务载荷实证。** 上游记录核对了 FX30 6.01 的固件版本和历史实机执行。公开 Open Gate 套件另有 6.01 实拍记录。服务会话会暂存文件，完成后清理，记录中的功能补丁作用于 RAM。[FX30 上游取证](../reference/fx30-qemu/report/2026-11-04-fx30-libjit-wbi/README.md) · [6.01 真机测试](https://github.com/ArcaneLantern/fx30-open-gate-test/issues/24)
+- **同机型、同固件已有一次性 USB 服务载荷实证。** 上游记录核对了 FX30 6.01 的固件版本和历史实机执行。公开 Open Gate 套件另有 6.01 实拍记录。服务会话会暂存文件，完成后清理，记录中的功能补丁作用于 RAM。[FX30 上游取证](../../reference/fx30-qemu/report/2026-11-04-fx30-libjit-wbi/README.md) · [6.01 真机测试](https://github.com/ArcaneLantern/fx30-open-gate-test/issues/24)
 - **服务载荷已实现晚期装入与驻留。** 构造器校验进程名、appFw 映射和固定锚点；安装前先对自身路径再次 `dlopen`，成功安装后再取得 `RTLD_NODELETE` 引用。外层服务加载器随后的一次 `dlclose` 不再决定菜单回调寿命。
 - **暖启动是独立变量。** FX30 上游记录显示 WBI 中包含旧 AP 页面。即使进程或设备重启，也要用实际映射和模块自身日志确认新模块已被消费。ZV-E10 已有因暖启动恢复而跳过预加载的公开个案，该机的结论只作旁证。[ZV-E10 暖启动个案](https://github.com/nolan2628/ZVE10-Plugin/issues/5)
 
 ## 真机首轮验证
 
-**当前交付状态。** [ramfx-menu.so](prebuilt/fx30-6.01/ramfx-menu.so) 已是服务模式载荷，SHA-256 `5688d31cabc6f41e9521326eb39bb1db777afad2c0c078fcd19140f7fcb1936e`，38024 字节，所需 GLIBC 符号版本最高为 2.17。`tools/fx30_ramfx_menu.py` 复用 CT1/CT6 认证、guard、单次写入、同会话删除和结果回读；`python fx30.py load-ramfx --dry-run` 只做离线校验，真机执行必须显式 `--go --firmware-shown 6.01`。
+**当前交付状态。** [ramfx-menu.so](../prebuilt/fx30-6.01/ramfx-menu.so) 已是服务模式载荷，SHA-256 `5688d31cabc6f41e9521326eb39bb1db777afad2c0c078fcd19140f7fcb1936e`，38024 字节，所需 GLIBC 符号版本最高为 2.17。`tools/fx30_ramfx_menu.py` 复用 CT1/CT6 认证、guard、单次写入、同会话删除和结果回读；`python fx30.py load-ramfx --dry-run` 只做离线校验，真机执行必须显式 `--go --firmware-shown 6.01`。
 
 严格零 flash 写入仍不可能：服务通道必须把载荷临时写成 `/tmp/jiritsu/libJit.so`，该路径在服务分区 flash 上；runner 会在同会话删除并识别中断残留，但不能改变这次临时写入的事实。菜单、hook 和 puremem 监视线程本身都在 `im.elf` RAM 中。
 

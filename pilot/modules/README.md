@@ -9,7 +9,7 @@
 | `raw/`、`burst/`、`looks/` | RAW / ADC14、连拍、创意外观 |
 | `checks/`、`fan/`、`fwverify/`、`cardspeed/` | 状态检查、风扇、固件检查、卡速 |
 | `sdb-fx30/` | 独立调试模块，不在标准包中 |
-| [experimental/](experimental/README.md) | `features.c` 为离线计算，`contracts.h` 为未实现的结构声明；闪光灯只留参考 |
+| [experimental/](experimental/README.md) | 电脑端视频流监看、预拍和外录工具，闪光灯仅 EXIF 核对；不随设备打包 |
 | `tests/` | `bash tests/run.sh [原厂appFw.so]`；导航测试须匹配对应上游 SDK |
 | `qemu/`、`qemu-frames/` | 模拟器工具与历史本地缓存，非发布模块 |
 
@@ -18,3 +18,9 @@
 ### videomodel 迁移
 
 原 `opengate/` 改为 `videomodel/`，真机模块、SONAME、菜单注册均为 `pilot_videomodel.so`。同步更新 `modules.json`、`modules.meta.json`、`modules/pilot_videomodel/config.json`、菜单与诊断模块及校验清单，不得双加载。保留旧模式查询符号及 QEMU 专用 8.3 短文件名。换卡包之前先用旧模块显式恢复 Standard 并核对 stock；备份原卡，保留自定义 SDB、RAW 和 Looks。异常时整组恢复原模块、菜单、配置和清单。
+
+## FX30 6.01 机内实时取景温度（待真机验收）
+
+`系统诊断 → 实时取景温度` 是独立于电脑工具的机内开关。需配套构建的 `pilot_menu_ui.so` 和 `pilot_checks.so`，菜单先加载；旧菜单无接口时显示不可用。默认关，按一次启用，再按关闭。ON 表示采样已启用，不保证读数有效。只读 UPM 镜像，AD 与温度需吻合，计数变化后才显示 `UPM 38.5 C` 等文字；不将其标成已校准的 CMOS 温度。正常约 2 秒采样，异常退避至 8 秒，缓存 3.5 秒过期。原厂同一文字控件可见、Pilot 提示或 Canvas 占用时让位。不写 CP、风扇、PDT 或录制缓冲。
+
+WSL ext4 冻结 SDK：菜单基线 `da953d82…`，`test_lv_temp`、`test_checks`、菜单中英和导航测试通过，AArch64 / GLIBC 2.17。测试件 `pilot/local/lv-temp-20261228-192152/` 只含配套 SO 与 SHA256SUMS，不是整卡包。未上机。验收前先恢复 Standard，备份原卡；验证开关、提示让位、原厂取景/录制、停止清屏、休眠唤醒、WBI 与拔电冷启。设置仅在进程内，长时间停顿后重新取样，不做持久重放。异常时关开关，关机后还原配套旧菜单、诊断模块及对应清单。

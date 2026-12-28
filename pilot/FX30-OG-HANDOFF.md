@@ -48,7 +48,7 @@ evidence-graded; never upgrade a claim beyond its evidence. Read before writing 
   (`ogfile2560_hs_s_fx30_v2`, 107 sites across libmpr.so and av-cam.bin kernel memory).
 - **Reference patch engine** (verify-write-verify-rollback, QEMU-validated):
   `pilot/tools/og-engine.py`.
-- **Apply preconditions (from `docs/open-gate.md`, enforce in UX):** start in STILL mode;
+- **Apply preconditions (from `docs/2-open-gate.md`, enforce in UX):** start in STILL mode;
   XAVC S 4K 24p/25p on PAL; S&Q off; Proxy Recording off; cold boot if OG was previously
   applied; sufficient battery; do not power off or pull battery during the sequence.
 - **Gotcha: the power switch is NOT a clean reset.** It removes the image processor's
@@ -171,7 +171,7 @@ itself.
   "the mode records". Never present QEMU evidence as recording evidence.
 - mm/slab crashes: FIXED 2026-12-11 (initrd/memrsv layout collision, `INITRD_ADDR
   0x500100000` + 8 GiB DDR). If `Exception>` reappears, first check you run the fixed
-  `fx30_qemu.py` — do not auto-blame your patch. See `docs/qemu.md`.
+  `fx30_qemu.py` — do not auto-blame your patch. See `docs/5-qemu.md`.
 
 ### 2.5 Coordinate systems — the classic trap
 
@@ -255,7 +255,7 @@ itself.
 | Mutex state machine reference | `pilot/upstream/modules/video_modes/pilot_video_modes.c` ~line 2030 |
 | Menu label/UX reference | a6700 wildcard `video_mode_menu.h` |
 | Owner loader rules | `reference/fx30-open-gate-test/AGENTS.md` |
-| Apply preconditions | `docs/open-gate.md` |
+| Apply preconditions | `docs/2-open-gate.md` |
 
 ## 5. Definition of done per tier
 

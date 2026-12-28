@@ -188,7 +188,7 @@ Host 新断言先失败，修复后菜单、录制、导航、原厂描述表和
 
 `PILOT_OG57_LCD_LAB=1` 与统一版组合构建，默认关闭。固定 Patch Kit 709800d5 的 ILME-FX30-6.01.toml 将 24/25p 5.7K 定义为 3:2；menu.c 对 TALL 使用 lcd32dsq_fx30_v1。Pilot 表同源，30 个站点及 32 个守卫不与 OG57_CP、OUT、GUARDS 交叠。进入前只读核对完整守卫及 stock，LCD 在管线最后提交、退出优先恢复，保留 58/57 回放封堵，不启用 5.7K 解码或回放补丁。守卫不符拒绝进入，不清除 HDMI 守卫。
 
-WSL ext4 交叉编译、完整包解压 SHA、Host 默认及统一版通过；新增 LCD 守卫漂移、外来值、写失败回滚、30 项目标回读和恢复测试。产物 pilot/local/videomodel-lcd57/。未验证实际 LCD 刷新及成片。G 盘最后一次成功切至 5.7K，恢复门槛未满足。保留旧模块，已将缺少 FX30 标记的菜单备份至 pilot/local/sd-backups/before-videomodel-rvwaein0 并恢复与旧清单相符的菜单。待旧版显式 Standard、核对 stock 后再迁移；失败停止，保留原模块和日志。
+WSL ext4 交叉编译、完整包解压 SHA、Host 默认及统一版通过；新增 LCD 守卫漂移、外来值、写失败回滚、30 项目标回读和恢复测试。产物 pilot/local/videomodel/variants/lcd57/。未验证实际 LCD 刷新及成片。G 盘最后一次成功切至 5.7K，恢复门槛未满足。保留旧模块，已将缺少 FX30 标记的菜单备份至 pilot/local/sd-backups/before-videomodel-rvwaein0 并恢复与旧清单相符的菜单。待旧版显式 Standard、核对 stock 后再迁移；失败停止，保留原模块和日志。
 
 ## 2026-12-28 · 黄绿异常与跨表菜单保护
 
@@ -198,7 +198,7 @@ Host 复现统一版菜单错误允许 S25→S50；video_rate_ok 现与 setter �
 
 ## 2026-12-28 · 保留原厂兼容规格与 HS 200M 偏色防护
 
-机主报告 PAL HS50 200M 422 10bit 取景与回放偏色。明确进入 4K OG 时遇到该组合拒绝 -97，不再静默改成 150M；不改变 Standard。成功进入且未由模块转换规格时，显式 Standard 双读一致、同制式、兼容的 Sony 组合保持原值；HD OS、自动转换与进入失败按原快照恢复。不写持久参数、不重放。Host 测试覆盖 S25→S50 保留、非 Movie 拒绝、重入、HS/S 同 ID 区分。WSL 完整包及校验见 pilot/local/videomodel-keep；G 盘最后 -92，未覆盖。恢复前先用原模块显式 Standard；未证实偏色根因或跨重启记忆。
+机主报告 PAL HS50 200M 422 10bit 取景与回放偏色。明确进入 4K OG 时遇到该组合拒绝 -97，不再静默改成 150M；不改变 Standard。成功进入且未由模块转换规格时，显式 Standard 双读一致、同制式、兼容的 Sony 组合保持原值；HD OS、自动转换与进入失败按原快照恢复。不写持久参数、不重放。Host 测试覆盖 S25→S50 保留、非 Movie 拒绝、重入、HS/S 同 ID 区分。WSL 完整包及校验见 pilot/local/videomodel/variants/keep；G 盘最后 -92，未覆盖。恢复前先用原模块显式 Standard；未证实偏色根因或跨重启记忆。
 
 ## 2026-12-28 · OG 重启选择记忆（不重放）
 
@@ -206,10 +206,21 @@ Host 复现统一版菜单错误允许 S25→S50；video_rate_ok 现与 setter �
 
 阶段 2：PILOT_OG_INTENT_LAB 默认关闭，统一实验包开启。仅显式成功选择后写模块目录 og.pref，固定版本及冗余字节全长匹配、写后读回。Standard/HD OS 写 OFF。启动只读，待应用行只提示，需选择对应正式行重新预检；恢复待处理优先。无跨启动编码快照、无自动 CP/AV 写入。卡写失败可能残留旧提示，不能视为实际状态。
 
-阶段 3：pilot/local/videomodel-resume/，WSL ext4 完整包与默认模块，AArch64/GLIBC 2.17、FX30 导出、双 ZIP 逐项 SHA 通过。Host 默认回归（匹配导航 fixture）、统一版 AV、视频菜单和 PAL50 通过；含 4K/5.7K 偏好重读、逐字节损坏、截断、超长、写失败、读回不符、Standard 清除、-92 优先。未测真机冷启动/WBI/唤醒、实时显示及成片。G 卡最后 -92，未覆盖。先原版停录、普通 Movie 原制式 Proxy Off 显式 Standard，核验恢复再换包。验收时分别检查重启后待应用、显式选择、LCD、实际文件、退出再重启；异常停止，核实 Standard 后换默认包，默认包忽略偏好文件。
+阶段 3：pilot/local/videomodel/variants/resume/，WSL ext4 完整包与默认模块，AArch64/GLIBC 2.17、FX30 导出、双 ZIP 逐项 SHA 通过。Host 默认回归（匹配导航 fixture）、统一版 AV、视频菜单和 PAL50 通过；含 4K/5.7K 偏好重读、逐字节损坏、截断、超长、写失败、读回不符、Standard 清除、-92 优先。未测真机冷启动/WBI/唤醒、实时显示及成片。G 卡最后 -92，未覆盖。先原版停录、普通 Movie 原制式 Proxy Off 显式 Standard，核验恢复再换包。验收时分别检查重启后待应用、显式选择、LCD、实际文件、退出再重启；异常停止，核实 Standard 后换默认包，默认包忽略偏好文件。
 
 ## 2026-12-28 · F / 机主授权 HS 200M 单档复测
 
 仅统一实验版 PILOT_OG_HS200_LAB=1 放行 4K OG PAL HS50 q8 422 10bit，Proxy Off。原厂 bank_hs50 第 0 行 0x8；未改变 OG50 AV、内存排列、生成表、Proxy 路径或 5.7K。标准构建开关关闭。进入前、enforcement 和稳定回读记录 HS200 LAB，非录制成功证据，不采集 CP 崩溃转储。
 
-Host 先复现 q8 被拒；改后验证目标行、禁用行异常恢复、两次采样、Proxy On/NTSC/5.7K/HS100 拒绝。WSL ext4 默认回归、统一版 AV/菜单/PAL50、AArch64 GLIBC 2.17、双包解压 SHA 通过。pilot/local/videomodel-hs200/，SO f40822e32a8f2246a4527e6c28d19ca190173902cc572c38a82cda8ccbd7810a。未部署、未验机。旧卡 -92，先原模块 Movie > Standard 核实恢复。对照 150M 与 200M；偏色、报错或重启即停止，保留日志、原片及发生阶段。确认 Standard 后换默认包；恢复失败禁止反复尝试。
+Host 先复现 q8 被拒；改后验证目标行、禁用行异常恢复、两次采样、Proxy On/NTSC/5.7K/HS100 拒绝。WSL ext4 默认回归、统一版 AV/菜单/PAL50、AArch64 GLIBC 2.17、双包解压 SHA 通过。pilot/local/videomodel/variants/hs200/，SO f40822e32a8f2246a4527e6c28d19ca190173902cc572c38a82cda8ccbd7810a。未部署、未验机。旧卡 -92，先原模块 Movie > Standard 核实恢复。对照 150M 与 200M；偏色、报错或重启即停止，保留日志、原片及发生阶段。确认 Standard 后换默认包；恢复失败禁止反复尝试。
+
+## HS 50p 100M 4:2:2 10bit 单档放行
+
+原厂 bank_hs50 第三行 q16，与 200M q8 独立控制。PILOT_OG_HS100_LAB 默认关闭，统一实验包同时启用两档。仅 PAL 4K OG 的 HS50、Proxy Off，沿用现有 PAL 表，未修改生成表、内存排列或显示层。进入及质量菜单/监控共用 og_quality，自动回退仍优先 420。修正 PAL S 档误记为 HS 的日志。
+
+先复现 q16 菜单拒绝，后验默认回归、100 单开、200 单开及双开 Host，含灰行恢复、双采样、Proxy/NTSC/5.7K 排除。WSL ext4 交叉编译、AArch64、GLIBC 2.17、FX30 导出和双包 ZIP 逐项校验通过。产物 pilot/local/videomodel/variants/hs100/，SO 60e4bfc3c17833f66673006edd4cd1d84126c6bcd0a26a96fff679c2ee609b16。未部署，100M 未真机验证。卡一先旧版 Standard 确认恢复，再备份换版；核对 fmt=6 fps=1 quality=16 proxy=1，成片 3840×2560 50p yuv422p10le，异常停测保留日志，Standard 核实后回退原模块与清单。卡二仅素材。
+### 5.7K HS 入口实验（FX30 6.01）
+
+Patch Kit 709800d5 的 ILME-FX30-6.01.toml，5.7K takes：NTSC HS/S 24P，PAL S 25P。PILOT_OG57_HS_LAB=1 时 native_prepare_57 不再强制 NTSC HS 改 S，按目标格式核对质量表和两次读回；进入后仍锁编码，Proxy Off，回放保护不变。不修改生成表。HS 与 LCD 默认关闭，unified.zip 显式开启两者，保留 4K HS100/200 和 intent。
+
+先复现 HS q16 被改 S，再通过 test_recording、video_menu、og4_av、og50_mode、guard57、原厂描述表和导航。温度 fixture 因缺少 lv_temp_read 等符号未纳入。WSL ext4 AArch64 GLIBC 2.17 双包解压校验通过，见 pilot/local/og57-hs/SHA256SUMS。未部署。真机需核对 5760×3840、HEVC、帧率、色度与实际画面，重启或偏色停止测试。恢复先 Standard 核对原生参数，再换回备份 SO 和清单，不用整包覆盖 SDB 卡。

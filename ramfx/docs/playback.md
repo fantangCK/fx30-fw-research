@@ -2,6 +2,8 @@
 
 历史 R8/PB 记录已合并，当前构建入口以 `../build-package.sh` 为准。
 
+> 注：文中 `evidence/`、`og-clips-audit.json` 等链接指向未入库的本地证据文件，仅作历史线索保留。
+
 ## R8-PB-Beta.md
 
 # R8 PB Beta · FX30 6.01

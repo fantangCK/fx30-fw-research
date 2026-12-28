@@ -16,10 +16,24 @@
 | native guard | og4-native-guard.c：format/rate/quality setter 挂钩 + HS 4:2:2 行隐藏 | `pilot_opengate` enforcement | **等价覆盖**。Pilot now validates native S/HS banks; HS 4:2:2 rows are inhibited, not hidden. Recording remains unverified. |
 | 风扇 | 策略控制 | `pilot_fan` | 此前已等价 |
 
+## FX30 6.01 LOOK_TONE（2026-12-28，实验构建）
+
+`pilot_looks.so` 默认仍为矩阵版。启用 `PILOT_LOOK_TONE=1` 后改用 `modules/looks/look_tone.inc`，不增加模块，不依赖 RAMFX 构建。冻结的 Test 5 私有表在 `pilot/local/tone/look-engine-data.h`（不入库，SHA-256 由 common/build.sh 固定）；可用 `PILOT_TONE_DIR` 指定目录。缺失或校验失败不能构建实验版。
+
+在仓库根目录设置好 `PILOT_SDK` 和 `PILOT_A6700_SYSROOT` 后：
+
+```bash
+PILOT_LOOK_TONE=1 bash pilot/modules/looks/build.sh pilot/local/tone/pilot_looks.so
+cc -std=c11 -O2 -DPILOT_MODEL_FX30 -I"$PILOT_SDK/patch" -I"$PILOT_SDK/modules/menu_ui" -Ipilot/local/tone -fsanitize=undefined,bounds -fno-sanitize-recover=all pilot/modules/tests/test_looks_tone.c -ldl -o /tmp/pilot-tone-test
+/tmp/pilot-tone-test
+```
+
+Pilot host 已验证 28 条转换、2094 次写入故障及恢复。未验收真机。停止录制后操作（无自动录制门控）。先检查外观状态：Stock / Matrix / Full 分别指原厂、旧矩阵版和完整影调表。Matrix 需显式切换到目标包；选中项相同时先恢复 Original。检查未知或不稳定时停止，不连续重试。降级前用实验版恢复 Original 并确认 Stock。只在手动切换时写 CP RAM，无开机或唤醒重放；重启后重新检查。Full 不证明实际出片，BW 需固定曝光及白平衡对比原厂、Fuji、Leica、原厂回切的 JPEG；视频另验。
+
 ## 未移植（按正式版范围原则排除）
 
 - 5.7K OG 尚未在 Pilot 验收。
-- HS AP 实验配置、传感器诊断/trace、LOOK_TONE 诊断引擎、CL_RB_SWAP 实验室面
+- HS AP 实验配置、传感器诊断/trace、CL_RB_SWAP 实验室面
 - QEMU 回放实验固定件（pb_run fixture、failure injection）
 - 诊断菜单入口（Diagnostics/ADC14 Test/Sensor Trace/Beta 标签均不进正式包）
 

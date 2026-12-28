@@ -1,5 +1,11 @@
 # pilot-binaries — FX30 pilot 框架+模块补丁存档
 
+> **2026-12 当前状态**：真机框架 DSO 已改用官方 release 原件（`pilot_fx30.so`
+> sha256 `9785c8de…`，`fx30-v0.1.0-pre.1`），由 `pilot/pilot_flash.py dso-download`
+> 钉死获取。本文档记录的 nop 补丁重建件（sha256 `bd796fb4…`）**已废弃，禁止用于
+> 真机**——nop 去掉了 `pilot_module_model_fx30` 机型隔离检查。下文补丁清单仅作
+> QEMU/历史存档说明；`build-real-fx30.py` 的 framework 输出同样不要再用于真机。
+
 原始文件来源：官方 release `fx30-v0.1.0-pre.1`（giggity-flip/Pilot-fx30）
 - pilot_fx30.so sha256 9785c8de... = 官方一致
 - 用户 2026-12-09 提供，与 release 字节一致
@@ -28,7 +34,7 @@ mkcard.sh（WSL内运行）：FAT32 128MB，模块文件首拷（连续分配）
 
 ## 验证状态（2026-12-09）
 全链验证通过：staging→dlopen→init→gid 0x277 注册进运行时结构（内存实锤）
-详见 [QEMU 记录](../evidence/wildmenu/FINDINGS.md) round11。
+详见 QEMU 记录 round11（wildmenu 证据帧未入库，run 目录在本地 pilot/local/）。
 
 ## FX30 menu-rendering fixes（2026-12-09 深夜，QEMU 画面确认）
 
@@ -56,7 +62,7 @@ mkcard.sh（WSL内运行）：FAT32 128MB，模块文件首拷（连续分配）
    - 二进制位置：`0x86ac/0x86b0` 的 immediate 从 `0x43a8180` 改为 `0x43c1ef0`。
 
 验证：QEMU `vtpl3222233`，bootseq `ENTER,DELETE,MENU,UP`，44/56
-「操作カスタマイズ」第三行出现红色高亮 `Pilot`。证据：
-[QEMU 抓帧](../evidence/wildmenu/pilot-menu-visible-vtpl3222233.png)。
+「操作カスタマイズ」第三行出现红色高亮 `Pilot`。证据帧
+`pilot-menu-visible-vtpl3222233.png` 未入库，保留在本地 pilot/local/。
 
 真机 SD 卡的格式、文件命名和验证边界见 [Pilot SD 卡指南](../sd.md)。
