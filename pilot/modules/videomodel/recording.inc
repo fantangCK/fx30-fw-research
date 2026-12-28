@@ -1,5 +1,5 @@
 /* Sony recording settings share the video module's mode lock. No CP access. */
-#include "../fx30_abi.h"
+#include "../common/fx30_abi.h"
 struct bank_row { uint32_t va, value, show, inhibit; };
 struct bank {
     uint32_t parent, pid, rows, count, get, set, inhibit;
@@ -78,14 +78,14 @@ static const struct bank *rec_bank(const struct rec_state *s, int field)
     if (field == 1) return rate_banks[s->fmt-6];
     return quality_banks[s->fmt-6][s->fps];
 }
-static int rec_context(void)
+static int rec_movie_proxy(unsigned expected)
 {
-    if (g_busy || g_mode == VM_OG4K) return 0;
     const volatile uint32_t *mode = fx_ptr(0x293c9e4)();
     const volatile uint32_t *expo = fx_ptr(FX_EXPO_SMS_PTR)();
-    return mode && *mode == 1 && expo && *expo != 2 && fx_get(FX_PROXY_GET)() == 1;
+    return mode && *mode == 1 && expo && *expo != 2 && expected<=1 && fx_get(FX_PROXY_GET)() == expected;
 }
-static int rec_read(struct rec_state *s)
+static int rec_movie_context(void) { return rec_movie_proxy(1); }
+static int rec_snapshot_proxy(struct rec_state *s,unsigned expected)
 {
     static const struct fx_anchor anchors[] = {
         {0x293c9e4,0xd3084db6}, {FX_REGION_PTR,0x70c96c7e},
@@ -93,7 +93,7 @@ static int rec_read(struct rec_state *s)
     };
     if (!g_appfw) g_appfw = find_so_base("appFw.so");
     if (!fx_check_anchors(g_api,g_appfw,anchors,REC_LEN(anchors)) ||
-        !rec_context() || !valid_bank(&bank_format)) return 0;
+        !rec_movie_proxy(expected) || !valid_bank(&bank_format)) return 0;
     s->region = fx_region();
     s->fmt = fx_get(FX_FMT_GET)();
     if (s->region > 1 || s->fmt < 6 || s->fmt > 11) return 0;
@@ -111,6 +111,9 @@ static int rec_read(struct rec_state *s)
     }
     return 1;
 }
+static int rec_snapshot(struct rec_state *s) { return rec_snapshot_proxy(s,1); }
+static int rec_context(void) { return !og4_fault && !g_busy && g_mode!=VM_OG4K && rec_movie_context(); }
+static int rec_read(struct rec_state *s) { return !og4_fault && !g_busy && g_mode!=VM_OG4K && rec_snapshot(s); }
 static unsigned rec_value(const struct rec_state *s, int field)
 {
     return field == 0 ? s->fmt : field == 1 ? s->fps : s->quality;

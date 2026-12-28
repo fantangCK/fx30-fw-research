@@ -12,7 +12,7 @@ from base64 import b64encode
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-NAMES = ('Pilot', 'Fuse', 'RAW', 'Looks', 'OpenGate', 'Burst', 'Fan', 'CardSpeed')
+NAMES = ('Pilot', 'Fuse', 'RAW', 'Looks', 'VideoModel', 'Burst', 'Fan', 'CardSpeed')
 LIMIT = 256 + len(NAMES) * 8196
 
 

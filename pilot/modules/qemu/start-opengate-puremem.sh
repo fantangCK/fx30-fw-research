@@ -31,7 +31,7 @@ die() { echo "[FAIL] $*" >&2; exit 1; }
 analysis=/root/fx30/fx30-qemu/runtime/analysis
 source_root="$analysis/menu-root"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-module="${FX30_PILOT_OG_MODULE:-$repo/pilot/modules/opengate/build/pilot_opengate_qemu.so}"
+module="${FX30_PILOT_OG_MODULE:-$repo/pilot/modules/videomodel/build/pilot_videomodel_qemu.so}"
 
 [[ $EUID == 0 ]] || die "Run as root inside WSL Ubuntu."
 [[ "$(stat -f -c %T "$analysis")" == ext2/ext3 ]] || die "The QEMU workspace must be on WSL ext4."

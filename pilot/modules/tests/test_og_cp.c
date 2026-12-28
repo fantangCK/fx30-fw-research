@@ -1,4 +1,4 @@
-#include "../opengate/pilot_opengate.c"
+#include "../videomodel/pilot_videomodel.c"
 #include <assert.h>
 
 /* Sparse CP fixture: exact production 4K table sizes, never device memory. */

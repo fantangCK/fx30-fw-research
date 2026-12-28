@@ -7,7 +7,7 @@
 #include <stddef.h>
 
 static const char *const sources[]={"log.txt","fuse.log","modules/pilot_raw/module.log",
-    "modules/pilot_looks/module.log","modules/pilot_opengate/module.log",
+    "modules/pilot_looks/module.log","modules/pilot_videomodel/module.log",
     "modules/pilot_burst/module.log","modules/pilot_fan/module.log","modules/pilot_cardspeed/module.log"};
 enum { TAIL=8192, NSRC=sizeof sources/sizeof sources[0] };
 static struct {

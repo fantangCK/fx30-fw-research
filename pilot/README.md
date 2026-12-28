@@ -61,7 +61,7 @@ pilot/
   modules/raw/         # RAW 菜单运行时补丁模块源码
   modules/burst/       # 连拍菜单运行时补丁模块源码
   modules/cardspeed/   # 媒体速率检查绕过模块源码（实验性）
-  modules/opengate/    # 4K OG/HD 超采模块 + P29 回放修复离线工具
+  modules/videomodel/    # 4K OG/HD 超采模块 + P29 回放修复离线工具
   qemu/                # QEMU 构建、补丁和启动适配
   binaries/            # 二进制存档说明；部分二进制不入库
   tools/               # pilot/OG 专属 host 工具
@@ -78,7 +78,7 @@ git submodule update --init --recursive pilot/upstream
 
 ## Pilot Video Modes 模块 · OG / HD OS
 
-`pilot/modules/opengate/build.sh` 生成 `pilot_opengate.so`，需要 Pilot 的菜单和 CP 内存 API。机内操作使用 Pilot 自己的状态机，切换 OG 与 HD OS 时先恢复当前模式。
+`pilot/modules/videomodel/build.sh` 生成 `pilot_videomodel.so`，需要 Pilot 的菜单和 CP 内存 API。机内操作使用 Pilot 自己的状态机，切换 OG 与 HD OS 时先恢复当前模式。
 
 | 菜单 | 规格与操作 |
 |---|---|
@@ -95,8 +95,8 @@ HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL �
 
 | Pilot 模块 | 菜单与边界 |
 |---|---|
-| raw | 原厂 RAW 文件类型联动 ADC14。含 RAW 的未压缩、无损压缩单拍请求 A000；连拍时拒绝该请求，不修改 Drive。其他已知组合恢复 Stock。 |
-| opengate | Video Settings 统一管理 Open Gate 和 Oversampling；5.7K 仍为未验证实验项。 |
+| raw | 原厂 RAW 文件类型联动 ADC14（用户确认真机成功）。含 RAW 的未压缩、无损压缩单拍请求 A000；连拍时拒绝该请求，不修改 Drive。其他已知组合恢复 Stock。 |
+| videomodel | Video Settings 统一管理 Open Gate 和 Oversampling；5.7K 默认允许进入（测试），仍有 Still 和回放保护；PILOT_OG57_LAB=0 关闭。 |
 | playback | 独立的 4K Open Gate 回放修复与画面设置。 |
 | fan | Sony Fan Control: Always Off. No automatic policy change. Restore Auto before disabling the module; overheating risk. |
 | burst / cardspeed | 分别负责原厂连拍速度菜单和卡速限制。 |

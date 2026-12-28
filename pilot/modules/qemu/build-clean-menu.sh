@@ -33,7 +33,7 @@ def edit(a,b):
     s=s.replace(a,b)
 # Match the simulator manifest, without changing the module SONAME or SDK.
 a='    PilotStatus st = register_options_locked(module_name, options, option_count);'
-edit(a,'''    if (!strcmp(module_name, "pilot_opengate.so")) module_name = "opengate.so";
+edit(a,'''    if (!strcmp(module_name, "pilot_videomodel.so")) module_name = "opengate.so";
     if (!strcmp(module_name, "pilot_checks.so")) module_name = "checks.so";
     if (!strcmp(module_name, "pilot_playback.so")) module_name = "playback.so";
     if (!strcmp(module_name, "pilot_looks.so")) module_name = "looks.so";

@@ -67,7 +67,7 @@ if (( menu_test )); then
     ui="$scratch/menu.so"
     PILOT_SYSROOT="$source_root" bash "$here/build-clean-menu.sh" /root/pilot-build/upstream "$ui"
 fi
-og="$repo/pilot/local/sync/device/pilot_opengate.so"
+og="$repo/pilot/local/sync/device/pilot_videomodel.so"
 if (( menu_test )); then og=${PILOT_MENU_OG_SO:-$og}; fi
 raw="$repo/pilot/local/sync/device/pilot_raw.so"
 if (( menu_test )); then raw=${PILOT_MENU_RAW_SO:-$raw}; fi
@@ -139,12 +139,12 @@ for mod, short_name in [
     ("pilot_raw.so", "RAW.SO"),
     ("pilot_burst.so", "BURST.SO"),
     ("pilot_cardspeed.so", "CSPD.SO"),
-    ("pilot_opengate.so", "OPENGATE.SO"),
+    ("pilot_videomodel.so", "OPENGATE.SO"),
     ("pilot_looks.so", "LOOKS.SO"),
     ("pilot_checks.so", "CHECKS.SO"),
     ("pilot_fwverify.so", "FWVERIFY.SO"),
 ]:
-    source = Path(sys.argv[4]) if mod == "pilot_opengate.so" else repo / "pilot/local/sync/device" / mod
+    source = Path(sys.argv[4]) if mod == "pilot_videomodel.so" else repo / "pilot/local/sync/device" / mod
     if mod == "pilot_playback.so": source = Path(sys.argv[6])
     if mod == "pilot_checks.so": source = Path(sys.argv[8])
     if mod == "pilot_fan.so": source = Path(sys.argv[7])

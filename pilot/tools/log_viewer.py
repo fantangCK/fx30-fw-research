@@ -10,7 +10,7 @@ import subprocess
 import time
 
 FILES = {'Pilot': 'log.txt', 'Fuse': 'fuse.log'}
-for name in ('raw','looks','opengate','burst','fan','cardspeed','checks','playback','menu_ui','fwverify'):
+for name in ('raw','looks','videomodel','opengate','burst','fan','cardspeed','checks','playback','menu_ui','fwverify'):
     FILES[name] = f'modules/pilot_{name}/module.log'
 LIMIT = 128 * 1024
 

@@ -3,10 +3,10 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
-#include "../fx30_abi.h"
+#include "../common/fx30_abi.h"
 /* Mock only the camera boundary, exercise the production option callbacks. */
 static unsigned mode=1, expo=1, region=1, proxy=1, fmt=7, fps=3, quality=18, writes, blocked;
-static int g_busy, g_mode, corrupt, reject;
+static int og4_fault, g_busy, g_mode, corrupt, reject;
 static pthread_mutex_t g_state_lock=PTHREAD_MUTEX_INITIALIZER;
 enum { VM_STOCK, VM_OG4K, VM_HDOS, FX_REGION_PTR, FX_EXPO_SMS_PTR, FX_PROXY_GET, FX_FMT_GET=0x1de69f4 };
 static uintptr_t g_appfw=1;
@@ -23,7 +23,12 @@ static get_fn fx_get(unsigned id);
 static set_fn fx_set(unsigned id);
 static void toast(const char *msg) { assert(msg); }
 #define fx_check_anchors(api, base, anchors, n) ((void)(anchors), !corrupt)
-#include "../opengate/recording.inc"
+#include "../videomodel/recording.inc"
+static int og_rate(unsigned f,unsigned r,unsigned v) {
+    return f==7 && (r ? v==1 || v==3 : v==4);
+}
+static int og_quality(const struct bank *b,unsigned v) { return bank_item(b,v)!=NULL; }
+#include "../videomodel/native_profile.inc"
 static unsigned get_fmt(void) { return fmt; }
 static unsigned get_fps(void) { return fps; }
 static unsigned get_quality(void) { return quality; }
@@ -35,21 +40,27 @@ static get_fn fx_get(unsigned id)
     if (id == FX_FMT_GET) return get_fmt;
     if (id == FX_PROXY_GET) return get_proxy;
     if (id == bank_fps_s.get || id == bank_fps_hd.get) return get_fps;
-    if (id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get || id == bank_hd25.get || id == bank_hd24.get) return get_quality;
+    if (id == bank_s24.get || id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get || id == bank_hd25.get || id == bank_hd24.get) return get_quality;
     if (id == 0x1e34708 || id == 0x1e33954) return show;
+    const struct bank *rates_to_show[]={&bank_fps_s,&bank_fps_hd};
+    for (unsigned i=0;i<2;i++) for(unsigned j=0;j<7;j++)
+        if(id==rates_to_show[i]->row[j].show) return show;
     return inhibit;
 }
 static void write_quality(unsigned v) { ++writes; if (!reject) quality=v; }
-static void write_fps(unsigned v) { ++writes; fps=v; quality=13; }
+static void write_fps(unsigned v) { ++writes; fps=v; quality=fmt==8?25:(v==3 || v==4)?18:13; }
+static void write_format(unsigned v) { ++writes; fmt=v; fps=region?6:5; quality=25; }
 static set_fn fx_set(unsigned id)
 {
+    if (id==bank_format.set) return write_format;
+    if (id==bank_fps_hd.set) return write_fps;
     if (id == bank_fps_s.set) return write_fps;
     assert(id == bank_s25.set || id == bank_hd50.set);
     return write_quality;
 }
 static PilotStatus mock_read(uintptr_t a, void *out, size_t len)
 {
-    const struct bank *banks[] = {&bank_format,&bank_fps_s,&bank_fps_hd,&bank_s25,&bank_hd50,&bank_hd25,&bank_hd24,&bank_s50};
+    const struct bank *banks[] = {&bank_format,&bank_fps_s,&bank_fps_hd,&bank_s24,&bank_s25,&bank_hd50,&bank_hd25,&bank_hd24,&bank_s50};
     a -= g_appfw;
     for (size_t j=0;j<REC_LEN(banks);++j) {
         const struct bank *b=banks[j];
@@ -115,5 +126,41 @@ int main(void)
         if (fps!=4) assert(rec_values[2][3]==(fps<2 ? 28u : 29u));
     }
     assert(writes==4);
+    g_mode=VM_STOCK; g_busy=1; region=1; fmt=8; fps=1; quality=25;
+    assert(!native_begin(VM_OG4K) && fmt==7 && fps==3 && quality==18);
+    assert(native_begin(VM_HDOS)<0);
+    assert(!native_restore() && fmt==8 && fps==1 && quality==25);
+    fmt=7;fps=3;quality=14;
+    assert(!native_begin(VM_HDOS) && fmt==8 && fps==3);
+    region=0; assert(native_restore()<0 && native_pending); region=1;
+    reject=1; assert(native_restore()<0 && native_pending); reject=0;
+    assert(!native_restore() && fmt==7 && fps==3 && quality==14);
+    unsigned n=writes;
+    assert(!native_begin(VM_OG4K) && !native_restore() && writes==n);
+    /* Successful OG with no automatic conversion: preserve Sony's latest
+     * compatible setting instead of replaying the S25 entry snapshot. */
+    assert(!native_begin(VM_OG4K));
+    native_commit_4k(&native_saved);
+    fps=1; quality=8;
+    mode=0; assert(native_restore()==-92 && native_pending && writes==n); mode=1;
+    assert(!native_restore() && fps==1 && quality==8 && writes==n);
+    assert(!native_begin(VM_OG4K) && native_saved.fps==1 && native_saved.quality==8);
+    assert(!native_restore() && writes==n);
+    assert(hs50_color_risk(&(struct rec_state){1,6,1,8}));
+    assert(!hs50_color_risk(&(struct rec_state){1,7,1,8}));
+    assert(!hs50_color_risk(&(struct rec_state){1,6,1,12}));
+    fmt=7;fps=3;quality=14;
+    blocked=1; assert(native_begin(VM_HDOS)<0 && writes==n); blocked=0;
+    assert(!native_restore());
+    proxy=0; struct rec_state preset;
+    assert(rec_snapshot_proxy(&preset,0) && !rec_snapshot(&preset) && !rec_snapshot_proxy(&preset,2));
+    assert(native_begin(VM_OG4K)<0 && !native_pending && writes==n);
+    proxy=1;region=0;fmt=8;fps=0;quality=25;
+    assert(!native_begin(VM_OG4K) && fmt==7 && fps==4 && quality==18);
+    quality=16; /* user changed bitrate in the Sony menu */
+    assert(!native_restore() && fmt==8 && fps==0 && quality==25);
+    n=writes; mode=0; assert(native_begin(VM_HDOS)<0 && !native_pending && writes==n);
+    mode=1; corrupt=1; assert(native_begin(VM_OG4K)<0 && !native_pending && writes==n);
+    puts("OK: Sony profile PAL/NTSC auto-selection, busy owner, restore/retry and context guards");
     puts("OK: 30 quality profiles, stale picker, stock fps, guard failures, OG exclusion and HD OS quality");
 }

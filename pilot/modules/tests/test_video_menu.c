@@ -1,7 +1,7 @@
-#include "../opengate/pilot_opengate.c"
+#include "../videomodel/pilot_videomodel.c"
 #include <assert.h>
 #ifndef PILOT_HS_PROFILE_LAB
-#include "../opengate/hs_profile.inc"
+#include "../videomodel/hs_profile.inc"
 #endif
 static void test_hs(void) {
     unsigned char page[4096]={0};
@@ -53,9 +53,12 @@ static void test_grey(void)
     g_api=&api;
     g_appfw=(uintptr_t)calloc(1,0x4500000); assert(g_appfw);
     uint32_t region=0; g_cell_region=&region;
-    for (;region<2;region++) for (int variant=0;variant<3;variant++) {
-        int os=variant==1, hs=variant==2; og_fmt=hs?6:7;
+    for (;region<2;region++) for (int variant=0;variant<5;variant++) {
+        int os=variant==1, hs=variant==2 || variant==4; profile57=variant>=3; og_fmt=hs?6:7;
         int mode=os?VM_HDOS:VM_OG4K;
+#if PILOT_OG_UNIFIED
+        route4=region && hs ? ROUTE_HS50 : ROUTE_BASE;
+#endif
         const struct bank *banks[]={&bank_format,os?&bank_fps_hd:hs?&bank_fps_hs:&bank_fps_s,
             os?&bank_hd50:hs?&bank_hs50:&bank_s50,os?&bank_hd25:hs?NULL:&bank_s25,os?&bank_hd24:hs?&bank_hs24:&bank_s24};
         for (size_t k=0;k<REC_LEN(banks);k++) if (banks[k]) seed_bank(banks[k]);
@@ -64,20 +67,40 @@ static void test_grey(void)
             const struct bank_row *r=&banks[k]->row[i];
             uintptr_t a=g_appfw+r->va;
             unsigned mask=os?(region?0x0a:0x15):(region?(hs?0x02:0x0a):0x10);
+#if PILOT_OG_UNIFIED
+            if (region && !hs && !os) mask=0x08;
+#endif
+            if (profile57) mask=region?(hs?0:0x08):0x10;
             int keep=k==0 ? r->value==(os?8u:og_fmt) : k==1 ? !!(mask&(1u<<r->value)) :
+                     profile57 ? (region ? !hs && k==3 : k==4) :
                      os ? (k!=4 || !region) : hs ?
                      (region ? k==2 && (i==1 || i==3 || i==4) : k==4 && (i==1 || i==3 || i==4)) :
                      (region ? k==2 || k==3 : k==4);
+#if PILOT_OG_UNIFIED
+            if (region && !hs && !os && k==2) keep=0;
+#endif
+#if PILOT_OG_HS200_LAB
+            if (region && variant==2 && k==2 && r->value==8) keep=1;
+#endif
             assert(rec_equal(a+0x38,g_appfw+r->show,8));
             assert(rec_equal(a+0x78,keep?g_appfw+r->inhibit:(uintptr_t)video_inhibit,8));
         }
         assert(!grey_restore() && !grey_count);
-        *(uintptr_t *)(g_appfw+banks[2]->row[0].va+0x78)=42;
+        /* Corrupt a forbidden row: HS 100M remains blocked even in HS200. */
+        *(uintptr_t *)(g_appfw+banks[2]->row[hs ? 2 : 0].va+0x78)=42;
         if (!hs) *(uintptr_t *)(g_appfw+banks[1]->row[5].va+0x78)=42;
         assert(grey_apply(mode)<0 && !grey_count);
         assert(rec_equal(g_appfw+bank_format.row[0].va+0x78,g_appfw+bank_format.row[0].inhibit,8));
     }
-    og_fmt=7; free((void *)g_appfw); g_appfw=0; g_cell_region=NULL; g_api=NULL;
+    profile57=0; og_fmt=7; region=0; og_codecs=(1u<<6)|(1u<<7);
+    const struct bank *both[]={&bank_format,&bank_fps_s,&bank_fps_hs,&bank_s24,&bank_s25,&bank_s50,&bank_hs24,&bank_hs50};
+    for(size_t i=0;i<REC_LEN(both);i++) seed_bank(both[i]);
+    assert(!grey_apply(VM_OG4K));
+    for (int i=0;i<2;i++) assert(rec_equal(g_appfw+bank_format.row[i].va+0x78,g_appfw+bank_format.row[i].inhibit,8));
+    assert(rec_equal(g_appfw+bank_hs24.row[0].va+0x78,(uintptr_t)video_inhibit,8));
+    assert(rec_equal(g_appfw+bank_fps_s.row[2].va+0x78,(uintptr_t)video_inhibit,8));
+    assert(!grey_restore()); og_codecs=0;
+    free((void *)g_appfw); g_appfw=0; g_cell_region=NULL; g_api=NULL;
 }
 static uint8_t image[2];
 static int fault,attempts;
@@ -108,7 +131,99 @@ static void test_partial(void) {
     attempts=0; assert(cp_patch_set(set,2,1,&already)==-12 && !attempts);
     cp=old; g_api=prev;
 }
+static void test_og_readback(void)
+{
+    struct og_tracker t={0};
+    struct rec_state s={1,6,1,12}; /* PAL HS 50p 150M 420 */
+    unsigned both=(1u<<6)|(1u<<7);
+#if PILOT_OG_UNIFIED
+    route4=og_route(s.region,s.fmt,s.fps,1);
+#endif
+    assert(og_sample(&t,&s,1,both)==OG_WAIT);
+    assert(og_sample(&t,&s,1,both)==OG_CONFIRMED);
+    assert(og_sample(&t,&s,1,both)==OG_UNCHANGED);
+    s.fmt=7; s.fps=3; s.quality=14;
+#if PILOT_OG_UNIFIED
+    route4=og_route(s.region,s.fmt,s.fps,1);
+#endif
+    assert(og_sample(&t,&s,1,both)==OG_WAIT);
+    assert(og_sample(&t,&s,1,both)==OG_CONFIRMED);
+    assert(og_sample(&t,&s,1,1u<<6)==OG_INVALID);
+    assert(og_sample(&t,&s,0,both)==OG_INVALID);
+    s.fmt=6; s.fps=1; s.quality=8;
+    assert(og_sample(&t,&s,1,both)==OG_INVALID);
+    s.fmt=99; assert(og_sample(&t,&s,1,both)==OG_INVALID);
+    s=(struct rec_state){0,6,4,17};
+    assert(og_sample(&t,&s,0,both)==OG_WAIT);
+    assert(og_sample(&t,NULL,0,both)==OG_WAIT);
+    assert(og_sample(&t,&s,0,both)==OG_WAIT);
+    assert(og_sample(&t,&s,0,both)==OG_CONFIRMED);
+    s.fps=2; assert(og_sample(&t,&s,0,both)==OG_INVALID);
+}
+#if PILOT_OG_INTENT_LAB
+static unsigned char card[16];
+static size_t used;
+static int fail_write;
+static PilotStatus rd(const PilotFileApi *f,const char *name,void *buf,size_t cap,size_t *n) {
+    (void)f; assert(!strcmp(name,"og.pref")); assert(used<=cap);
+    memcpy(buf,card,used); *n=used; return PILOT_STATUS_OK;
+}
+static PilotStatus wr(const PilotFileApi *f,const char *name,const void *buf,size_t n) {
+    (void)f; assert(!strcmp(name,"og.pref")); assert(n<sizeof card);
+    if (fail_write==1) return PILOT_STATUS_SYSTEM;
+    memcpy(card,buf,n); used=n; if (fail_write==2) card[0]^=1;
+    return PILOT_STATUS_OK;
+}
+static void test_reboot(void) {
+    static const PilotFileApi file={.struct_size=sizeof file,.read_bytes=rd,.write_bytes=wr};
+    static const PilotApi api={.file=&file}; g_api=&api;
+    assert(intent_read()==VM_STOCK);
+    for (int m=VM_OG4K;m<=VM_OG57;m+=2) {
+        assert(intent_save(m)); saved_gate=intent_read(); set_video_standard(1);
+        assert(saved_gate==m && pilot_videomodel_mode()==VM_STOCK && g_opts[0].value==4);
+        assert(strstr(g_opts[0].choices[4],m==VM_OG4K?"4K":"5.7K"));
+        native_pending=1; set_video_standard(1); assert(strstr(g_opts[0].choices[4],"Standard")); native_pending=0;
+        for(size_t i=0;i<used;i++) { card[i]^=1; assert(intent_read()==VM_STOCK); card[i]^=1; }
+        used++; assert(intent_read()==VM_STOCK); used-=2; assert(intent_read()==VM_STOCK);
+    }
+    fail_write=1; assert(!intent_save(VM_OG4K)); fail_write=2; assert(!intent_save(VM_OG57));
+    fail_write=0; assert(intent_save(VM_HDOS) && intent_read()==VM_STOCK);
+    assert(intent_save(VM_OG4K)); g_opts[0].value=0; on_video_mode(&g_opts[0],NULL);
+    assert(!saved_gate && !intent_read() && g_opts[0].choice_count==4); g_api=NULL;
+}
+#endif
 int main(void) {
+#if PILOT_OG_INTENT_LAB
+    test_reboot();
+#endif
+#if PILOT_OG_UNIFIED
+    route4=ROUTE_BASE;
+    assert(!video_rate_ok(VM_OG4K,7,1,1));
+    assert(!video_quality_ok(VM_OG4K,7,1,&bank_s50,8));
+    route4=ROUTE_ORDER;
+    assert(video_rate_ok(VM_OG4K,7,1,1) && !video_rate_ok(VM_OG4K,7,1,3));
+    assert(!video_quality_ok(VM_OG4K,7,1,&bank_s25,14));
+    route4=ROUTE_HS50;
+#if PILOT_OG_HS200_LAB
+    assert(video_quality_ok(VM_OG4K,6,1,&bank_hs50,8));
+    struct og_tracker track={0}; struct rec_state hs={1,6,1,8};
+    assert(!hs50_blocked(&hs));
+    assert(og_sample(&track,&hs,1,1u<<6)==OG_WAIT);
+    assert(og_sample(&track,&hs,1,1u<<6)==OG_CONFIRMED);
+    assert(!video_quality_ok(VM_OG4K,6,0,&bank_hs50,8));
+    assert(!video_quality_ok(VM_OG4K,6,1,&bank_hs50,16));
+    profile57=1; assert(!og_quality(&bank_hs50,8)); profile57=0;
+    og_proxy=0; route4=ROUTE_BASE;
+    assert(hs50_blocked(&hs));
+    assert(!video_quality_ok(VM_OG4K,6,1,&bank_hs50,8));
+    assert(og_sample(&track,&hs,1,1u<<6)==OG_INVALID);
+    og_proxy=1; route4=ROUTE_HS50;
+#else
+    assert(!video_quality_ok(VM_OG4K,6,1,&bank_hs50,8));
+#endif
+    assert(video_quality_ok(VM_OG4K,6,1,&bank_hs50,12));
+#endif
+    test_og_readback();
     test_partial();
     /* A synchronous native callback must never block behind its own transition. */
     assert(!pthread_mutex_lock(&g_state_lock));
@@ -116,16 +231,33 @@ int main(void) {
     on_video_mode(&g_opts[0],NULL);
     assert(!g_busy && g_mode==VM_STOCK && g_opts[0].value==VM_STOCK);
     pthread_mutex_unlock(&g_state_lock);
+#if !PILOT_OG57_LAB
     assert(transition_locked(VM_OG57)==-95 && g_mode==VM_STOCK);
+#else
+    /* Missing device cells must still reject the request after the build gate. */
+    assert(pipeline_locked(VM_OG57)==-77 && g_mode==VM_STOCK);
+#endif
+    static const PilotApi mock_api={0}; g_api=&mock_api;
+    native_pending=1;
+    set_video_standard(1);
+    assert(pilot_videomodel_mode()==-1 && g_opts[0].value==4 && g_opts[0].choice_count==5);
+    assert(transition_locked(VM_OG57)==-92 && native_pending);
+    assert(transition_locked(VM_STOCK)==-92 && native_pending); /* monitor cannot restore */
+    g_mode=VM_OG4K;
+    assert(pilot_videomodel_mode()==VM_OG4K);
+#if PILOT_OG57_LAB
+    assert(pipeline_locked(VM_OG57)==-86 && g_mode==VM_OG4K);
+#endif
+    native_pending=0; g_mode=VM_STOCK; set_video_standard(1);
     profile57=1;
     assert(og_rate(6,0,4) && og_rate(7,0,4) && og_rate(7,1,3));
     assert(!og_rate(6,1,3) && !og_rate(7,1,1) && !og_rate(7,0,2));
     profile57=0;
     test_grey();
     test_hs();
-    assert(!video_rate_ok(VM_HDOS,2,0) && video_inhibit());
-    assert(!video_quality_ok(VM_OG4K,0,&bank_s24,14));
-    assert(!video_quality_ok(VM_HDOS,1,&bank_hd25,28));
+    assert(!video_rate_ok(VM_HDOS,8,2,0) && video_inhibit());
+    assert(!video_quality_ok(VM_OG4K,7,0,&bank_s24,14));
+    assert(!video_quality_ok(VM_HDOS,8,1,&bank_hd25,28));
 #ifndef PILOT_HS_PROFILE_LAB
     assert(hs_access(1)==-6 && hs_access(0)==-6);
 #endif
@@ -137,12 +269,14 @@ int main(void) {
     assert(g_opts[0].on_change==on_video_mode);
     assert(!strcmp(g_opts[0].choices[0],"Standard"));
     assert(!strcmp(g_opts[0].choices[1],"4K Open Gate"));
-    assert(!strcmp(g_opts[0].choices[2],"5.7K Open Gate"));
+    assert(!strcmp(g_opts[0].choices[2],"5.7K Open Gate (Test)"));
     assert(!strcmp(g_opts[0].choices[3],"HD Oversampling"));
     g_mode=VM_OG4K; set_video_standard(0);
     assert(g_opts[0].value==VM_OG4K);
     g_mode=VM_HDOS; set_video_standard(1);
-    assert(g_opts[0].value==VM_HDOS);
+    assert(g_opts[0].value==3);
+    g_mode=VM_OG57; set_video_standard(1);
+    assert(g_opts[0].value==2);
     g_mode=VM_STOCK; set_video_standard(UINT32_MAX);
     assert(g_opts[0].value==VM_STOCK);
     assert(!strcmp(hs_menu[1].label,"200M 4:2:0 10bit"));

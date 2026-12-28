@@ -8,7 +8,13 @@ sdk=$(realpath "$PILOT_SDK")
 cd "$root"
 : "${PILOT_A6700_SYSROOT:?set PILOT_A6700_SYSROOT to the FX30 sysroot}"
 export AARCH64_CC="${AARCH64_CC:-aarch64-linux-gnu-gcc}" PILOT_MODEL=fx30 PILOT_MODEL_MACRO=PILOT_MODEL_FX30
-export PILOT_SYSROOT="$PILOT_A6700_SYSROOT" PILOT_OG_QEMU_TEST=0 PILOT_HS_PROFILE_LAB=0 PILOT_OG_PROXY_TEST=0
+export PILOT_SYSROOT="$PILOT_A6700_SYSROOT" PILOT_OG_QEMU_TEST=0 PILOT_HS_PROFILE_LAB=0
+# Pass through only explicit, isolated OG entry trials.
+export PILOT_OG_PROXY_TEST="${PILOT_OG_PROXY_TEST:-0}" PILOT_OG57_MOVIE_LAB="${PILOT_OG57_MOVIE_LAB:-0}"
+case "$PILOT_OG_PROXY_TEST:$PILOT_OG57_MOVIE_LAB" in
+  0:0|1:0|0:1) ;;
+  *) echo 'Choose either 4K Proxy or 5.7K Movie, not both' >&2; exit 2;;
+esac
 out=${PILOT_SD_OUT:-local/sync/device}
 mkdir -p "$out"
 out=$(realpath "$out")
@@ -16,10 +22,10 @@ out=$(realpath "$out")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/modules"
-cp -R modules/{burst,cardspeed,checks,fan,fwverify,looks,opengate,playback,raw} modules/*.h modules/build-option.sh "$work/modules/"
+cp -R modules/{common,burst,cardspeed,checks,fan,fwverify,looks,videomodel,playback,raw} "$work/modules/"
 ln -s "$sdk" "$work/upstream"
 cd "$work"
-for retired in pilot_stills.so stills.so pilot_adc14.so adc14.so hdos.so pilot_oversample.so; do
+for retired in pilot_opengate.so pilot_stills.so stills.so pilot_adc14.so adc14.so hdos.so pilot_oversample.so; do
     if [[ -e "$out/$retired" ]]; then
         echo "Retired module $retired in output; use a clean PILOT_SD_OUT directory" >&2
         exit 1
@@ -29,7 +35,7 @@ done
 declare -a specs=(
   'menu_ui:tools/build-device-menu.sh:pilot_menu_ui.so'
   'checks:modules/checks/build.sh:pilot_checks.so'
-  'opengate:modules/opengate/build.sh:pilot_opengate.so'
+  'videomodel:modules/videomodel/build.sh:pilot_videomodel.so'
   'playback:modules/playback/build.sh:pilot_playback.so'
   'looks:modules/looks/build.sh:pilot_looks.so'
   'fwverify:modules/fwverify/build.sh:pilot_fwverify.so'
@@ -56,7 +62,7 @@ mkdir -p modules/pilot_playback modules/pilot_fan modules/pilot_checks
 printf '%s\n' '{"title_en":"System Diagnostics","title_zh":"系统诊断","description_en":"Temperature, LCD table and SDB read-only checks; no display or network changes.","description_zh":"只读系统检查。"}' > modules/pilot_checks/config.json
 printf '%s\n' '{"title_en":"Fan Control","title_zh":"风扇控制","description_en":"Adds Always Off to Sony Fan Control.","description_zh":"增加始终关闭。"}' > modules/pilot_fan/config.json
 printf '%s\n' '{"title_en":"Playback and Display","title_zh":"回放与显示","description_en":"Open Gate playback and 3:2 display.","description_zh":"OG回放与显示。"}' > modules/pilot_playback/config.json
-mkdir -p modules/pilot_opengate modules/pilot_raw modules/pilot_burst
+mkdir -p modules/pilot_videomodel modules/pilot_raw modules/pilot_burst
 if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
     printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Native RAW selection. ADC14 off.","description_zh":"原厂切换，ADC14联动关闭。"}' > modules/pilot_raw/config.json
 elif [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 3 ]]; then
@@ -65,7 +71,7 @@ else
     printf '%s\n' '{"title_en":"RAW File Type","title_zh":"RAW文件类型","description_en":"Native RAW; ADC14 monitoring only.","description_zh":"原厂切换，ADC14只读监测。"}' > modules/pilot_raw/config.json
 fi
 printf '%s\n' '{"title_en":"Continuous Shooting","title_zh":"连拍","description_en":"Sony burst speed menu.","description_zh":"连拍速度菜单。"}' > modules/pilot_burst/config.json
-printf '%s\n' '{"title_en":"Video Settings","title_zh":"视频设置","description_en":"Open Gate, Oversampling and recording settings.","description_zh":"OG与超采设置。"}' > modules/pilot_opengate/config.json
+printf '%s\n' '{"title_en":"Video Settings","title_zh":"视频设置","description_en":"Open Gate, Oversampling and recording settings.","description_zh":"OG与超采设置。"}' > modules/pilot_videomodel/config.json
 
 # Loader contract: array of enabled module filenames (framework validator format).
 printf '{"modules":["%s"' "${files[0]}" > modules.json
@@ -77,7 +83,7 @@ cat > modules.meta.json <<'JSON'
   "device": "FX30-6.01",
   "groups": [
     {"id":"photo","title":"Photo and Media","modules":["pilot_raw.so","pilot_burst.so","pilot_cardspeed.so"]},
-    {"id":"ramfx-video","title":"RAMFX / Video + Creative Look","modules":["pilot_playback.so","pilot_opengate.so","pilot_looks.so"]},
+    {"id":"ramfx-video","title":"RAMFX / Video + Creative Look","modules":["pilot_playback.so","pilot_videomodel.so","pilot_looks.so"]},
     {"id":"hardware","title":"Hardware","modules":["pilot_fan.so"]},
     {"id":"diagnostics","title":"Diagnostics","modules":["pilot_checks.so","pilot_fwverify.so"]}
   ]
@@ -95,7 +101,7 @@ RAMFX-derived camera features:
   pilot_burst.so     continuous-drive speed menu
   pilot_cardspeed.so media-rate guard
   pilot_playback.so  Playback and Display
-  pilot_opengate.so  Video: Open Gate, Oversampling and recording settings
+  pilot_videomodel.so  Video: Open Gate, Oversampling and recording settings
   pilot_looks.so     Creative Look menu
 
 Other Pilot features:
@@ -113,7 +119,7 @@ elif [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 3 ]]; then
 else
     echo 'RAW monitor build: ADC14 selector is read-only.' >> README.txt
 fi
-sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_opengate/config.json README.txt "${files[@]}" > SHA256SUMS
+sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_videomodel/config.json README.txt "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS
 echo "Pilot SD package complete: ${#files[@]} modules in $out"
 

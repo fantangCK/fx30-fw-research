@@ -7,7 +7,7 @@
     "fx30"
   ],
   "modules": [
-    "pilot_opengate.so"
+    "pilot_videomodel.so"
   ],
   "requires": ["pilot_menu_ui.so", "pilot_playback.so"]
 }
