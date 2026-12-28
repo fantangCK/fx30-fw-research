@@ -27,8 +27,8 @@
 
 #define _GNU_SOURCE
 #include "pilot.h"
-#include "../fx30_abi.h"
-#include "../app_base.h"
+#include "../common/fx30_abi.h"
+#include "../common/app_base.h"
 
 #include <dlfcn.h>
 #include <fcntl.h>
