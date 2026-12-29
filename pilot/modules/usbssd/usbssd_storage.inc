@@ -108,6 +108,7 @@ static int mode_ro(char *opts)
     int mode = -1;
     char *token;
     while ((token = strsep(&opts, ","))) {
+        if (!*token) return -1;
         if (strcmp(token, "ro") && strcmp(token, "rw")) continue;
         if (mode != -1) return -1;
         mode = !strcmp(token, "ro");
@@ -121,6 +122,7 @@ static int mounts(const char *disk, UsbSsdStatus *s)
     size_t count = 1, prefix = strlen(s->disk_name);
     if (!block_id(disk, ids)) return USBSSD_DISK_PROBE_FAIL;
     s->read_only = ids[0].ro;
+    s->fsys_letter = usbssd_fsys_observe(s->disk_name,ids[0].id);
     DIR *dir = opendir(disk);
     if (!dir) return USBSSD_DISK_PROBE_FAIL;
     struct dirent *e;
@@ -135,6 +137,12 @@ static int mounts(const char *disk, UsbSsdStatus *s)
             strcmp(part, name+prefix) || !block_id(path, &ids[count])) {
             closedir(dir);
             return USBSSD_DISK_PROBE_FAIL;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            if (!strcmp(ids[i].id, ids[count].id)) {
+                closedir(dir);
+                return USBSSD_DISK_PROBE_FAIL;
+            }
         }
         ++count;
     }
@@ -166,6 +174,7 @@ static int mounts(const char *disk, UsbSsdStatus *s)
                 fclose(f);
                 return USBSSD_DISK_AMBIGUOUS;
             }
+            if (!decimal(field[0], &s->mount_id) || !s->mount_id) goto fail;
             int mount_ro = mode_ro(field[5]), super_ro = mode_ro(right);
             if (mount_ro < 0 || super_ro < 0 || field[4][0] != '/' ||
                 strlen(field[4]) >= sizeof s->disk_mount) goto fail;
@@ -186,17 +195,74 @@ fail:
     return USBSSD_DISK_PROBE_FAIL;
 }
 
+/* mountinfo is useful for diagnostics even when no writer supports the FS.
+ * Never guess FUSE backing media or assume a FAT32 file can grow past 4 GiB. */
+#include <linux/magic.h>
+static long usbssd_fs_magic(const char *fs)
+{
+    if (!strcmp(fs, "exfat")) return EXFAT_SUPER_MAGIC;
+    if (!strcmp(fs, "ext4")) return EXT4_SUPER_MAGIC;
+    return 0;
+}
+
+/* A native PrFILE2 owner may not appear in mountinfo. A matching open
+ * node is a veto, never proof of mount, filesystem type, or exclusive use.
+ * Examine proc links only; do not stat, follow or open a block device. */
+static int usbssd_raw_node(const char *disk)
+{
+    if (strncmp(disk,"sd",2) || !disk[2] || disk[2+strspn(disk+2,"abcdefghijklmnopqrstuvwxyz")])
+        return -1;
+    char path[448], buf[96];
+    snprintf(path,sizeof path,"%s/proc/self/fd",g_usbssd_root);
+    DIR *d=opendir(path);
+    if (!d) return -1;
+    int rc=-1;
+    size_t len=strlen(disk);
+    int seen=0;
+    for (unsigned i=0; i<2048; ++i) {
+        errno=0;
+        struct dirent *e=readdir(d);
+        if (!e) { if (!errno && seen) rc=0; break; }
+        const char *fd=e->d_name;
+        if (!strcmp(fd,".") || !strcmp(fd,"..")) continue;
+        if (!*fd || fd[strspn(fd,"0123456789")]) break;
+        ssize_t n=readlinkat(dirfd(d),fd,buf,sizeof buf-1);
+        if (n<=0) break;
+        seen=1;
+        buf[n]=0;
+        if (strncmp(buf,"/dev/",5) || strncmp(buf+5,disk,len)) continue;
+        const char *p=buf+5+len;
+        p+=strspn(p,"0123456789");
+        if (!*p || !strcmp(p," (deleted)")) { rc=1; break; }
+    }
+    closedir(d);
+    return rc;
+}
+
+/* Storage candidate only: the provider must still hold and verify a directory. */
+static int usbssd_storage_candidate(const UsbSsdStatus *s)
+{
+    return !s->fsys_letter && !s->raw_veto && !s->changed && s->host_state == USBSSD_HOST_ON && usbssd_host_udc_ok(s->udc) &&
+           s->vbus == 1 && s->bus_ok && s->roots && s->devices && s->storage_if && s->path_ok &&
+           s->disk_trans[0] && s->disk_speed[0] && s->queue_kb && s->requests &&
+           s->disk_state == USBSSD_DISK_MOUNTED && s->disk_sectors && usbssd_fs_magic(s->fs) &&
+           !s->read_only && !s->subtree && s->block_ino && s->mount_id &&
+           s->device_ino && s->interface_ino && s->mount_dev[0];
+}
+
 static int usbssd_probe_disk(UsbSsdStatus *s)
 {
     memset(s, 0, sizeof *s);
     char disk[512], size[32];
     int state = find_disk(s, disk, sizeof disk);
     if (state == USBSSD_DISK_PRESENT) {
+        s->block_ino = sysfs_inode(disk);
         attribute(disk, "device/model", s->disk_model, sizeof s->disk_model);
         attribute(disk, "device/vendor", s->disk_vendor, sizeof s->disk_vendor);
-        if (!attribute(disk, "size", size, sizeof size) ||
-            !decimal(size, &s->disk_sectors) || !s->disk_sectors)
+        if (!attribute(disk, "size", size, sizeof size) || !decimal(size, &s->disk_sectors))
             state = USBSSD_DISK_PROBE_FAIL;
+        else if (!s->disk_sectors)
+            state = USBSSD_DISK_NO_CAPACITY;
         else {
             uint64_t kb, nr;
             if (attribute(disk, "queue/max_sectors_kb", size, sizeof size) &&
@@ -209,7 +275,7 @@ static int usbssd_probe_disk(UsbSsdStatus *s)
             state = mounts(disk, s);
         }
     }
-    if (state == USBSSD_DISK_PROBE_FAIL || state == USBSSD_DISK_AMBIGUOUS)
+    if (state != USBSSD_DISK_PRESENT && state != USBSSD_DISK_MOUNTED)
         memset(s, 0, sizeof *s);
     return s->disk_state = state;
 }

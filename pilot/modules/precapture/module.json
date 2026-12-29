@@ -1,6 +1,6 @@
 {
   "name": "precapture",
-  "description": "Bounded photo pre-capture ring with explicit frame producer API",
+  "description": "Bounded photo pre-capture API; FX30 camera providers required",
   "version": "0.1.0",
   "abi": 2,
   "devices": ["fx30"],

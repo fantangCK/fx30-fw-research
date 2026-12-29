@@ -54,3 +54,7 @@ ramfx/prebuilt/
 captures/
 
 dist/
+
+# Local investigation scratch files; keep module sources visible.
+/_tmp_read.sh
+/work/usbssd-deploy/*.bin

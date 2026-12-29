@@ -112,6 +112,9 @@ static void levels_test(void)
     assert(!pilot_precapture_parts_v1(id,old,NULL,0,11,12) && status().armed);
     assert(pilot_precapture_parts_v1(id,ticket,parts,2,11,13));
     assert(!pilot_precapture_parts_v1(id,ticket,parts,2,11,14));
+    /* A frame sharing the S2 timestamp is not provably pre-trigger. Keep
+     * the earlier frame, not the ambiguous one. */
+    assert(pilot_precapture_parts_v1(id,ticket,parts,2,15,15));
     assert(pilot_precapture_sample_v1(id,full,15,&ticket)==FX_PRE_QUEUED && !ticket);
     while(status().writing) usleep(1000);
     assert(status().saved==1 && !status().failed);
@@ -134,6 +137,12 @@ static void levels_test(void)
     assert(pilot_precapture_sample_v1(id,half,24,&ticket)==FX_PRE_ARMED);
     assert(!pilot_precapture_sample_v1(id,half,30000024,&ticket));
     assert(pilot_precapture_sample_v1(id,half,30000025,&ticket)==FX_PRE_WAIT_RELEASE);
+    assert(pilot_precapture_sample_v1(id,idle,30000026,&ticket)==FX_PRE_IDLE);
+    assert(pilot_precapture_sample_v1(id,half,30000027,&ticket)==FX_PRE_ARMED);
+    parts[1].bytes=3;
+    assert(pilot_precapture_parts_v1(id,ticket,parts,2,30000028,30000028));
+    assert(pilot_precapture_sample_v1(id,full,30000028,&ticket)==FX_PRE_REJECTED);
+    assert(!status().writing && !status().armed && !status().count && !status().bytes);
     assert(pilot_precapture_detach_v1(id) && !close(fd) && !rmdir(dir));
 }
 static void levels_interlock_test(void)
@@ -171,7 +180,9 @@ static void levels_interlock_test(void)
     assert(pilot_precapture_sample_v1(id,idle,9,&t)==FX_PRE_IDLE);
     assert(pilot_precapture_sample_v1(id,half,10,&t)==FX_PRE_ARMED);
     assert(!pilot_precapture_parts_v1(id,t,&part,1,11,2000012)); /* outside window */
-    assert(status().armed && !status().count);
+    assert(!status().armed && !status().count);
+    assert(pilot_precapture_sample_v1(id,idle,2000012,&t)==FX_PRE_IDLE);
+    assert(pilot_precapture_sample_v1(id,half,2000013,&t)==FX_PRE_ARMED);
     assert(!pilot_precapture_parts_v1(id,t,&part,1,2000014,2000013)); /* future */
     assert(!status().armed);
     assert(pilot_precapture_sample_v1(id,idle,2000015,&t)==FX_PRE_IDLE);
@@ -179,11 +190,33 @@ static void levels_interlock_test(void)
     assert(!pilot_precapture_sample_v1(id,full|64,2000020,&t)); /* unknown flags */
     assert(!pilot_precapture_sample_v1(id,idle,2000017,&t)); /* stale idle */
     assert(pilot_precapture_sample_v1(id,half,2000021,&t)==FX_PRE_WAIT_RELEASE);
+    assert(pilot_precapture_event_v1(id,FX_PRE_ABORT,2000030));
+    assert(!pilot_precapture_sample_v1(id,idle,2000029,&t)); /* delayed idle after abort */
+    assert(pilot_precapture_sample_v1(id,half,2000031,&t)==FX_PRE_WAIT_RELEASE);
+    /* A lost release/level poll must not freeze the stale batch or reuse idle. */
+    assert(pilot_precapture_sample_v1(id,idle,2000032,&t)==FX_PRE_IDLE);
+    assert(pilot_precapture_sample_v1(id,half,2500033,&t)==FX_PRE_WAIT_RELEASE);
+    assert(pilot_precapture_sample_v1(id,idle,2500034,&t)==FX_PRE_IDLE);
+    assert(pilot_precapture_sample_v1(id,half,2500035,&t)==FX_PRE_ARMED);
+    assert(pilot_precapture_parts_v1(id,t,&part,1,3000035,3000035));
+    assert(!pilot_precapture_sample_v1(id,full,3000036,&t));
+    assert(!status().writing && !status().armed && !status().count);
+    assert(pilot_precapture_sample_v1(id,idle,3000037,&t)==FX_PRE_IDLE);
+    assert(pilot_precapture_sample_v1(id,half,3000038,&t)==FX_PRE_ARMED);
+    assert(!pilot_precapture_parts_v1(id,t,&part,1,3500039,3500039));
+    assert(!status().armed);
     assert(pilot_precapture_detach_v1(id));
 }
 int main(void)
 {
-    alarm(10); levels_test(); levels_interlock_test(); async_test(); mode=calls=0;
+    alarm(10);
+    /* A loaded camera with no usable AP read must still veto photo capture. */
+    camera.abi_version=PILOT_ABI_VERSION;
+    assert(!rec_agrees(0) && !rec_agrees(1));
+    change(options+2,NULL);
+    assert(!strcmp(options[2].action_text,"Photo state unknown"));
+    camera=(PilotApi){0};
+    levels_test(); levels_interlock_test(); async_test(); mode=calls=0;
     enable(); assert(!enabled && !pilot_precapture_half_v1(0));
     assert(pilot_precapture_bind_v1(save)); enable();
     options[1].value=0; change(options+1,NULL);
@@ -224,5 +257,5 @@ int main(void)
     assert(read(f,&value,1)==1 && value==9 && !close(f));
     assert(pilot_precapture_bind_v1(NULL));
     assert(!unlinkat(fd,name,0) && !close(fd) && !rmdir(dir));
-    puts("OK: S1/S2 levels, tickets, interlocks, delayed parts, byte readback, async provider, stale session, release/abort, directory ownership, half/full, time window, ring, timeout, writer failure, cancel");
+    puts("OK: photo S1/S2 levels, tickets, interlocks, delayed parts, byte readback, async provider, stale session, release/abort, directory ownership, half/full, time window, ring, timeout, writer failure, cancel");
 }

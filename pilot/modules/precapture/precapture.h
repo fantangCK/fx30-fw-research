@@ -51,15 +51,24 @@ enum {
     FX_PRE_S1=16, FX_PRE_S2=32
 };
 typedef enum {
-    FX_PRE_REJECTED=0, FX_PRE_IDLE, FX_PRE_ARMED, FX_PRE_QUEUED, FX_PRE_WAIT_RELEASE
+    FX_PRE_REJECTED=0, FX_PRE_IDLE, FX_PRE_ARMED, FX_PRE_QUEUED, FX_PRE_WAIT_RELEASE,
+    FX_PRE_WAIT_READ, /* only for explicitly split native RAW deliveries */
+    FX_PRE_WAIT_ORIGIN /* managed native: CAP observed, AP has not confirmed user S2 */
 } FxPreResult;
 typedef struct { const void *data; size_t bytes; } FxPrePart;
 FX_PUBLIC uint64_t pilot_precapture_attach_levels_v1(void);
+/* Strict main JPEG variant of attach_levels. Supply independently verified
+ * encoded size (before EXIF rotation). One complete baseline JPEG per parts
+ * call. A mismatched envelope aborts the press; no thumbnail/opaque fallback. */
+FX_PUBLIC uint64_t pilot_precapture_attach_jpeg_v1(unsigned width,unsigned height);
 FX_PUBLIC FxPreResult pilot_precapture_sample_v1(uint64_t session,unsigned flags,
                                                  uint64_t now,uint64_t *ticket);
 /* One complete encoded still in 1..32 ordered, nonempty spans. Borrowed until
  * return. Capture time may precede the last poll, never the press or previous
- * accepted frame. Delivery and sample times must be serialized. */
+ * accepted frame. Delivery and sample times must be serialized. Frames
+ * timestamped exactly at S2 are excluded from the pre-trigger batch. */
 FX_PUBLIC int pilot_precapture_parts_v1(uint64_t session,uint64_t ticket,
                                        const FxPrePart *parts,size_t n,
                                        uint64_t captured,uint64_t delivered);
+
+/* Video pre-record is planned separately; this module currently exposes photo pre-capture only. */
