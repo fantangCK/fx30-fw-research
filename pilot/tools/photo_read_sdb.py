@@ -6,8 +6,7 @@ import os
 import struct
 import time
 
-from cp_read_sdb import read as cp_read
-from rec_read_sdb import _read_snapshot, _read_verified, sample as rec_sample
+from sdb_read import DEFAULT_HOST, cp_read, read_snapshot, read_verified, rec_sample
 
 # Matches modules/precapture/still_ap.h. The UI and camera must remain in
 # normal shooting mode. Values are model observations, never physical S1.
@@ -100,7 +99,7 @@ def contacts(host, token):
             return {'state': 'NOT_STILL'}
         return dict(state='STABLE', points=points, raw=raw)
 
-    data = _read_verified(host, token, CONTACTS.values(), collect)
+    data = read_verified(host, token, CONTACTS.values(), collect)
     return data if rec_sample(host, token)['state'] == 'STBY' else {'state': 'UNKNOWN'}
 
 
@@ -109,7 +108,7 @@ def buffers(host, token):
     state = rec_sample(host, token)['state']
     if state != 'STBY':
         return {'state': state}
-    data = _read_snapshot(host, token, BUFFERS.values())
+    data = read_snapshot(host, token, BUFFERS.values())
     fields = dict(zip(BUFFERS, data['first']))
     if (rec_sample(host, token)['state'] != 'STBY' or data['first'] != data['second'] or
             fields['speed'] > 3 or fields['drive'] > 16 or
@@ -125,7 +124,7 @@ def profile(host, token):
     state = rec_sample(host, token)['state']
     if state != 'STBY':
         return {'state': state}
-    data = _read_snapshot(host, token, PROFILE.values())
+    data = read_snapshot(host, token, PROFILE.values())
     mode, allowed, drive, speed, fmt, raw, af, shutter, anti = data['first']
     if (rec_sample(host, token)['state'] != 'STBY' or data['first'] != data['second'] or
             allowed > 1 or drive > 16 or speed > 3 or fmt > 4 or raw > 5 or af > 1):
@@ -234,7 +233,7 @@ def capture_plan(host, token):
 
 
 def sample(host, token):
-    data = _read_snapshot(host, token, FIELDS.values())
+    data = read_snapshot(host, token, FIELDS.values())
     a, b = data['first'], data['second']
     mode, allowed, af, full, origin = a
     if a != b or max(allowed, af, full) > 1 or origin > 5:
@@ -263,7 +262,7 @@ def s2_trace(host, token):
                 raise RuntimeError('invalid S2 value')
         return {'s2': points}
 
-    return _read_verified(host, token, FIELDS.values(), collect)
+    return read_verified(host, token, FIELDS.values(), collect)
 
 
 def s2_window(host, token, seconds):
@@ -289,7 +288,7 @@ def s2_window(host, token, seconds):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('host', nargs='?', default='10.243.206.2')
+    ap.add_argument('host', nargs='?', default=DEFAULT_HOST)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--count', type=int, default=1)
     mode.add_argument('--buffers', action='store_true', help='double-read RAW counters and card writing status')

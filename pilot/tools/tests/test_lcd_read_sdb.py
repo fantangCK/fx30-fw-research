@@ -221,7 +221,7 @@ class DisplayTest(unittest.TestCase):
             self.assertEqual(n, len(data[a]))
             return data[a]
         lcd.verify_view_fields(read)
-        with patch.object(lcd, '_read_verified', side_effect=lambda h, t, f, fn: fn(read)), \
+        with patch.object(lcd, 'read_verified', side_effect=lambda h, t, f, fn: fn(read)), \
              patch.object(lcd, 'verify') as verify, patch.object(lcd.time, 'sleep'), \
              patch.object(lcd, 'cp_read', side_effect=AssertionError('unexpected CP read')), \
              patch.object(lcd, 'rec_sample', side_effect=AssertionError('unexpected REC read')):

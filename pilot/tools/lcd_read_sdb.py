@@ -7,8 +7,7 @@ import os
 import struct
 import time
 
-from cp_read_sdb import read as cp_read
-from rec_read_sdb import _read_verified, sample as rec_sample
+from sdb_read import DEFAULT_HOST, cp_read, read_verified, rec_sample
 
 # Ordered code-window hashes, not full firmware hashes. No dump is required.
 AP_CODE = ((0x2939DAC, 20), (0x293B3DC, 20), (0x2934090, 20), (0x2932E70, 20),
@@ -243,12 +242,12 @@ def sample(host, token, *, screens=False, view=False, view_only=False):
         return result
 
     # One appFw base for both snapshots; verify the ordered code windows above.
-    return _read_verified(host, token, (), collect)
+    return read_verified(host, token, (), collect)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('host', nargs='?', default='10.243.206.2')
+    parser.add_argument('host', nargs='?', default=DEFAULT_HOST)
     parser.add_argument('--curves', action='store_true', help='print all 3x49 source samples')
     parser.add_argument('--screens', action='store_true', help='verify static FX30 LCD screen registrations only')
     views = parser.add_mutually_exclusive_group()

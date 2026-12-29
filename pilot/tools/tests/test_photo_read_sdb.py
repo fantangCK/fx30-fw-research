@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import photo_read_sdb as photo
-import rec_read_sdb as rec
+import sdb_read as rec
 
 
 class PhotoReadTest(unittest.TestCase):
@@ -243,11 +243,11 @@ class PhotoReadTest(unittest.TestCase):
 
     def test_rec_compatible(self):
         self.fields = [(leaf, cell, 4, struct.pack('<5I', a, 0x91150000, b, c, 0xd65f03c0))
-                       for leaf, cell, a, b, c in rec.FIELDS]
+                       for leaf, cell, a, b, c in rec.REC_FIELDS]
         self.values = [0, 0, 1, 1]
-        self.assertEqual(self.sample(rec.sample)['state'], 'STBY')
+        self.assertEqual(self.sample(rec.rec_sample)['state'], 'STBY')
         self.values = [1, 1, 1, 0]
-        self.assertEqual(self.sample(rec.sample)['state'], 'REC')
+        self.assertEqual(self.sample(rec.rec_sample)['state'], 'REC')
 
 
 if __name__ == '__main__':

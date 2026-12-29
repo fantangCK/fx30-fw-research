@@ -9,8 +9,7 @@ import os
 import struct
 import time
 
-import cp_read_sdb
-import rec_read_sdb
+import sdb_read
 import usb_role_probe
 
 # Thumb: PinMgr object address + JudgeRecStart call, set/clear paths,
@@ -55,13 +54,13 @@ def observe(read, ap, usb, pause=time.sleep):
     # Endpoints only; do not treat a stable interval as atomic, or vote with CP.
     state = 'UNKNOWN'
     if before['first'] == before['second'] == after['first'] == after['second']:
-        state = rec_read_sdb.consensus(before['first'], after['second'])
+        state = sdb_read.consensus(before['first'], after['second'])
     return dict(ap_consensus=state, ap=[before, after], cp=[first, second], usb=[start, finish])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('host', nargs='?', default='10.243.206.2')
+    parser.add_argument('host', nargs='?', default=sdb_read.DEFAULT_HOST)
     host = parser.parse_args().host
     token = os.getenv('SDB_TOKEN')
     if not token:
@@ -71,8 +70,8 @@ def main():
         raw = usb_role_probe.sdb._run_shell_request(host, 5555, token, usb_role_probe.COMMAND)
         return usb_role_probe.parse(raw.decode('ascii'))
 
-    result = observe(lambda addr, n: cp_read_sdb.read(host, token, addr, n),
-                     lambda: rec_read_sdb.sample(host, token), usb)
+    result = observe(lambda addr, n: sdb_read.cp_read(host, token, addr, n),
+                     lambda: sdb_read.rec_sample(host, token), usb)
     print(json.dumps(result))
 
 

@@ -35,9 +35,9 @@
 
 ## 2026-12-29｜照片预拍与外录候选（视频预录延期）
 
-- `76B84695DAE24472` 上使用 [SDB 只读探针](../tools/rec_read_sdb.py) 校验四处 getter，连续两次双读都是 `0/0/1/1`（STBY）。未测实际 REC 边沿。`libObj` 快门读数不在 SDK 允许范围，返回 RANGE，未绕过。还不能在机内预拍或录制到 USB。
+- `76B84695DAE24472` 上使用 [SDB 只读探针](../tools/sdb_read.py) 校验四处 getter，连续两次双读都是 `0/0/1/1`（STBY）。未测实际 REC 边沿。`libObj` 快门读数不在 SDK 允许范围，返回 RANGE，未绕过。还不能在机内预拍或录制到 USB。
 - 候选 `464490C986B2012B`：`pilot_precapture.so` 56b5190f…、`pilot_usbssd.so` 1582c07b…；七行菜单、Monitor、USB Storage 均与机上字节一致，原 18 项备份校验通过。私有目录 `local/opd-only/guard7-b3rvq_ds/`。交叉编译 AArch64、仅 GLIBC 2.17、无 TEXTREL。完整 host、ASan/UBSan、原件指纹与[合成 AVC 预录拼接](../modules/precapture/README.md) 通过。未更换 SD、未重启、未修改 AP/CP，无需回退。
-- 真机下一步：保持 Wi-Fi SDB，空口和单独接 E61 分别读 USB 角色、UDC、PORT1、枚举与盘；另一轮在视频模式由机主手动开始/停止录制到原卡，按 `python pilot/tools/rec_read_sdb.py --count 15` 对照 STBY → REC → STBY。只在环境中提供 SDB_TOKEN。探针不触发按键、不同步读帧，不证明写卡成功。休眠、WBI 和冷启动均未测。
+- 真机下一步：保持 Wi-Fi SDB，空口和单独接 E61 分别读 USB 角色、UDC、PORT1、枚举与盘；另一轮在视频模式由机主手动开始/停止录制到原卡，按 `python pilot/tools/sdb_read.py rec --count 15` 对照 STBY → REC → STBY。只在环境中提供 SDB_TOKEN。探针不触发按键、不同步读帧，不证明写卡成功。休眠、WBI 和冷启动均未测。
 
 ## 03 监看工具
 

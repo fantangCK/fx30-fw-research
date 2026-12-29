@@ -2,18 +2,12 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import re
-import sys
 import time
 import struct
 
-import rec_read_sdb
-
+from sdb_read import DEFAULT_HOST, read_snapshot, read_verified, sdb
 from usb_fsys_volume import LINUX_DEV, USB_ROWS, usb_block_path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "upstream/tools"))
-import sdb
 
 DWC = '/sys/devices/platform/soc/f1080000.usbs'
 COMMAND = '; '.join((
@@ -371,7 +365,7 @@ def media_model(snapshot):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('host', nargs='?', default='10.243.206.2')
+    ap.add_argument('host', nargs='?', default=DEFAULT_HOST)
     ap.add_argument('--count', type=int, choices=range(1, 31), default=1)
     ap.add_argument('--services', action='store_true',
                     help='also sample USB and media libraries mapped in the same im.elf process')
@@ -417,9 +411,9 @@ def main():
                     disk['block'] = parse_driver(raw.decode('ascii'), pid, disk)
                 storage['sd_devices'].append(disk)
             if args.media_model:
-                storage['appfw'] = media_model(rec_read_sdb._read_snapshot(args.host, token, MEDIA_FIELDS))
+                storage['appfw'] = media_model(read_snapshot(args.host, token, MEDIA_FIELDS))
             if args.media_cache:
-                storage['media_cache'] = rec_read_sdb._read_verified(args.host, token, CACHE_GUARDS, media_cache)
+                storage['media_cache'] = read_verified(args.host, token, CACHE_GUARDS, media_cache)
             end = parse(sdb._run_shell_request(args.host, 5555, token, COMMAND).decode('ascii'))
             verify_window(sample, end)
             storage['end_uptime'] = end['uptime']

@@ -1,9 +1,57 @@
 """Offline fixtures for the FX30 6.01 PinMgr observation, never contact SDB."""
+import contextlib
+import io
+import os
 import struct
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import cp_rec_probe as probe
+import sdb_read
+
+
+class SdbCliTests(unittest.TestCase):
+    def test_missing_token_never_contacts_camera(self):
+        with patch.dict(os.environ, {'SDB_TOKEN': ''}), patch.object(sdb_read.sdb, 'connect') as connect, \
+             patch.object(sdb_read.subprocess, 'run') as run, contextlib.redirect_stderr(io.StringIO()):
+            for action in ('cp', 'rec', 'thermal'):
+                with self.subTest(action=action), self.assertRaises(SystemExit):
+                    sdb_read.main([action])
+            connect.assert_not_called()
+            run.assert_not_called()
+
+    def test_rec_count_is_bounded(self):
+        with patch.dict(os.environ, {'SDB_TOKEN': 'fixture'}), patch.object(sdb_read, 'rec_sample', return_value={}) as sample, \
+             patch.object(sdb_read.time, 'sleep') as sleep, contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stderr(io.StringIO()):
+            for count in ('0', '61'):
+                with self.assertRaises(SystemExit):
+                    sdb_read.main(['rec', 'example.invalid', '--count', count])
+            sample.assert_not_called()
+            sdb_read.main(['rec', 'example.invalid', '--count', '2'])
+            self.assertEqual(sample.call_count, 2)
+            sleep.assert_called_once_with(1)
+
+    def test_cp_words_and_alignment(self):
+        output = io.StringIO()
+        with patch.dict(os.environ, {'SDB_TOKEN': 'fixture'}), patch.object(sdb_read, 'cp_read', return_value=bytes(range(4))) as read, \
+             contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                sdb_read.main(['cp', '--size', '3'])
+            read.assert_not_called()
+            sdb_read.main(['cp', 'example.invalid', '--address', '0x20', '--size', '4'])
+            read.assert_called_once_with('example.invalid', 'fixture', 32, 4)
+        self.assertEqual(output.getvalue().strip(), '0x00000020 00010203 words=0x03020100')
+
+    def test_thermal_requires_end_marker(self):
+        with patch.dict(os.environ, {'SDB_TOKEN': 'fixture'}), patch.object(sdb_read.subprocess, 'run') as run, \
+             patch.object(sdb_read.sys, 'stdout'):
+            run.return_value.stdout = b'incomplete'
+            with self.assertRaisesRegex(SystemExit, 'Incomplete'):
+                sdb_read.main(['thermal', 'example.invalid'])
+            run.return_value.stdout = b'TEMP_CHECK_END\n'
+            sdb_read.main(['thermal', 'example.invalid'])
+            self.assertNotIn('fixture', run.call_args.args[0])
 
 
 class ProbeTest(unittest.TestCase):
