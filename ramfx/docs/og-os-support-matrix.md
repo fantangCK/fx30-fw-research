@@ -4,6 +4,8 @@
 本文**只记录本项目新增或修改的行为**；原厂固件已有的能力（码率表、菜单结构等）不在这里重复，只在「沿用原厂、未改动」处一句话标注。
 数据来源：`modules/capture/quality.c`、`modules/camera/og-menu/og4-profile.c`、`modules/camera/og-menu/og4-native-guard.c`、`modules/camera/video-rates.h`、`modules/menu/menu-core.c`。以代码为准，本文随代码同步更新。
 
+> **2026-12-29 独立实验包，不改变下表。** [HS50 Lab](og4-hs422.md) 仅在 PAL、XAVC HS 4K、50p、Proxy Off 的 4K OG 路径重排编码器内存块，保留原生 200M / 100M 4:2:2 10bit。未做 RAMFX 真机录制或回放验收。正式包及普通诊断包仍执行 §2.3 的 4:2:0 保护。
+
 状态标记：**✅ 已开放** ｜ **⚠ 已开放但未真机验证** ｜ **❌ 未开放** ｜ **🚧 进行中**
 
 ---

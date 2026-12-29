@@ -125,7 +125,11 @@ static const struct rowdef level_rows[LEVEL_COUNT][SLOT_COUNT] = {
     },
     [LV_OG] = {
         {"Standard", ACT_OG_MODE, 0, AV_ALWAYS},
+#if RAMFX_OG4_HS422_LAB
+        {"4K OG+PB (HS50 Lab)", ACT_OG_MODE, 1, AV_ALWAYS},
+#else
         {"4K OG+PB", ACT_OG_MODE, 1, AV_ALWAYS},
+#endif
         {"5.7K OG", ACT_OG_MODE, 2, AV_ALWAYS},
         {"HD OS", ACT_OS_MODE, 1, AV_ALWAYS},
     },

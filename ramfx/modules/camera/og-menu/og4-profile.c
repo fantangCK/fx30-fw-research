@@ -1,5 +1,5 @@
 #include "../video-rates.h"
-// FX30 6.01 NTSC 23.98/29.97p and PAL 25p/50p. Recording changes run on the native UI thread.
+// FX30 6.01 NTSC 23.98p and PAL 25p/50p. Recording changes run on the native UI thread.
 // The user changes mode with MODE. Never start/restart Movie from a callback.
 #include "../../features.h"
 #include <stdint.h>
@@ -9,6 +9,29 @@ extern int ramfx_og4_guard_apply(uintptr_t),ramfx_og4_guard_restore(void),ramfx_
 extern int ramfx_hs200m_sync(void);
 extern int ramfx_og57_pbblock(int);
 static uintptr_t fw;
+#if RAMFX_OG4_HS422_LAB
+#include "og4-hs50.h"
+/* Retain table identity even if live settings change before teardown. */
+static int ordered50;
+int ramfx_og50_ordered(void){return ordered50;}
+int ramfx_og50_live(void){
+    return ordered50 && !ramfx_og57_selected() && !ramfx_og50_fault() &&
+        ((!ramfx_og4_owned() && !ramfx_og4_guard_active()) || ramfx_og50_guard_intact(fw)) &&
+        og50_route(fw,ramfx_og50_sample)==1;
+}
+/* Explicit Reset after state loss: identify the full encoder design. */
+extern int ramfx_og_encoder(int);
+int ramfx_og50_recover_order(void){
+    if(ramfx_og4_owned())return -1;
+    ordered50=0;
+    if(!ramfx_og_encoder(2) || !ramfx_og_encoder(3))return 0;
+    if(ramfx_og57_selected())return -1;
+    ordered50=1;
+    if(!ramfx_og_encoder(3))return 0;
+    ordered50=0;
+    return -1;
+}
+#endif
 typedef const volatile unsigned *(*cell)(void);
 typedef unsigned (*getter)(void);
 static unsigned value(unsigned off){
@@ -24,9 +47,17 @@ int ramfx_og_region(void){return (int)value(0x293dc78);}
 struct quality_spec { unsigned format,rate,qget,qset,count; const unsigned *values; };
 static const unsigned quality24[]={22,18,16};
 static const unsigned quality25[]={22,18,14},quality50[]={8,13};
-static const unsigned qualityhs24[]={17,24,27},qualityhs50[]={12,21,26};
+static const unsigned qualityhs24[]={17,24,27};
+#if RAMFX_OG4_HS422_LAB
+static const unsigned qualityhs50[]={8,12,16,21,26};
+#else
+static const unsigned qualityhs50[]={12,21,26};
+#endif
 static int quality_spec(struct quality_spec *s){
     unsigned format=get(0x1de69f4);
+#if RAMFX_OG4_HS422_LAB
+    if(ordered50 && (format!=6 || !ramfx_og50_live()))return -78;
+#endif
     s->format=format;s->rate=0;s->qget=0;s->qset=0;s->count=0;s->values=0;
     if(format==7){
         s->rate=get(0x1de72f4);
@@ -41,7 +72,7 @@ static int quality_spec(struct quality_spec *s){
         return 0;
     }
     if(format==6){
-        /* XAVC HS 4K in open gate records 4:2:0 10-bit only; the 5.7K
+        /* Default HS 4K OG uses 4:2:0; ordered HS50 also retains 4:2:2; the 5.7K
          * oversample keeps its native HS quality path. HS 4K has native
          * 23.98p and 50p rungs, so those are the only 4K OG combinations. */
         if(ramfx_og57_selected())return 0;
@@ -50,7 +81,11 @@ static int quality_spec(struct quality_spec *s){
         if(s->rate==4){
             s->qget=0x1de76b4;s->qset=0x1e4a654;s->count=3;s->values=qualityhs24;
         }else if(s->rate==1){
-            s->qget=0x1de763c;s->qset=0x1e4a6d0;s->count=3;s->values=qualityhs50;
+#if RAMFX_OG4_HS422_LAB
+            if(!ordered50)return -78;
+#endif
+            s->qget=0x1de763c;s->qset=0x1e4a6d0;
+            s->count=sizeof qualityhs50/sizeof *qualityhs50;s->values=qualityhs50;
         }else return -76;
         return 0;
     }
@@ -99,17 +134,38 @@ static int apply_impl(int enable,int want57){
     if(enable && ramfx_og4_owned())return -81;
     if(enable){
         if(ramfx_og57_select(want57))return -81;
-        ramfx_hs200m_sync();
-        /* 4K OG on XAVC HS: keep the chosen bitrate but drop it to the
-         * 4:2:0 10-bit rung before the encoder is built. */
+#if RAMFX_OG4_HS422_LAB
+        if(ramfx_og4_guard_active())return -81;
+        int route=want57 ? 0 : og50_route(fw,ramfx_og50_sample);
+        if(route<0){hs_issue="OG: Check HS50/Proxy";return -78;}
+        ordered50=route;
+        if(!ordered50)
+#endif
+            ramfx_hs200m_sync();
+        /* Default: map HS to 4:2:0. Ordered PAL HS50 validates without remapping. */
         hs_issue=0;
         if(!want57){
-            hs_issue=ramfx_hs_quality_420(fw);
+#if RAMFX_OG4_HS422_LAB
+            if(ordered50)hs_issue=ramfx_og50_live()?0:"OG: Check HS50/Proxy";
+            else
+#endif
+                hs_issue=ramfx_hs_quality_420(fw);
             if(hs_issue)return -78;
         }
         int rc=profile();
         if(rc)return rc;
-        if(ramfx_og4_guard_apply(fw))return -85;
+        if(ramfx_og4_guard_apply(fw)){
+#if RAMFX_OG4_HS422_LAB
+            if(ramfx_og4_guard_active())return -86;
+#endif
+            return -85;
+        }
+#if RAMFX_OG4_HS422_LAB
+        if(ordered50 && (mode_id()!=0 || profile())){
+            hs_issue="OG: Check HS50/Proxy";
+            return ramfx_og4_guard_restore() ? -86 : -78;
+        }
+#endif
         rc=ramfx_og4_candidate_select(1);
         if(rc){
             if(rc==-2)return -81;
@@ -139,14 +195,30 @@ static int apply_impl(int enable,int want57){
     if(ramfx_og4_guard_restore())return -86;
     return 0;
 }
+#if RAMFX_OG4_HS422_LAB
+static int apply_scoped(int enable,int want57){
+    int rc=apply_impl(enable,want57);
+    if(!ramfx_og4_owned() && !ramfx_og4_guard_active()){
+        ordered50=0;
+        if(!enable && !rc)ramfx_og50_clear_fault();
+    }
+    return rc;
+}
+int ramfx_og_apply(int enable){return apply_scoped(enable,0);}
+int ramfx_og_apply57(int enable){return apply_scoped(enable,1);}
+#else
 int ramfx_og_apply(int enable){return apply_impl(enable,0);}
 int ramfx_og_apply57(int enable){return apply_impl(enable,1);}
+#endif
 int ramfx_og_quality(int choice,int apply){
     int mode=ramfx_og_mode();
     if(choice<0 || (mode!=RAMFX_OG_S4K && mode!=RAMFX_OG_57K))return 0;
     struct quality_spec s;
     if(quality_spec(&s) || (unsigned)choice>=s.count)return 0;
     unsigned q=s.values[choice];
+#if RAMFX_OG4_HS422_LAB
+    if(ordered50 && apply)return ramfx_og50_change(fw,q);
+#endif
     if(apply && get(s.qget)!=q)((void(*)(unsigned))(fw+s.qset))(q);
     return get(s.qget)==q;
 }

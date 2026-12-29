@@ -2,6 +2,9 @@
  * This changes only the original recording-quality model; it never enables OG/OS.
  * Descriptor tuples audited against stock appFw SHA-256 72d9136f...b24883. */
 #include "../features.h"
+#if RAMFX_OG4_HS422_LAB
+#include "../camera/og-menu/og4-hs50.h"
+#endif
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -111,7 +114,11 @@ static const struct profile {
     {OG,S4K,NTSC,RATE24,&s24,"OG S 4K 23.98p Quality"},
     {OG,S4K,PAL,RATE25,&s25,"OG S 4K 25p Quality"},
     {OG,S4K,PAL,RATE50,&s50,"OG S 4K 50p Quality"},
+#if RAMFX_OG4_HS422_LAB
+    {OG,HS4K,PAL,RATE50,&hs50,"OG HS 4K 50p Quality"},
+#else
     {OG,HS4K,PAL,RATE50,&hs50og,"OG HS 4K 50p Quality"},
+#endif
     {HS_AP,HS4K,NTSC,RATE24,&hs24,"HS 4K 23.98p AP Quality"},
     {HD_OS,SHD,NTSC,RATE60,&hd50,"HD OS 59.94p Quality"},
     {HD_OS,SHD,PAL,RATE50,&hd50,"HD OS 50p Quality"},
@@ -147,7 +154,13 @@ static int anchors_match(uintptr_t b, const struct table *t)
     uintptr_t p=b+t->parent, r=b+t->rows;
     if (read32(p+0x54) != t->count+1 || readptr(p+0x58) != r ||
         read32(p+0x64) != t->pid || readptr(p+0x70) != b+t->display ||
-        readptr(p+0x78) != b+t->get || readptr(p+0x80) != b+t->set ||
+        readptr(p+0x78) != b+t->get ||
+#if RAMFX_OG4_HS422_LAB
+        (readptr(p+0x80) != b+t->set && (t!=&hs50 ||
+         !ramfx_og4_guard_matches(b,t->parent,b+t->set,readptr(p+0x80)))) ||
+#else
+        readptr(p+0x80) != b+t->set ||
+#endif
         readptr(p+0xa8) != b+t->inhibit)
         return 0;
     for (unsigned i=0;i<t->count;i++) {
@@ -159,6 +172,73 @@ static int anchors_match(uintptr_t b, const struct table *t)
     }
     return 1;
 }
+
+#if RAMFX_OG4_HS422_LAB
+int ramfx_og50_sample(uintptr_t b, struct og50_sample *out)
+{
+    if (!ramfx_record_read(b,&out->rec)) return 0;
+    if (out->rec.format!=HS4K || out->rec.rate!=RATE50) return 1;
+    const uintptr_t p=b+0x43e6078;
+    uintptr_t set=readptr(p+0x80);
+    if (read32(p+0x64)!=0x3f3 || readptr(p+0x78)!=b+0x1de976c ||
+        readptr(p+0xa8)!=b+0x1e29bdc || (set!=b+0x1e3505c &&
+        !ramfx_og4_guard_matches(b,0x43e6078,b+0x1e3505c,set)) || !anchors_match(b,&hs50)) return 0;
+    const volatile uint32_t *proxy=((cell_fn)(b+0x2935738))();
+    if (!proxy) return 0;
+    out->proxy_cell=*proxy;
+    out->proxy=((get_fn)(b+0x1de976c))();
+    out->quality=((get_fn)(b+hs50.get))();
+    return 1;
+}
+
+/* Native quality picker and RAMFX Bitrate share the same verified setter.
+ * Never re-enter the installed parent hook or overwrite a third-party value. */
+static unsigned char changing, uncertain;
+int ramfx_og50_fault(void){return __atomic_load_n(&uncertain,__ATOMIC_ACQUIRE);}
+void ramfx_og50_clear_fault(void){__atomic_store_n(&uncertain,0,__ATOMIC_RELEASE);}
+static int change_hs50(uintptr_t b, unsigned target)
+{
+    if (!b || !og50_quality_ok(target) || !ramfx_og50_ready() ||
+        !ramfx_og50_guard_intact(b) || !ramfx_og50_live()) return 0;
+    const volatile uint32_t *mode=((cell_fn)(b+0x293c9e4))();
+    const volatile uint32_t *expo=((cell_fn)(b+0x294e2c0))();
+    if (!mode || *mode!=1 || !expo || *expo==2 || *expo==~0u) return 0;
+    get_fn get=(get_fn)(b+hs50.get);
+    unsigned before=get();
+    if (!og50_quality_ok(before)) return 0;
+    if (before==target) return 1;
+    const struct row *next=NULL, *old=NULL;
+    for (unsigned i=0;i<hs50.count;i++) {
+        if (hs50.options[i].value==target) next=hs50.options+i;
+        if (hs50.options[i].value==before) old=hs50.options+i;
+    }
+    if (!next || !old || ((get_fn)(b+hs50.inhibit))() || ((get_fn)(b+next->inhibit))() ||
+        *mode!=1 || *expo==2 || *expo==~0u || !ramfx_og50_ready() ||
+        !ramfx_og50_live() || get()!=before) return 0;
+    set_fn set=(set_fn)(b+hs50.set);
+    set(target);
+    unsigned after=get();
+    if (after==before && ramfx_og50_live() && get()==before) return 0;
+    if (after==target && *mode==1 && *expo!=2 && *expo!=~0u &&
+        ramfx_og50_ready() && ramfx_og50_live() && get()==target) return 1;
+    /* Only undo a still-owned target on a stable, permitted route. */
+    if (after==target && *mode==1 && *expo!=2 && *expo!=~0u && ramfx_og50_ready() && ramfx_og50_live() &&
+        !((get_fn)(b+hs50.inhibit))() && !((get_fn)(b+old->inhibit))() && get()==target) {
+        set(before);
+        if (get()==before && ramfx_og50_live()) return 0;
+    }
+    __atomic_store_n(&uncertain,1,__ATOMIC_RELEASE);
+    fprintf(stderr,"FX30_RAMFX_OG50 check native settings; recovery required\n");
+    return 0;
+}
+int ramfx_og50_change(uintptr_t b,unsigned target)
+{
+    if (__atomic_test_and_set(&changing,__ATOMIC_ACQUIRE)) return 0;
+    int ok=change_hs50(b,target);
+    __atomic_clear(&changing,__ATOMIC_RELEASE);
+    return ok;
+}
+#endif
 
 unsigned ramfx_quality_current(uintptr_t b)
 {
@@ -186,6 +266,9 @@ unsigned ramfx_quality_current(uintptr_t b)
     if (!p) return 0;
     /* Existing OG overwrites the same native setter slot. Delegate OG writes
        to its existing state-lock/backend, never reinterpret the hook slot. */
+#if RAMFX_OG4_HS422_LAB
+    if (p->mode==OG && p->table==&hs50 && !ramfx_og50_live()) return 0;
+#endif
     if (p->mode==OG) return id;
     if (p->mode==HS_AP && ((get_fn)(b+0x1de976c))()!=1) return 0;
     return anchors_match(b,p->table) && ((get_fn)(b+p->table->display))() ? id : 0;
@@ -226,9 +309,19 @@ int ramfx_quality_selected(uintptr_t b,unsigned id,unsigned i)
 
 const char *ramfx_quality_apply(uintptr_t b,unsigned id,unsigned i)
 {
-    ramfx_hs200m_sync();
+#if RAMFX_OG4_HS422_LAB
+    if (ramfx_og50_fault()) return "Restart Required";
+    if (!ramfx_og50_ordered())
+#endif
+        ramfx_hs200m_sync();
     const struct profile *p=profile(id);
     if (!p || i>=p->table->count || id!=ramfx_quality_current(b)) return "Reopen Quality for this mode";
+#if RAMFX_OG4_HS422_LAB
+    if (p->mode==OG && p->table==&hs50) {
+        if (ramfx_og_quality((int)i,1)) return NULL;
+        return ramfx_og50_fault() ? "Restart Required" : "OG quality rejected";
+    }
+#endif
     if (p->mode==OG) return ramfx_og_quality((int)i,1) ? NULL : "OG quality rejected";
     const struct table *t=p->table;
     const struct row *row=t->options+i;
@@ -258,7 +351,7 @@ const char *ramfx_quality_apply(uintptr_t b,unsigned id,unsigned i)
     return "Quality rejected";
 }
 
-/* XAVC HS 4K records in open gate as 4:2:0 10-bit only: the 4:2:2 rungs share
+/* Default XAVC HS 4K OG is 4:2:0 only (except the scoped PAL HS50 lab): the 4:2:2 rungs share
  * the nominal bitrate but reboot the encoder at the 2560 open-gate height.
  * Native HS 23.98p has a 4:2:0 sibling at 100M/50M.  At 50p the 4:2:2 rungs
  * fall to the next lower 4:2:0 rung (200M -> 150M, 100M -> 75M). */
@@ -266,9 +359,11 @@ struct hs_rung { unsigned value, target; };
 static const struct hs_rung hs24_420[] = {
     {16,17},{17,17},{23,24},{24,24},{27,27}
 };
+#if !RAMFX_OG4_HS422_LAB
 static const struct hs_rung hs50_420[] = {
     {8,12},{12,12},{16,21},{21,21},{26,26}
 };
+#endif
 
 const char *ramfx_hs_quality_420(uintptr_t b)
 {
@@ -279,7 +374,12 @@ const char *ramfx_hs_quality_420(uintptr_t b)
     unsigned n, rate;
     switch (rate=((get_fn)(b+0x1de727c))()) {
     case RATE24: t=&hs24; map=hs24_420; n=sizeof hs24_420/sizeof *hs24_420; break;
-    case RATE50: t=&hs50; map=hs50_420; n=sizeof hs50_420/sizeof *hs50_420; break;
+    case RATE50:
+#if RAMFX_OG4_HS422_LAB
+        return "OG: Check HS50/Proxy"; /* rate changed after route selection */
+#else
+        t=&hs50; map=hs50_420; n=sizeof hs50_420/sizeof *hs50_420; break;
+#endif
     default: return NULL;   /* not a native HS 4K rate; the frame-rate gate reports it */
     }
     if (!anchors_match(b,t)) return "OG: HS quality guard";

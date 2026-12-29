@@ -17,6 +17,13 @@ test -f "$LIB/libc.so.6" || { echo "missing camera libc under $1/lib" >&2; exit 
 MODULES=(menu)
 defines=()
 diagnostics_sources=()
+case "${RAMFX_OG4_HS422_LAB:-0}" in
+    0) ;;
+    1) [[ "${RAMFX_DIAGNOSTICS:-0}" == 1 && "${RAMFX_OG4_ORDER_LAB:-0}" == 0 ]] || {
+           echo 'HS422 requires diagnostics and cannot stack with OG4_ORDER_LAB' >&2; exit 2; }
+       defines+=(-DRAMFX_OG4_HS422_LAB=1) ;;
+    *) echo 'Invalid RAMFX_OG4_HS422_LAB' >&2; exit 2 ;;
+esac
 if [[ "${RAMFX_OG4_ORDER_LAB:-0}" == 1 ]]; then
     defines+=(-DRAMFX_OG4_ORDER_LAB=1)
 fi

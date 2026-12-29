@@ -2,6 +2,10 @@
 
 This index separates results that are already documented and tested from experiments that must not be presented as completed support.
 
+## 2026-12-29 — RAMFX 4K OG HS50 4:2:2 (opt-in diagnostics, host only)
+
+[HS50 Lab](../ramfx/docs/og4-hs422.md): PAL XAVC HS 4K 50p, Proxy Off, native 200M / 100M 4:2:2 10-bit. Host route, guard, layout, Reset, rate gates, AArch64 build and simulated transfer passed. Pilot success is user-reported; no RAMFX QEMU cold boot, camera recording, playback or power-cycle acceptance. Default builds still restrict HS OG to 4:2:0.
+
 ## 2026-12-29 — RAMFX Still Fan (diagnostics, host only)
 
 [Still Fan test note](../ramfx/docs/still-fan.md): FX30 6.01 Still standby + Auto only. Host controller/OSAL fixtures, menu smoke test, AArch64 build and simulated transfer passed. No RAMFX QEMU cold boot or camera acceptance. The December 28 physical startup observation belongs to Pilot only.

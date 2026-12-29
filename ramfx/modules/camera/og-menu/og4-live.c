@@ -513,7 +513,10 @@ int ramfx_og_preview_cp(int op){return run_cp(op,&screen_plan);}
 
 /* END inlined implementation: og-output-cp.c */
 #include "og4-data.h"
-#if RAMFX_OG4_ORDER_LAB
+#if RAMFX_OG4_HS422_LAB
+#include "og4-hs50.h"
+#endif
+#if RAMFX_OG4_ORDER_LAB || RAMFX_OG4_HS422_LAB
 #include "og4-order.h"
 #endif
 #include "og-ntsc.h"
@@ -559,7 +562,9 @@ static int unpack(void){
         if(j>=end)return 0;
         raw[j++]=b;
     }
-#if RAMFX_OG4_ORDER_LAB
+#if RAMFX_OG4_HS422_LAB
+    if (!og57_sel && j==end && ramfx_og50_ordered()) return og4_order(raw+AP,LM-AP);
+#elif RAMFX_OG4_ORDER_LAB
     if (!og57_sel && j==end) return og4_order(raw+AP,LM-AP);
 #endif
     return j==end;
@@ -755,6 +760,13 @@ undo:;
     int bad=0;
     while(done){
         struct row s=rows[order[--done]];
+#if RAMFX_OG4_HS422_LAB
+        if(ramfx_og50_ordered()){
+            int lm=s.from>=raw+sel_lm();
+            if(match(m,s,lm,from?s.to:s.from))continue;
+            if(!match(m,s,lm,from?s.from:s.to)){bad=1;continue;}
+        }
+#endif
         bad|=!put(m,s,s.from>=raw+sel_lm(),from?s.to:s.from);
     }
     return bad?-2:-1;

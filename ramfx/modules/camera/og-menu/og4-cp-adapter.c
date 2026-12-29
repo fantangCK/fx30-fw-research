@@ -1,4 +1,7 @@
 #include "og4-menu-transaction.h"
+#if RAMFX_OG4_HS422_LAB
+#include "og4-hs50.h"
+#endif
 extern int ramfx_og_encoder(int op);
 extern int ramfx_og_output_cp(int op);
 extern int ramfx_og_preview_cp(int op);
@@ -53,6 +56,9 @@ static void adopt_target_stages(void)
         unsigned stock=0;
         adopt=0;
         if(ramfx_og57_select(variant))continue;
+#if RAMFX_OG4_HS422_LAB
+        if(ramfx_og50_recover_order())continue;
+#endif
         for(unsigned i=0;i<OG4_COUNT;i++){
             if(!cp((enum og4_stage)i,2)){
                 stock|=1u<<i;
@@ -60,6 +66,10 @@ static void adopt_target_stages(void)
             }
             if(!cp((enum og4_stage)i,3))adopt|=1u<<i;
         }
+#if RAMFX_OG4_HS422_LAB
+        /* A new session has no ownership record. Never claim a partial design. */
+        if(adopt!=all)adopt=0;
+#endif
         if(adopt || stock==all)break;
     }
     if(adopt){
@@ -68,6 +78,9 @@ static void adopt_target_stages(void)
     }else
         (void)ramfx_og57_select(initial);
 }
+#if RAMFX_OG4_HS422_LAB
+int ramfx_og50_ready(void){return state.state==OG4_ON && state.attempted==((1u<<OG4_COUNT)-1);}
+#endif
 int ramfx_og4_owned(void){return state.attempted!=0;}
 int ramfx_og4_status(void){
     live_error=OG4_COUNT;

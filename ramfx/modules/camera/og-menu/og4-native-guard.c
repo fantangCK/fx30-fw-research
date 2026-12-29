@@ -29,7 +29,19 @@ static void hook_hs4k_rate_set(unsigned value);
 static void hook_hs50_quality_set(unsigned value);
 static void hook_hs24_quality_set(unsigned value);
 
+#if RAMFX_OG4_HS422_LAB
+#include "og4-hs50.h"
+static set_fn original_proxy_set;
+static void hook_proxy_set(unsigned value)
+{
+    /* Off is 1. Do not change or persist Proxy on the user's behalf. */
+    if (value==1) original_proxy_set(value);
+}
+#endif
 static struct parent_def hooks[] = {
+#if RAMFX_OG4_HS422_LAB
+    {0x43e6078,0x3f3,0x1de976c,0x1e3505c,0x1e29bdc,hook_proxy_set,&original_proxy_set,0,0,"Proxy"},
+#endif
     /* record-setup.c's verified parent anchors.  The slot at +0x80 normally
        holds appFw's setter and is what native menu/FN paths call through. */
     {0x43afa88,0x399,0x1de69f4,0x1e34a58,0x1e2f748,hook_format_set,&original_format_set,0,0,"format"},
@@ -39,7 +51,7 @@ static struct parent_def hooks[] = {
     {0x43ece98,0x3a5,0x1de76b4,0x1e4a654,0x1e2e718,hook_hs24_quality_set,&original_hs24_quality_set,0,0,"HS24 quality"},
 };
 
-/* Per-row inhibition override for the native HS quality lists.  The 4:2:2
+/* Per-row inhibition override for the native HS quality lists.  Outside the scoped HS50 lab, the 4:2:2
    rows reboot the encoder at the 2560 open-gate height, so while OG owns
    recording the native menu must not offer them at all: each row's +0x78
    availability callback is pointed at inhibit_always() and restored with
@@ -154,6 +166,9 @@ static void hook_hs4k_rate_set(unsigned value)
     /* Mirror the profile gate instead of the stale 50p-only hardcode, and
        always let same-value rewrites through: mode transitions re-apply the
        live rate through this setter and dropping them desyncs decl/current. */
+#if RAMFX_OG4_HS422_LAB
+    if(armed && ramfx_og50_ordered() && value!=1){reject("HS50 rate",value);return;}
+#endif
     if(armed && value!=curget(0x1de727c) && !rate_allowed(value)){
         reject("HS4K rate",value);
         return;
@@ -162,6 +177,9 @@ static void hook_hs4k_rate_set(unsigned value)
 }
 static int hs50_quality_allowed(unsigned value)
 {
+#if RAMFX_OG4_HS422_LAB
+    if(ramfx_og50_ordered())return og50_quality_ok(value) && ramfx_og50_live();
+#endif
     /* HEVC 4:2:2 50p has a documented record-start restart.  Only the
        evidenced 4:2:0 values are allowed while OG is active. */
     return value==12 || value==21 || value==26;
@@ -175,6 +193,12 @@ static void hook_hs50_quality_set(unsigned value)
         reject("HS50 quality",value);
         return;
     }
+#if RAMFX_OG4_HS422_LAB
+    if(armed && ramfx_og50_ordered() && value!=curget(0x1de763c)){
+        if(!ramfx_og50_change(appfw,value))reject("HS50 readback",value);
+        return;
+    }
+#endif
     original_hs50_quality_set(value);
 }
 static int hs24_quality_allowed(unsigned value)
@@ -211,6 +235,10 @@ static int apply_rows(void)
             fprintf(stderr,"FX30_RAMFX_OG_GUARD row preimage failed %s\n",hook->name);
             return -1;
         }
+#if RAMFX_OG4_HS422_LAB
+        /* Retain Sony's own availability callbacks, never force-enable a row. */
+        if(hook->pid==0x3a4 && ramfx_og50_ordered())continue;
+#endif
         hook->saved=readptr(slot);
         hook->active=1;
         if(writeptr(slot,(uintptr_t)inhibit_always)){
@@ -221,13 +249,23 @@ static int apply_rows(void)
     return 0;
 }
 
+static int restore_inhibit(uintptr_t slot,uintptr_t saved)
+{
+#if RAMFX_OG4_HS422_LAB
+    uintptr_t current=readptr(slot);
+    if(current==saved)return 0;
+    if(current!=(uintptr_t)inhibit_always)return -1;
+#endif
+    return writeptr(slot,saved);
+}
+
 static int restore_rows(void)
 {
     int failed=0;
     for(unsigned i=sizeof(row_hooks)/sizeof(row_hooks[0]);i-- >0;){
         struct row_def *hook=row_hooks+i;
         if(!hook->active)continue;
-        if(writeptr(appfw+hook->rows+(uintptr_t)hook->slot*0x98+0x78,hook->saved))failed=1;
+        if(restore_inhibit(appfw+hook->rows+(uintptr_t)hook->slot*0x98+0x78,hook->saved))failed=1;
         else hook->active=0;
     }
     return failed;
@@ -258,6 +296,11 @@ static int apply_rate_rows(void)
                 fprintf(stderr,"FX30_RAMFX_OG_GUARD rate row preimage failed %s row%u\n",table->name,i);
                 return -1;
             }
+#if RAMFX_OG4_HS422_LAB
+            if(t==0 && ramfx_og50_ordered()){
+                if(table->pre[i].value==1)continue;
+            }else
+#endif
             if(ramfx_og_rate_ok(region,table->pre[i].value,is57))continue;
             uintptr_t slot=appfw+table->rows+(uintptr_t)i*0x98+0x78;
             rate_row_state[t][i].saved=readptr(slot);
@@ -279,7 +322,7 @@ static int restore_rate_rows(void)
         for(unsigned i=RATE_ROW_MAX;i-- >0;){
             struct rate_row_state *state=rate_row_state[t]+i;
             if(!state->active)continue;
-            if(writeptr(state->slot,state->saved))failed=1;
+            if(restore_inhibit(state->slot,state->saved))failed=1;
             else state->active=0;
         }
     }
@@ -330,9 +373,32 @@ int ramfx_og4_guard_matches(uintptr_t base, unsigned parent, uintptr_t stock, ui
     return 0;
 }
 
+#if RAMFX_OG4_HS422_LAB
+int ramfx_og50_guard_intact(uintptr_t base)
+{
+    if(!armed || base!=appfw)return 0;
+    for(unsigned i=0;i<sizeof hooks/sizeof *hooks;i++){
+        const struct parent_def *h=hooks+i;
+        if(!ramfx_og4_guard_matches(base,h->parent,base+h->set,readptr(base+h->parent+0x80)))return 0;
+    }
+    return 1;
+}
+#endif
+
 int ramfx_og4_guard_active(void)
 {
     return armed;
+}
+
+static int restore_parent(struct parent_def *hook)
+{
+    uintptr_t slot=appfw+hook->parent+0x80;
+#if RAMFX_OG4_HS422_LAB
+    uintptr_t current=readptr(slot);
+    if(current==hook->saved)return 0;
+    if(current!=(uintptr_t)hook->replacement)return -1;
+#endif
+    return writeptr(slot,hook->saved);
 }
 
 int ramfx_og4_guard_apply(uintptr_t base)
@@ -342,6 +408,9 @@ int ramfx_og4_guard_apply(uintptr_t base)
     appfw=base;
     for(unsigned i=0;i<sizeof(hooks)/sizeof(hooks[0]);i++){
         struct parent_def *hook=hooks+i;
+#if RAMFX_OG4_HS422_LAB
+        if(hook->replacement==hook_proxy_set && !ramfx_og50_ordered())continue;
+#endif
         uintptr_t slot=appfw+hook->parent+0x80;
         if(!parent_valid(hook)){
             fprintf(stderr,"FX30_RAMFX_OG_GUARD preimage failed %s\n",hook->name);
@@ -374,7 +443,7 @@ fail:;
     for(unsigned i=sizeof(hooks)/sizeof(hooks[0]);i-- >0;){
         struct parent_def *hook=hooks+i;
         if(!hook->active)continue;
-        if(writeptr(appfw+hook->parent+0x80,hook->saved))restore_failed=1;
+        if(restore_parent(hook))restore_failed=1;
         else hook->active=0;
     }
     if(restore_failed)armed=1;
@@ -390,7 +459,7 @@ int ramfx_og4_guard_restore(void)
     for(unsigned i=sizeof(hooks)/sizeof(hooks[0]);i-- >0;){
         struct parent_def *hook=hooks+i;
         if(!hook->active)continue;
-        if(writeptr(appfw+hook->parent+0x80,hook->saved))failed=1;
+        if(restore_parent(hook))failed=1;
         else hook->active=0;
     }
     if(failed)return -1;
