@@ -2,8 +2,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from PIL import Image
-from capture_buffer import Photos, prune
-from monitor_inputs import flash_report, temperature, load_lut
+from usb_capture import Photos, ThermalLog, prune, temperature
+from monitor_preview import flash_report, load_lut
 
 class Tests(unittest.TestCase):
     def test_shutter(self):
@@ -48,7 +48,6 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError): load_lut(profile)
 
     def test_log_freshness(self):
-        from monitor_inputs import ThermalLog
         with TemporaryDirectory() as d:
             path=Path(d)/'pilot.log'
             path.write_bytes(b'THERMAL_V1 zone=1 mc=10000\n')

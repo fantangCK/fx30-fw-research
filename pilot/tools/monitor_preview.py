@@ -1,8 +1,63 @@
-"""Offline FX30 monitoring proof sheet for a clean active-image still, never an LCD screenshot."""
+"""Offline FX30 monitor sheet, EXIF flash report or LCD tone preview. No camera I/O."""
 import argparse
+import json
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
+
+
+def load_lut(profile):
+    lut = profile.get('lut')
+    if (profile.get('preview_only') is not True or profile.get('channels') != 'RGB'
+            or profile.get('target') != 'sRGB transfer' or not isinstance(lut, list) or len(lut) != 3):
+        raise ValueError('Expected --calibrate tone-preview.json')
+    for row in lut:
+        if (not isinstance(row, list) or len(row) != 256 or row[0] != 0 or row[-1] != 255
+                or any(type(n) is not int for n in row) or row != sorted(row)):
+            raise ValueError('Invalid LCD ramp')
+    return sum(lut, [])
+
+
+def fit(samples):
+    # code = 8-bit drive; R/G/B = measured luminance of isolated primary ramps.
+    a = np.asarray(samples, dtype=float)
+    if (a.ndim != 2 or a.shape[1] != 4 or len(a) < 5 or not np.isfinite(a).all()
+            or (a < 0).any() or a[0, 0] != 0 or a[-1, 0] != 255
+            or (np.diff(a, axis=0) <= 0).any() or (a[:, 0] % 1).any()):
+        raise ValueError('Need >=5 strictly increasing code,R,G,B rows covering 0..255')
+    measured = (a[:, 1:] - a[0, 1:]) / (a[-1, 1:] - a[0, 1:])
+    x = np.linspace(0, 1, 256)
+    linear = np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055)**2.4)
+    return np.rint([np.interp(linear, channel, a[:, 0]) for channel in measured.T]).astype('uint8')
+
+
+def calibrate(args, parser):
+    with args.source.open(encoding='utf-8-sig') as stream:
+        if stream.readline().strip() != 'code,R,G,B':
+            parser.error('expected code,R,G,B')
+        lut = fit(np.loadtxt(stream, delimiter=','))
+    args.out.mkdir(parents=True, exist_ok=False)
+    profile = {'target':'sRGB transfer', 'preview_only':True, 'channels':'RGB', 'lut':lut.tolist()}
+    (args.out/'tone-preview.json').write_text(json.dumps(profile), encoding='utf8')
+    (args.out/'lcd-rgb8.bin').write_bytes(lut.tobytes())
+    if args.preview:
+        with Image.open(args.preview) as image:
+            image.convert('RGB').point(lut.flatten().tolist()).save(args.out/'corrected.png')
+
+
+def flash_report(model, tag, software=None):
+    fired = 'unknown'
+    if model == 'ILME-FX30' and type(tag) is int and 0 <= tag <= 127 and not (tag & 32 and tag & 1):
+        fired = 'yes' if tag & 1 else 'no'
+    return dict(model=model, software=software, flash_tag=tag, fired_tag=fired,
+                external_flash='unknown', ttl='unknown', preflash='unknown', full_frame_sync='unknown')
+
+
+def report_exif(source):
+    with Image.open(source) as image:
+        exif = image.getexif()
+        tag = exif.get_ifd(0x8769).get(0x9209, exif.get(0x9209))
+        print(json.dumps(flash_report(exif.get(272), tag, exif.get(305)), indent=2))
 
 
 def guide(w, h, ratio):
@@ -77,13 +132,36 @@ def render(image,primary='16:9',secondary='9:16',mask=35,lut=None):
     return sheet
 
 
-if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source',type=Path); parser.add_argument('out',type=Path)
-    parser.add_argument('--primary',default='16:9'); parser.add_argument('--secondary',default='9:16')
-    parser.add_argument('--mask',type=int,default=35)
-    args=parser.parse_args()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--exif', action='store_true', help='report flash metadata only, without an output path')
+    mode.add_argument('--calibrate', action='store_true', help='fit a preview LUT from a code,R,G,B CSV')
+    parser.add_argument('source', type=Path, help='active-image still or calibration CSV')
+    parser.add_argument('out', nargs='?', type=Path, help='new PNG or new calibration directory')
+    parser.add_argument('--preview', type=Path, help='sRGB sample image for --calibrate')
+    parser.add_argument('--primary', help='primary guide (default: 16:9)')
+    parser.add_argument('--secondary', help='secondary guide (default: 9:16)')
+    parser.add_argument('--mask', type=int, help='mask opacity (default: 35)')
+    args = parser.parse_args(argv)
+    if args.preview and not args.calibrate:
+        parser.error('--preview requires --calibrate')
+    if (args.exif or args.calibrate) and any(v is not None for v in (args.primary, args.secondary, args.mask)):
+        parser.error('guides and --mask apply only to monitor sheets')
+    if args.exif:
+        if args.out:
+            parser.error('--exif does not write an output file')
+        return report_exif(args.source)
+    if not args.out:
+        parser.error('an output path is required')
+    if args.calibrate:
+        return calibrate(args, parser)
     with Image.open(args.source) as src:
-        sheet=render(src,args.primary,args.secondary,args.mask)
+        sheet = render(src, args.primary or '16:9', args.secondary or '9:16',
+                       35 if args.mask is None else args.mask)
     with args.out.open('xb') as output:
-        sheet.save(output,format='PNG')
+        sheet.save(output, format='PNG')
+
+
+if __name__ == '__main__':
+    main()

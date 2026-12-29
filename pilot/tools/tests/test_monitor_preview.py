@@ -1,6 +1,47 @@
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from PIL import Image
-from monitor_preview import guide,render
+from monitor_preview import guide, load_lut, main, render
+
+class MonitorCliTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.image = self.root / 'source.png'
+        Image.new('RGB', (120, 80), 'gray').save(self.image)
+
+    def test_preview_does_not_replace_output(self):
+        output = self.root / 'sheet.png'
+        main([str(self.image), str(output), '--mask', '0'])
+        with Image.open(output) as sheet:
+            self.assertEqual(sheet.format, 'PNG')
+        with self.assertRaises(FileExistsError):
+            main([str(self.image), str(output)])
+
+    def test_exif_does_not_write_a_sheet(self):
+        out = StringIO()
+        with redirect_stdout(out):
+            main(['--exif', str(self.image)])
+        self.assertEqual(json.loads(out.getvalue())['fired_tag'], 'unknown')
+        self.assertEqual(list(self.root.iterdir()), [self.image])
+
+    def test_calibration_outputs_and_overwrite_guard(self):
+        samples = self.root / 'samples.csv'
+        samples.write_text('code,R,G,B\n' + ''.join(f'{i},{i},{i},{i}\n' for i in (0, 64, 128, 192, 255)))
+        dest = self.root / 'new'
+        args = ['--calibrate', str(samples), str(dest), '--preview', str(self.image)]
+        main(args)
+        profile = json.loads((dest / 'tone-preview.json').read_text())
+        self.assertEqual(bytes(load_lut(profile)), (dest / 'lcd-rgb8.bin').read_bytes())
+        self.assertTrue((dest / 'corrected.png').is_file())
+        with self.assertRaises(FileExistsError):
+            main(args)
+
 
 class PreviewTests(unittest.TestCase):
     def test_geometry(self):

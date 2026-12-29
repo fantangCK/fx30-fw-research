@@ -18,8 +18,8 @@ python pilot/tools/usb_capture.py --device "视频设备名" --audio "音频设�
 - 照片预拍：点 Half press 开始缓存，Save photos 一次性保存最近窗口的 PNG，Cancel photos 取消。预览宽 768，最多 8 帧/秒、64 MiB，30 秒解除待机；不是全分辨率照片或 RAW。开始录像会取消照片缓存。
 - 视频预录：启动即向新目录写临时 TS，按约 1 秒关键帧分段；`--seconds 1..10` 保留最近若干整段和当前段，按预览帧检查 256 MiB 预算。Record + preroll 保留缓存并继续录；Stop and exit 停止并封装 `recording.mkv`，未点录像则丢弃视频缓存。视频按输入尺寸转 H.264 8-bit 4:2:0，有音频时转 AAC，不是源文件直拷。留足两份文件空间；异常先保留分段，检查后手工清理。断线、休眠前先停止，恢复后新建会话，不自动续录。
 - 温度：`--log 本地追加日志路径` 仅显示启动后新增的 checks 温度记录，接收后 10 秒过期；CP 候选值单独标注。需自行同步日志并触发读数，不调风扇。
-- LCD：用 `python pilot/tools/lcd_calibration.py measurements.csv pilot/local/lut01` 生成 `tone-preview.json`，用 `--lut pilot/local/lut01/tone-preview.json` 预览，仅改变构图窗，不改变波形、伪色或保存文件。
-- 外接闪光：`python pilot/tools/monitor_inputs.py photo.jpg` 读取机型、软件字段和 EXIF Flash 标志。只报告标签，不能证明物理触发、外闪类型、TTL、预闪或整幅同步。见[外部证据](external_flash/README.md)。
+- LCD：用 `python pilot/tools/monitor_preview.py --calibrate measurements.csv pilot/local/lut01` 生成 `tone-preview.json`，用 `--lut pilot/local/lut01/tone-preview.json` 预览，仅改变构图窗，不改变波形、伪色或保存文件。
+- 外接闪光：`python pilot/tools/monitor_preview.py --exif photo.jpg` 读取机型、软件字段和 EXIF Flash 标志。只报告标签，不能证明物理触发、外闪类型、TTL、预闪或整幅同步。见[外部证据](external_flash/README.md)。
 
 ## 验证
 

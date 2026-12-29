@@ -1,17 +1,114 @@
 """Windows FFmpeg capture: clean one-second segments plus independent RGB preview."""
 import argparse
+from collections import deque
 import json
 from pathlib import Path
 import queue
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
 from PIL import Image
-from capture_buffer import Photos, prune
-from monitor_inputs import ThermalLog, load_lut
-from monitor_preview import render
+from monitor_preview import load_lut, render
+
+
+def temperature(line):
+    m = re.search(r'\bTHERMAL_V1 zone=(\d{1,2}) mc=(-?\d{1,6})(?=\s|$)', line)
+    if m:
+        zone, mc = map(int, m.groups())
+        if zone < 64 and -40000 <= mc <= 150000:
+            return f'Z{zone} {mc/1000:.1f} C'
+    if 'THERMAL_CP_V1 ' in line:
+        readings = re.findall(r'\b(cmos|body|batt)_mc=(-?\d{1,6})(?=\s|$)', line)
+        values = [f'{tag} {int(n)/1000:.1f} C' for tag,n in readings if -40000 < int(n) <= 150000]
+        if values:
+            return 'CP candidate: ' + ' / '.join(values)
+
+
+class ThermalLog:
+    def __init__(self, path):
+        self.path = path
+        self.offset = path.stat().st_size  # Ignore historical samples on startup.
+        self.value = None
+        self.sample = 0
+
+    def read(self, now):
+        try:
+            size = self.path.stat().st_size
+            if size < self.offset or size-self.offset > 65536:
+                self.offset, self.value = size, None
+            with self.path.open('rb') as stream:
+                stream.seek(self.offset)
+                for line in stream.read(65536).splitlines(keepends=True):
+                    if not line.endswith(b'\n'):
+                        break
+                    self.offset += len(line)
+                    text = line.decode(errors='replace')
+                    if 'THERMAL_V1 ' in text or 'THERMAL_CP_V1 ' in text:
+                        self.sample, self.value = now, temperature(text)
+        except OSError:
+            self.value = None
+        return self.value if 0 <= now-self.sample < 10 else None
+
+
+class Photos:
+    def __init__(self, seconds=2, limit=64 << 20):
+        self.seconds = seconds
+        self.limit = limit
+        self.cancel()
+
+    def cancel(self):
+        self.frames = deque()
+        self.start = self.last = None
+        self.used = 0
+
+    def arm(self, now):
+        self.cancel()
+        self.start = self.last = now
+
+    def expire(self, now):
+        if self.start is None or now < self.last or now - self.start >= 30:
+            self.cancel()
+            return
+        self.last = now
+        while self.frames and now - self.frames[0][0] > self.seconds:
+            _, old = self.frames.popleft()
+            self.used -= old.width * old.height * 3
+
+    def push(self, now, frame):
+        self.expire(now)
+        if self.start is None:
+            return
+        size = frame.width * frame.height * 3
+        if size > self.limit or frame.mode != 'RGB':
+            self.cancel()
+            return
+        while self.used + size > self.limit:
+            _, old = self.frames.popleft()
+            self.used -= old.width * old.height * 3
+        self.frames.append((now, frame.copy()))
+        self.used += size
+
+    def commit(self, now):
+        self.expire(now)
+        result = list(self.frames)
+        self.cancel()
+        return result
+
+
+def prune(folder, seconds, limit=256 << 20):
+    # One-second GOPs. The newest file may still be open: never unlink it.
+    parts = sorted(folder.glob('[0-9]*.ts'))
+    total = sum(p.stat().st_size for p in parts)
+    for i, path in enumerate(parts[:-1]):
+        if len(parts)-i <= seconds+1 and total <= limit:
+            break
+        total -= path.stat().st_size
+        path.unlink()
+    if total > limit:
+        raise BufferError('Current segment exceeds preroll budget')
 
 
 def command(args, spool):

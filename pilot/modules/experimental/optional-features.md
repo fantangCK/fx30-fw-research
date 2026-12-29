@@ -15,7 +15,7 @@ A passing static report does not authorize network startup. See `../docs/p0-vali
 
 `System Diagnostics` is a separate read-only module. It checks the LCD command
 registry on disk and SDB file/API availability. It does not start SDB or change the LCD.
-For an offline tone preview use `python pilot/tools/lcd_calibration.py measurements.csv NEW_DIR --preview source.png`.
+For an offline tone preview use `python pilot/tools/monitor_preview.py --calibrate measurements.csv NEW_DIR --preview source.png`.
 CSV: `code,R,G,B`, at least five increasing 8-bit codes including 0 and 255;
 R/G/B are luminance measurements (cd/m²) from separate primary ramps at fixed
 brightness. The output simulates corrected drive codes, not the measured panel appearance.
