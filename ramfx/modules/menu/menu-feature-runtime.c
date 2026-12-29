@@ -143,6 +143,8 @@ void snapshot_labels(void)
         } else if (cur_level == LV_FAN) {
             active = fan == i;
 #ifdef RAMFX_DIAGNOSTICS
+            /* 4 is the unavailable sentinel, not the Still Fan submenu. */
+            if (i == 4) active = 0;
         } else if (cur_level == LV_DIAG) {
             if (i == 0) label = last_error;
             if (i == 1) label = ramfx_cl_failure();

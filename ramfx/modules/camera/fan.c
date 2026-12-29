@@ -22,6 +22,9 @@ static unsigned apply(uintptr_t base, unsigned value)
 
 const char *ramfx_fan_select(uintptr_t base, unsigned value)
 {
+#ifdef RAMFX_DIAGNOSTICS
+    if (ramfx_still_fan_pending()) return "Stop fan first";
+#endif
     unsigned before = ramfx_fan_get(base);
     if (before > 3 || value > 3) return "Fan unavailable";
     if (before == value) return NULL;
@@ -35,6 +38,11 @@ const char *ramfx_fan_select(uintptr_t base, unsigned value)
 
 const char *ramfx_fan_restore(uintptr_t base)
 {
+#ifdef RAMFX_DIAGNOSTICS
+    int level;
+    const char *error = ramfx_still_fan(base, STILL_RESET, &level);
+    if (error) return error;
+#endif
     if (original > 3) return NULL;
     const char *reason = ramfx_fan_select(base, original);
     if (!reason) original = 4;

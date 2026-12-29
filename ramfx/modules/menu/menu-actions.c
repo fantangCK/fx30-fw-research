@@ -82,6 +82,20 @@ uint32_t confirm(void *ctrl, void *event)
     case ACT_CANCEL:
         if (depth) restore_level(ctrl,"cancel");
         return 1;
+#ifdef RAMFX_DIAGNOSTICS
+    case ACT_STILL_FAN: {
+        int level = -1;
+        const char *error = ramfx_still_fan(app_base, r->value, &level);
+        /* Keep On/Off labels intact. This is a sample, not a live switch. */
+        snapshot_labels();
+        if (error) record_notice(0, error);
+        else {
+            snprintf(action_text[0], sizeof action_text[0], "Read: Level %d", level);
+            force_repaint();
+        }
+        return 1;
+    }
+#endif
     case ACT_FAN:
         finish_action(ctrl,slot,ramfx_fan_select(app_base,r->value));
         return 1;

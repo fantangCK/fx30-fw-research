@@ -1,6 +1,6 @@
 # FX30 RAMFX 维护与构建入口
 
-[RAMFX 文档导航](../ramfx/README.md) · [实测索引](13-tested-content-index.md) · [纯内存移植计划（待实施）](16-ramfx-puremem-port-plan.md)
+[RAMFX 文档导航](../ramfx/README.md) · [实测索引](13-tested-content-index.md) · [纯内存移植计划与进度](16-ramfx-puremem-port-plan.md)
 
 正式构建以仓库源码和指定的相机库为输入。历史构建包、临时证据和备份不作为发布输入。
 
@@ -21,7 +21,7 @@ bash ramfx/build-package.sh --diagnostics CAMERA_LIB_ROOT OUTPUT_DIR
 
 ## 诊断参数
 
-- `RAMFX_DIAGNOSTICS=1`：启用诊断菜单/日志。
+- `RAMFX_DIAGNOSTICS=1`：启用诊断菜单及 [Still Fan 实验入口](../ramfx/docs/still-fan.md)，不自动请求风扇。
 - `RAMFX_ADC14_LAB=1`：ADC14 参数实验（必须同时设置 diagnostics）。
 - `RAMFX_SENSOR_TRACE=1`：传感器选择追踪；与 ADC14 lab 组合时使用 `RAMFX_ADC_TRACE_PAIR=1`。
 - `RAMFX_PARAMS_V5=1`、`RAMFX_PARAMS_V6=1`、`RAMFX_SELECT_V7=1`、`RAMFX_WATCH_V8=1`：按依赖链逐级启用 ADC selector 诊断。

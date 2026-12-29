@@ -2,6 +2,10 @@
 
 This index separates results that are already documented and tested from experiments that must not be presented as completed support.
 
+## 2026-12-29 — RAMFX Still Fan (diagnostics, host only)
+
+[Still Fan test note](../ramfx/docs/still-fan.md): FX30 6.01 Still standby + Auto only. Host controller/OSAL fixtures, menu smoke test, AArch64 build and simulated transfer passed. No RAMFX QEMU cold boot or camera acceptance. The December 28 physical startup observation belongs to Pilot only.
+
 ## Batch 1 — QEMU/runtime verified
 
 - RAMFX native menu navigation and session lifecycle.
@@ -21,7 +25,7 @@ This index separates results that are already documented and tested from experim
 ## Not completed / do not claim as verified
 
 - A/A000 paired ARW evidence with independently valid 14-bit samples remains pending.
-- Still-mode physical fan startup or an Always-On fan policy.
+- RAMFX still-mode physical fan startup or an Always-On fan policy.
 - Real-camera external-flash trigger, TTL, HSS, or full-frame synchronization.
 - Persistent reboot behavior for RAMFX fan/OG/OS session settings.
 - CL/Look image-engine output unless a report explicitly says otherwise.

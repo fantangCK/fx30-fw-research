@@ -8,6 +8,7 @@
 |---|---|---|---|
 | 环境与双语 | `python fx30.py`，主菜单 2、7；`--lang en` | 双语菜单和子菜单跳转已验证 | 入口、确认、取消、返回；子工具日志可能使用自身语言 |
 | RAMFX 预编译包 | 主菜单 6 → 3 → 1；`python fx30.py export-ramfx OUTPUT_DIR` | FX30 6.01 AArch64 模块可校验和导出 | 核对 SHA-256、重导出、同名冲突；真机加载单独验收 |
+| RAMFX Still Fan（仅诊断包） | `System → Fan Control → Still Fan` | [Host 测试、构建与分片模拟](../ramfx/docs/still-fan.md)，未做 RAMFX 真机验收 | 照片待机 + Auto；先只读，再核对 0 → 7 → 0、实际风量、取消/返回和 Reset；异常不重发 |
 | PDT 隐藏连拍 | 主菜单 6 → 1 | `burst` / `single` 有真机验证记录 | 成对字段读回，测持续张数和帧率，恢复 Single 或快照 |
 | Open Gate | 主菜单 3，开发选项有检查、导出与 dry-run | 公开 kit 有 FX30 6.01 录制验证 | 按对应格式和制式测试，检查回滚、样片尺寸和帧率 |
 | Pilot SD / OG / 超采 | 主菜单 6 → 2，独立 `pilot/` 工具 | 见 Pilot 各自的机型、制式和样片记录 | 单独验包、装载与撤销；RAMFX 回归不调用 Pilot |

@@ -4,6 +4,11 @@
 unsigned ramfx_fan_get(uintptr_t base);
 const char *ramfx_fan_select(uintptr_t base, unsigned value);
 const char *ramfx_fan_restore(uintptr_t base);
+#ifdef RAMFX_DIAGNOSTICS
+enum still_fan_op { STILL_READ, STILL_OFF, STILL_ON, STILL_RESET };
+const char *ramfx_still_fan(uintptr_t base, enum still_fan_op op, int *level);
+int ramfx_still_fan_pending(void);
+#endif
 uint32_t ramfx_still_format(uintptr_t base);
 uint32_t ramfx_raw_available(uintptr_t base);
 int ramfx_raw_selected(uintptr_t base, uint32_t value);
