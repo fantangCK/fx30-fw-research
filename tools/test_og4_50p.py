@@ -8,13 +8,24 @@ XAVC S 4K PAL 25p/50p.
 import hashlib
 import itertools
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-R7 = ROOT / "ramfx" / "r7-candidate"
-MENU = R7 / "modules" / "menu"
-FEATURES = ROOT / "ramfx" / "r7-candidate" / "modules" / "features"
+
+def setUpModule():
+    # This suite pins R7 source strings, not the current modular RAMFX engine.
+    global R7, MENU, FEATURES
+    try:
+        from .ramfx_test_archive import extract_fixture
+    except ImportError:
+        from ramfx_test_archive import extract_fixture
+    tmp = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(tmp.cleanup)
+    extract_fixture(tmp.name, '8188cf6695062c847bdeb667615ea20702930402', 'ramfx/r7-candidate')
+    R7 = Path(tmp.name) / 'ramfx' / 'r7-candidate'
+    MENU = R7 / 'modules' / 'menu'
+    FEATURES = R7 / 'modules' / 'features'
 
 
 def unpacked():
