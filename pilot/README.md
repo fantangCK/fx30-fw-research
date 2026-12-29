@@ -14,6 +14,7 @@ Pilot 相关内容是独立子项目，根 README 不覆盖本文档。
 ## 文档
 
 - **[HANDOFF.md — 项目移交提示词（先读这个）](HANDOFF.md)**
+- [主机工具索引、旧命令迁移与测试](tools/README.md)
 - [FX30-OG-HANDOFF.md — Open Gate 专项证据分级](FX30-OG-HANDOFF.md)
 - [docs/fx30-porting-plans.md — 上游模块移植方案总集](docs/fx30-porting-plans.md)
 
