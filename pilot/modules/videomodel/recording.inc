@@ -6,6 +6,7 @@ struct bank {
     struct bank_row row[7];
 };
 #include "record_banks.h"
+#include "og57_profile.h"
 #define REC_LEN(a) (sizeof(a) / sizeof((a)[0]))
 static const struct bank *const rate_banks[] = {
     &bank_fps_hs, &bank_fps_s, &bank_fps_hd, &bank_fps_si, &bank_fps_sihd, &bank_fps_dci

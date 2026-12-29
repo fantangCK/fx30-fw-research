@@ -79,7 +79,7 @@ static void boot_resume_locked(void)
         /* 4K entry owns a Sony recording-bank conversion, so Movie with Proxy
          * off and the recording rows uninhibited is mandatory. */
         if (*dial!=1 || !rec_movie_context()) return;
-        if (check_4k_source(1)) {
+        if (check_og_source(1)) {
             boot_resume_state=-2;
             vlog("boot OG resume refused: 4K layers not verified stock");
             return;
@@ -148,8 +148,7 @@ static void on_video_mode(PilotUiOption *opt, void *user)
         if (save_failed) toast("Mode set; preference not saved");
         else
 #endif
-        if (desired==VM_OG57) toast(og_fmt==6 ? "5.7K HS 23.98p LAB; playback blocked" :
-                                     "5.7K recording only; playback blocked");
+        if (desired==VM_OG57) toast("5.7K test; playback blocked");
         else if (desired==VM_OG4K) toast("Checking 4K OG settings...");
         else if (desired==VM_HDOS) toast("HD Oversampling - XAVC S HD");
         else toast("Video mode: stock");
@@ -210,7 +209,11 @@ static void video_diagnostic(PilotUiOption *opt,void *unused)
     if(mode<0 || video_route_fault()) opt->action_text="Check recovery";
     else if(!strcmp(opt->label,"Video Pipeline"))
         opt->action_text=mode==VM_OG4K ? "4K OG" : mode==VM_OG57 ? "5.7K OG" : mode==VM_HDOS ? "HD OS" : "Standard";
-    else {
+    else if (mode==VM_OG57) {
+        struct rec_state a,b;
+        opt->action_text=read_og57(&a) && read_og57(&b) && same_record(&a,&b) ?
+            og57_label(a.fmt,a.quality) : "Unavailable";
+    } else {
         struct rec_state a,b;
         opt->action_text="Unavailable";
         for(unsigned proxy=0;proxy<=1;proxy++) {
@@ -346,7 +349,10 @@ PilotStatus pilot_module_init(const PilotApi *api)
 #if PILOT_OG_HS100_LAB
     vlog("HS100 LAB enabled: 4K OG PAL HS50 422 q16 Proxy off only");
 #endif
-    vlogf("OG57",PILOT_OG57_LAB);
+#if PILOT_OG57_HS422_LAB
+    vlog("OG57 HS422 LAB NTSC 23.98p q16/q23 Proxy off only");
+#endif
+    vlogf("OG57 HS/S/S-I 320M test",PILOT_OG57_LAB);
     vlogf("OG57 Movie lab",PILOT_OG57_MOVIE_LAB);
 #if PILOT_OG50_LAB
     vlog("PAL50 lab on");

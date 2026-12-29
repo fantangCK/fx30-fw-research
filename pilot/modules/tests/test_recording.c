@@ -39,8 +39,8 @@ static get_fn fx_get(unsigned id)
 {
     if (id == FX_FMT_GET) return get_fmt;
     if (id == FX_PROXY_GET) return get_proxy;
-    if (id == bank_fps_hs.get || id == bank_fps_s.get || id == bank_fps_hd.get) return get_fps;
-    if (id == bank_hs24.get || id == bank_s24.get || id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get || id == bank_hd25.get || id == bank_hd24.get) return get_quality;
+    if (id == bank_fps_si.get || id == bank_fps_hs.get || id == bank_fps_s.get || id == bank_fps_hd.get) return get_fps;
+    if (id == bank_si24.get || id == bank_si25.get || id == bank_hs24.get || id == bank_s24.get || id == bank_s25.get || id == bank_s50.get || id == bank_hd50.get || id == bank_hd25.get || id == bank_hd24.get) return get_quality;
     if (id == 0x1e34708 || id == 0x1e33954) return show;
     const struct bank *rates_to_show[]={&bank_fps_s,&bank_fps_hd};
     for (unsigned i=0;i<2;i++) for(unsigned j=0;j<7;j++)
@@ -55,12 +55,12 @@ static set_fn fx_set(unsigned id)
     if (id==bank_format.set) return write_format;
     if (id==bank_fps_hd.set) return write_fps;
     if (id == bank_fps_s.set) return write_fps;
-    assert(id == bank_s25.set || id == bank_hd50.set);
+    assert(id == bank_hs24.set || id == bank_s25.set || id == bank_hd50.set);
     return write_quality;
 }
 static PilotStatus mock_read(uintptr_t a, void *out, size_t len)
 {
-    const struct bank *banks[] = {&bank_format,&bank_fps_hs,&bank_hs24,&bank_fps_s,&bank_fps_hd,&bank_s24,&bank_s25,&bank_hd50,&bank_hd25,&bank_hd24,&bank_s50};
+    const struct bank *banks[] = {&bank_format,&bank_fps_si,&bank_si24,&bank_si25,&bank_fps_hs,&bank_hs24,&bank_fps_s,&bank_fps_hd,&bank_s24,&bank_s25,&bank_hd50,&bank_hd25,&bank_hd24,&bank_s50};
     a -= g_appfw;
     for (size_t j=0;j<REC_LEN(banks);++j) {
         const struct bank *b=banks[j];
@@ -77,6 +77,52 @@ static PilotStatus mock_read(uintptr_t a, void *out, size_t len)
     }
     return PILOT_STATUS_RANGE;
 }
+#if PILOT_OG57_HS_LAB
+/* Use independent per-format target cells, including stale hidden rates. */
+static unsigned og_fmt, recovery57, target_fps, target_q, reject_fmt;
+static unsigned test_rate(void) { return target_fps; }
+static unsigned test_quality(void) { return target_q; }
+static void set_rate(unsigned v) { target_fps=v; }
+static void set_quality(unsigned v) { target_q=v; }
+static void orig_fmt_set(unsigned v) { if (!reject_fmt) fmt=v; }
+static void vlog(const char *s) { (void)s; assert(0); }
+static get_fn target_get(unsigned id) {
+    if (id==FX_FMT_GET) return get_fmt;
+    if (id==bank_fps_si.get || id==bank_fps_hs.get || id==bank_fps_s.get) return test_rate;
+    return test_quality;
+}
+static set_fn target_set(unsigned id) {
+    if (id==bank_fps_si.set || id==bank_fps_hs.set || id==bank_fps_s.set) return set_rate;
+    assert(id==bank_hs24.set); return set_quality;
+}
+#define fx_get target_get
+#define fx_set target_set
+#include "../videomodel/og57_switch.inc"
+#undef fx_get
+#undef fx_set
+static void test_og57_switch(void) {
+    native_saved.region=region=0; og_fmt=fmt=7; target_fps=0; target_q=16;
+    reject_fmt=1;
+    assert(!og57_select(6,0) && fmt==7 && target_fps==0 && target_q==16 && !recovery57);
+    reject_fmt=0;
+#if PILOT_OG57_HS422_LAB
+    assert(og57_select(6,0) && fmt==6 && og_fmt==6 && target_fps==4 && target_q==16);
+#else
+    assert(og57_select(6,0) && fmt==6 && og_fmt==6 && target_fps==4 && target_q==17);
+#endif
+    target_fps=2; target_q=6;
+    assert(og57_select(9,0) && fmt==9 && target_fps==4 && target_q==6);
+    target_fps=0; target_q=22;
+    assert(og57_select(7,0) && fmt==7 && target_fps==4 && target_q==22);
+    native_saved.region=region=1; target_fps=1; target_q=5;
+    assert(!og57_select(6,1) && !og57_select(8,1) && !og57_select(9,0));
+    proxy=0; assert(!og57_select(9,1)); proxy=1;
+    assert(og57_select(9,1) && fmt==9 && target_fps==3 && target_q==5);
+    target_fps=1; target_q=14;
+    assert(og57_select(7,1) && fmt==7 && target_fps==3 && target_q==14);
+    puts("OK: OG57 S -> HS -> S-I -> S, PAL S <-> S-I, format refusal rollback");
+}
+#endif
 static void pick(int i,int index)
 {
     rec_options[i].value=index;
@@ -161,14 +207,33 @@ int main(void)
     assert(!native_restore() && fmt==8 && fps==0 && quality==25);
 #if PILOT_OG57_HS_LAB
     fmt=6; fps=4; quality=16; n=writes;
-    assert(!native_prepare_57() && fmt==6 && fps==4 && quality==16 && writes==n);
-    assert(!native_restore() && !native_pending && writes==n);
+#if PILOT_OG57_HS422_LAB
+    for(unsigned q=16;q<=24;q+=7) {
+        quality=q;
+        assert(!native_prepare_57() && fmt==6 && fps==4 && quality==q && writes==n);
+        assert(!native_restore() && !native_pending && writes==n);
+    }
+    assert(!strcmp(og57_label(6,16),"HS 320M 422 10bit"));
+    assert(!strcmp(og57_label(7,16),"S 320M 422 10bit"));
+    assert(!strcmp(og57_label(6,23),"HS 50M 422 10bit"));
+#else
+    assert(!native_prepare_57() && fmt==6 && fps==4 && quality==17 && writes==n+1);
+    assert(!native_restore() && !native_pending && quality==16 && writes==n+2);
+#endif
+    quality=27; assert(!native_prepare_57() && quality==24 && !native_restore() && quality==27);
+    reject=1; assert(native_prepare_57()==-91 && !native_pending && quality==27); reject=0;
+    fmt=9; quality=6; n=writes;
+    assert(!native_prepare_57() && fmt==9 && fps==4 && quality==6 && writes==n && !native_restore());
+    region=1; fps=3; quality=5;
+    assert(!native_prepare_57() && fmt==9 && fps==3 && quality==5 && writes==n && !native_restore());
+    region=0; fps=4;
     proxy=0; assert(native_prepare_57()==-92 && !native_pending && writes==n); proxy=1;
     fmt=7; quality=18;
     assert(!native_prepare_57() && fmt==7 && fps==4 && writes==n && !native_restore());
     region=1; fps=3;
     assert(!native_prepare_57() && fmt==7 && fps==3 && writes==n && !native_restore());
-    puts("OK: 5.7K NTSC HS24 q16, proxy refusal, S24 and PAL S25");
+    test_og57_switch();
+    puts("OK: 5.7K HS24 420 clamp + restore, proxy refusal, S and S-I 24/25");
 #endif
     n=writes; mode=0; assert(native_begin(VM_HDOS)<0 && !native_pending && writes==n);
     mode=1; corrupt=1; assert(native_begin(VM_OG4K)<0 && !native_pending && writes==n);

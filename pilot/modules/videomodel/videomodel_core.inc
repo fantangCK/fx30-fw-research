@@ -460,63 +460,12 @@ static int patch_avcam(int apply, int *already)
     uint8_t *map = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)base_phys);
     if (map == MAP_FAILED) { close(fd); return -41; }
 
-    if (!profile57) {
-        int rc=av_transaction_checked(map,base_off,span,av,n,avg,ng,apply,already,og4_probe);
-        munmap(map,span);
-        close(fd);
-        if (rc==-45) {
-            og4_fault=1;
-            vlog("AV rollback incomplete; stop and recover manually");
-        }
-        return rc;
-    }
-    /* Separate legacy 5.7K path. */
-    /* the descriptor profile keys pin the encoder table's identity beyond
-     * the patch sites; the kit writes nothing when any of them differs */
-    if (apply) {
-        for (size_t i = 0; i < ng; i++) {
-            const uint8_t *cur = map + (avg[i].addr - base_off);
-            if (memcmp(cur, avg[i].stock, avg[i].len)) {
-                munmap(map, span);
-                close(fd);
-                return -44;
-            }
-        }
-    }
-
-    int allnew = 1, allold = 1;
-    for (size_t i = 0; i < n; i++) {
-        const uint8_t *cur = map + (av[i].addr - base_off);
-        const uint8_t *from = apply ? av[i].stock : av[i].patch;
-        const uint8_t *to = apply ? av[i].patch : av[i].stock;
-        if (memcmp(cur, from, av[i].len)) allold = 0;
-        if (memcmp(cur, to, av[i].len)) allnew = 0;
-    }
-    if (allnew) { *already = 1; munmap(map, span); close(fd); return 0; }
-    if (!allold) { munmap(map, span); close(fd); return -42; }
-    *already = 0;
-
-    size_t written = 0;
-    for (size_t i = 0; i < n; i++) {
-        uint8_t *cur = map + (av[i].addr - base_off);
-        const uint8_t *to = apply ? av[i].patch : av[i].stock;
-        memcpy(cur, to, av[i].len);
-        __sync_synchronize();
-        if (memcmp(cur, to, av[i].len) == 0) written++;
-        else break;
-    }
-    if (written != n) {
-        for (size_t j = 0; j < written; j++) {
-            uint8_t *cur = map + (av[j].addr - base_off);
-            memcpy(cur, apply ? av[j].stock : av[j].patch, av[j].len);
-        }
-        __sync_synchronize();
-        munmap(map, span);
-        close(fd);
-        return -43;
-    }
-    munmap(map, span);
+    int rc=av_transaction_checked(map,base_off,span,av,n,avg,ng,apply,already,og4_probe);
+    munmap(map,span);
     close(fd);
-    return 1;
+    if (rc==-45) {
+        if (!profile57) og4_fault=1;
+        vlog("AV rollback incomplete; stop and recover manually");
+    }
+    return rc;
 }
-

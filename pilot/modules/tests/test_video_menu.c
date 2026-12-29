@@ -78,7 +78,7 @@ static void test_grey(void)
 #endif
             if (profile57) mask=region?(hs?0:0x08):0x10;
             int keep=k==0 ? (mode==VM_OG4K && !profile57 ? (r->value==6u || r->value==7u) : r->value==(os?8u:og_fmt)) : k==1 ? !!(mask&(1u<<r->value)) :
-                     profile57 ? (region ? !hs && k==3 : k==4) :
+                     profile57 ? (region ? !hs && k==3 : k==4 && (!hs || i==1 || i==3)) :
                      os ? (k!=4 || !region) : hs ?
                      (region ? k==2 && (i==1 || i==3 || i==4) : k==4) :
                      (region ? k==2 || k==3 : k==4);
@@ -90,6 +90,9 @@ static void test_grey(void)
 #endif
 #if PILOT_OG_HS100_LAB
             if (region && variant==2 && k==2 && r->value==16) keep=1;
+#endif
+#if PILOT_OG57_HS422_LAB
+            if (variant==4 && !region && k==4 && (r->value==16 || r->value==23)) keep=1;
 #endif
             assert(rec_equal(a+0x38,g_appfw+r->show,8));
             assert(rec_equal(a+0x78,keep?g_appfw+r->inhibit:(uintptr_t)video_inhibit,8));
@@ -121,6 +124,23 @@ static void test_grey(void)
     assert(rec_equal(g_appfw+bank_hs24.row[0].va+0x78,g_appfw+bank_hs24.row[0].inhibit,8));
     assert(rec_equal(g_appfw+bank_fps_s.row[2].va+0x78,(uintptr_t)video_inhibit,8));
     assert(!grey_restore()); og_codecs=0;
+    const struct bank *si[]={&bank_fps_si,&bank_si60,&bank_si50,&bank_si30,&bank_si25,&bank_si24};
+    profile57=1;
+    for(region=0;region<=1;region++) {
+        for(size_t i=0;i<REC_LEN(si);i++) seed_bank(si[i]);
+        og_codecs=(1u<<7)|(1u<<9)|(region ? 0 : 1u<<6);
+        assert(!grey_apply(VM_OG4K));
+        for(unsigned i=0;i<6;i++) {
+            const struct bank_row *r=bank_format.row+i;
+            assert(rec_equal(g_appfw+r->va+0x78,(og_codecs&(1u<<r->value)) ? g_appfw+r->inhibit : (uintptr_t)video_inhibit,8));
+        }
+        for(unsigned i=1;i<REC_LEN(si);i++) {
+            const struct bank_row *r=si[i]->row;
+            assert(rec_equal(g_appfw+r->va+0x78,i==(region?4u:5u) ? g_appfw+r->inhibit : (uintptr_t)video_inhibit,8));
+        }
+        assert(!grey_restore() && !grey_count);
+    }
+    profile57=0; og_codecs=0;
     free((void *)g_appfw); g_appfw=0; g_cell_region=NULL; g_api=NULL;
 }
 static uint8_t image[2];
@@ -294,6 +314,21 @@ int main(void) {
 #endif
     native_pending=0; g_mode=VM_STOCK; set_video_standard(1);
     profile57=1;
+    assert(og_rate(9,0,4) && og_rate(9,1,3) && !og_rate(9,0,2) && !og_rate(9,1,1));
+    assert(og_quality(&bank_si24,6) && og_quality(&bank_si25,5) && !og_quality(&bank_si30,3));
+#if PILOT_OG57_HS422_LAB
+    for(unsigned q=0;q<32;q++) assert(og_quality(&bank_hs24,q)==(q==16 || q==17 || q==23 || q==24));
+    struct og_tracker hs57={0};
+    struct rec_state row57={0,6,4,23};
+    assert(og_sample(&hs57,&row57,0,og57_codecs(0))==OG_WAIT);
+    assert(og_sample(&hs57,&row57,0,og57_codecs(0))==OG_CONFIRMED);
+    row57.quality=16; assert(og_sample(&hs57,&row57,0,og57_codecs(0))==OG_WAIT);
+    assert(og_sample(&hs57,&row57,0,og57_codecs(0))==OG_CONFIRMED);
+    row57.quality=27; assert(og_sample(&hs57,&row57,0,og57_codecs(0))==OG_INVALID);
+    assert(!(og57_codecs(1)&(1u<<6)) && !og_quality(&bank_hs50,16));
+#else
+    for(unsigned q=0;q<32;q++) assert(og_quality(&bank_hs24,q)==(q==17 || q==24));
+#endif
     assert(og_rate(6,0,4) && og_rate(7,0,4) && og_rate(7,1,3));
     assert(!og_rate(6,1,3) && !og_rate(7,1,1) && !og_rate(7,0,2));
     profile57=0;

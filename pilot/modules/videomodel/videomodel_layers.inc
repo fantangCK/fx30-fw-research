@@ -78,7 +78,7 @@ static int layer_pass(int apply)
 /* ---------- HD oversample ---------- */
 /* All layers must be on the source side before changing the first one.
  * Re-check the complete destination before claiming success. */
-static int check_4k_source(int apply)
+static int check_og_source(int apply)
 {
     og4_probe=1;
     int rc=layer_pass(apply);
@@ -88,10 +88,10 @@ static int check_4k_source(int apply)
 static int og_layers(int apply)
 {
     if (profile57) return layer_pass(apply);
-    int rc=check_4k_source(apply);
+    int rc=check_og_source(apply);
     if (rc) return rc;
     rc=layer_pass(apply);
-    if (check_4k_source(rc ? apply : !apply)) {
+    if (check_og_source(rc ? apply : !apply)) {
         og4_fault=1;
         vlog("4K layer verification failed; manual recovery required");
         return -93;
@@ -183,10 +183,10 @@ static int step_hooks_install_locked(void)
 static int og4_boundary_repair(const char *why)
 {
     if (g_mode!=VM_OG4K || profile57 || g_busy || og4_fault || native_pending) return 0;
-    if (!check_4k_source(0)) return 0;
+    if (!check_og_source(0)) return 0;
     vlogf("4K boundary repair requested",why && why[0]=='m' ? 1 : 2);
     int rc=layer_pass(1);
-    if (!rc && check_4k_source(0)) {
+    if (!rc && check_og_source(0)) {
         og4_fault=1;
         rc=-93;
     }
@@ -272,9 +272,9 @@ static int og57_switch_ok(void)
 #if PILOT_OG57_MOVIE_LAB
     if (*mode!=1 || recovery57 || !rec_movie_context()) return 0;
     unsigned fmt=fx_get(FX_FMT_GET)();
-    if (fmt!=6 && fmt!=7) return 0;
+    if (fmt!=6 && fmt!=7 && fmt!=9) return 0;
     const struct bank *rate=rate_banks[fmt-6];
-    unsigned show=fmt==6 ? 0x1de4760 : 0x1de4840;
+    unsigned show=fmt==6 ? 0x1de4760 : fmt==9 ? 0x1de4a00 : 0x1de4840;
     uintptr_t parent=g_appfw+rate->parent;
     /* Parent setter may be owned by our hook on exit. Do not invoke it. */
     if (!rec_equal(parent+0x70,g_appfw+show,8) ||
@@ -305,6 +305,7 @@ static int pipeline_locked(int to)
     if (g_mode==VM_OG57) {
         recovery57=1;
         int rc=og_layers(0);
+        if (!rc) rc=check_og_source(1);
         if (rc) return rc; /* retain playback protection until fully restored */
         if (enforcement_restore()) return -84;
         if (playback(57)!=0) return -89;
@@ -319,7 +320,7 @@ static int pipeline_locked(int to)
             /* RAMFX pairing: the playback fix comes off before the OG layers.
              * If it cannot be verified off, stay in the consistent OG+PB
              * state instead of stranding a half-disabled pair. */
-            int check=check_4k_source(0);
+            int check=check_og_source(0);
             if (check) { og4_fault=1; return check; }
             int prc = pb_set(0);
             if (prc) {
@@ -333,7 +334,7 @@ static int pipeline_locked(int to)
         int rc = og_layers(0);
         if (rc) {
             /* Only re-pair after a verified reversal. Unknown state stays off. */
-            if (og4_fault || check_4k_source(0) ||
+            if (og4_fault || check_og_source(0) ||
                 enforcement_apply() || pb_set(1)) og4_fault=1;
             return rc;
         }
@@ -355,9 +356,11 @@ static int pipeline_locked(int to)
 #if PILOT_OG57_LCD_LAB
         if (!rc) rc=lcd57_preflight();
 #endif
+        /* Refuse a stale 300M, 4K, or mixed profile before taking ownership. */
+        g_screen=PILOT_OG57_LCD_LAB;
+        if (!rc) rc=check_og_source(1);
         if (!rc && playback(58)!=1) rc=-89;
         if (rc) { profile57=0; return rc; }
-        g_screen=PILOT_OG57_LCD_LAB;
         vlogf("5.7K LCD 3:2 requested; playback blocked",g_screen);
         rc=enforcement_apply();
         if (rc && !enforcement_restore() && playback(57)==0) {
@@ -365,6 +368,7 @@ static int pipeline_locked(int to)
             return rc;
         }
         if (!rc) rc=og_layers(1);
+        if (!rc) rc=check_og_source(0);
         if (rc) {
             /* Unknown partial writes: never release playback until an explicit
              * Standard restore has verified the complete stock pipeline. */
@@ -437,7 +441,7 @@ static unsigned og_failures,og_paused;
 static int transition_locked(int to)
 {
     if (og4_fault) return -45;
-    if (g_mode==VM_STOCK && to==VM_OG4K) {
+    if ((g_mode==VM_STOCK && to==VM_OG4K) || to==VM_OG57) {
         og_track.samples=0; og_failures=0; og_paused=0;
     }
 #if PILOT_OG50_LAB
@@ -503,7 +507,7 @@ static int transition_locked(int to)
             /* Reject foreign layers before native_begin can change a Sony bank.
              * The older PAL50 experiment selects its table after native_begin. */
             g_screen=screen;
-            rc=check_4k_source(1);
+            rc=check_og_source(1);
             if (rc) return rc;
 #endif
         }
@@ -590,6 +594,31 @@ static void og_report(const char *tag,const struct rec_state *s)
     snprintf(line,sizeof line,"%s region=%u fmt=%u fps=%u quality=%u proxy=%u allowed=%x",
              tag,s->region,s->fmt,s->fps,s->quality,*g_cell_proxy,og_codecs);
     vlog(line);
+}
+
+/* valid_bank checks stock setter ownership, so rec_snapshot cannot be used
+ * while our Sony menu hooks are active. Read the active 5.7K bank only. */
+static int read_og57(struct rec_state *s)
+{
+    if (g_mode!=VM_OG57 || !profile57 || recovery57 || !rec_movie_context()) return 0;
+    s->region=fx_region(); s->fmt=fx_get(FX_FMT_GET)();
+    if (s->region!=native_saved.region || s->fmt>9 || !(og_codecs&(1u<<s->fmt))) return 0;
+    s->fps=fx_get(rate_banks[s->fmt-6]->get)();
+    if (!og_rate(s->fmt,s->region,s->fps)) return 0;
+    const struct bank *q=rec_bank(s,2);
+    if (!q) return 0;
+    s->quality=fx_get(q->get)();
+    return og57_quality(q,s->quality) && *g_cell_fmt==s->fmt && *g_cell_proxy==1;
+}
+static void monitor_og57_locked(void)
+{
+    struct rec_state s;
+    if (!read_og57(&s)) { og_track.samples=0; return; }
+    if (og_sample(&og_track,&s,native_saved.region,og_codecs)==OG_CONFIRMED) {
+        og_fmt=s.fmt;
+        og_report("5.7K Sony settings confirmed",&s);
+        toast(og57_label(s.fmt,s.quality));
+    }
 }
 
 static void monitor_enforce_locked(void)
@@ -732,6 +761,8 @@ static void *og_monitor_thread(void *arg)
         boot_resume_locked();
 #endif
         if (!og4_fault && g_enforcer_enabled && g_mode==VM_OG4K) monitor_enforce_locked();
+        if (!og4_fault && g_enforcer_enabled && g_mode==VM_OG57 && !g_busy && !recovery57)
+            monitor_og57_locked();
         pthread_mutex_unlock(&g_state_lock);
     }
     return NULL;

@@ -99,7 +99,7 @@ static int patch_libmpr(int apply, int *already)
     if (!allold) { close(memfd); return -52; }
     /* the instructions surrounding the code sites pin the library's identity;
      * the kit writes nothing when any of them differs */
-    if (apply || !profile57) {
+    {
         for (size_t i = 0; i < ng; i++) {
             if (mg[i].len > sizeof buf) { close(memfd); return -54; }
             memcpy(buf, (const void *)(base + mg[i].addr), mg[i].len);
@@ -189,8 +189,8 @@ static _Atomic unsigned og_proxy=1; /* preserve selected Sony state; no proxy se
 static unsigned og_codecs; /* allowed Sony format IDs, frozen during enforcement */
 static int og_rate(unsigned fmt,unsigned region,unsigned rate)
 {
-    if (profile57) return (region==0 && rate==4 && (fmt==6 || fmt==7)) ||
-                          (region==1 && rate==3 && fmt==7); /* no native HS 25 bank */
+    if (profile57) return region<=1 && rate==(region ? 3u : 4u) &&
+                          (fmt==7 || fmt==9 || (!region && fmt==6));
     if (fmt==9) {
         /* XAVC S-I 4K (og_xavcsi_fx30_601): NTSC 29.97p/23.98p, PAL 25p only;
          * 59.94p/50p and S&Q are explicitly outside the upstream patch. */
@@ -215,7 +215,7 @@ static int rec25_ok(uint32_t v)
 static int og_quality(const struct bank *b,unsigned value)
 {
     if (!bank_item(b,value)) return 0;
-    if (profile57) return b==&bank_hs24 || b==&bank_s24 || b==&bank_s25;
+    if (profile57) return og57_quality(b,value);
     if (b==&bank_hs24) return value==16 || value==17 || value==23 || value==24 || value==27;
 #if PILOT_OG_HS200_LAB
     /* HS50 shares its Sony quality bank with HS60. Only the frozen PAL
@@ -289,7 +289,9 @@ static void og_normalize_target(unsigned fmt,unsigned region)
             vlogf("4K codec frame rate matched",(int)fps);
         }
     }
+    if (!og_rate(fmt,region,fps) || !route_matches(fmt,region,fps)) return;
     const struct bank *quality=quality_banks[fmt-6][fps];
+    if (!quality) return;
     unsigned value=fx_get(quality->get)();
     if (!og_quality(quality,value)) {
         int fallback=og_fallback_quality(quality);
@@ -299,6 +301,7 @@ static void og_normalize_target(unsigned fmt,unsigned region)
         }
     }
 }
+#include "og57_switch.inc"
 static void hook_fmt_set(uint32_t v) {
     if (og4_fault) return;
     if (v==og_fmt) { orig_fmt_set(v); return; }
@@ -308,7 +311,10 @@ static void hook_fmt_set(uint32_t v) {
     }
     if (pthread_mutex_trylock(&g_state_lock)) return;
     unsigned region=fx_region();
-    if (g_mode==VM_OG4K && !g_busy && !profile57 && (og_codecs & (1u<<v)) &&
+    if (g_mode==VM_OG57 && profile57 && !g_busy && (og_codecs & (1u<<v)) &&
+        fx_get(FX_FMT_GET)()==og_fmt) {
+        if (!og57_select(v,region)) toast("5.7K codec rejected; check Standard");
+    } else if (g_mode==VM_OG4K && !g_busy && !profile57 && (og_codecs & (1u<<v)) &&
         fx_get(FX_FMT_GET)()==og_fmt && og_fallback_rate(v,region)>=0) {
         orig_fmt_set(v);
         if (fx_get(FX_FMT_GET)()==v) {
@@ -462,7 +468,7 @@ static int grey_apply(int mode)
 {
     unsigned region=fx_region(),fmt=mode==VM_OG4K ? og_fmt : 8;
     if (grey_count || region>1 || (mode!=VM_OG4K && mode!=VM_HDOS) || fmt<6 || fmt>9) return -84;
-    unsigned codecs=(mode==VM_OG4K && !profile57) ? og_codecs : 0;
+    unsigned codecs=mode==VM_OG4K ? og_codecs : 0;
     codecs|=1u<<fmt;
     for (unsigned f=6; f<=11; ++f)
         if ((codecs & (1u<<f)) && grey_codec(mode,region,f)) return -84;
@@ -538,7 +544,12 @@ static int og_prepare_settings(void)
     if (fx_region()!=region || fx_get(FX_FMT_GET)()!=fmt || fx_get(rate->get)()!=fps ||
         fx_get(quality->get)()!=value) return -77;
     og_fmt=fmt;
-    og_codecs=1u<<fmt;
+    og_codecs=profile57 ? og57_codecs(region) : 1u<<fmt;
+    if (profile57) {
+        if (!(og_codecs & (1u<<fmt))) return -73;
+        vlogf("5.7K codec mask",(int)og_codecs);
+        return 0;
+    }
 #if PILOT_OG50_LAB
     /* Freeze the table choice until restore. Switching codec in PAL must go
      * through Standard so the encoder map and codec cannot diverge. */

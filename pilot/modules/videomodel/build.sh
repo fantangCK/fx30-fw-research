@@ -27,6 +27,11 @@ case "${PILOT_OG_INTENT_LAB:-0}" in
     0) ;;
     *) echo 'Invalid PILOT_OG_INTENT_LAB' >&2; exit 2;;
 esac
+case "${PILOT_OG57_HS422_LAB:-0}" in
+    1) EXTRA_DEFS+=(-DPILOT_OG57_HS422_LAB=1);;
+    0) ;;
+    *) echo 'Invalid PILOT_OG57_HS422_LAB' >&2; exit 2;;
+esac
 case "${PILOT_OG57_HS_LAB:-0}" in
     1) EXTRA_DEFS+=(-DPILOT_OG57_HS_LAB=1);;
     0) ;;

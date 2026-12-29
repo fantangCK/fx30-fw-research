@@ -58,7 +58,7 @@ static int native_restore(void)
 }
 
 /* Prepare the Sony tuple required by the 5.7K profile while still in the
- * stock pipeline. PAL uses XAVC S 4K 25p; NTSC uses S or opt-in HS 23.98p.
+ * stock pipeline. Never stage a nonexistent PAL HS25 or an S-I 30p row.
  * The previous tuple is retained for an explicit Standard restore. */
 static int __attribute__((unused)) native_prepare_57(void)
 {
@@ -68,28 +68,17 @@ static int __attribute__((unused)) native_prepare_57(void)
         !same_record(&s,&native_saved)) return -92;
     native_keep_4k=0;
     native_pending=1;
-    unsigned target_fmt=7u;
-#if PILOT_OG57_HS_LAB
-    /* FX30 6.01 Patch Kit 709800d5: HS only in the NTSC 24P state.
-     * Preserve the active HS bank; never synthesize a PAL HS25 row. */
-    if (s.region==0 && s.fmt==6) target_fmt=6u;
-#endif
+    unsigned target_fmt=(og57_codecs(s.region)&(1u<<s.fmt)) ? s.fmt : 7u;
     if (!native_set(&s,0,target_fmt)) goto fail;
     if (!native_set(&s,1,s.region ? 3u : 4u)) goto fail;
     const struct bank *b=rec_bank(&s,2);
-    if (b!=(target_fmt==6 ? &bank_hs24 : s.region ? &bank_s25 : &bank_s24)) goto fail;
-    if (!og_quality(b,s.quality)) {
-        int found=-1;
-        for (size_t i=0;i<REC_LEN(b->row);i++) {
-            unsigned v=b->row[i].value;
-            if (bank_item(b,v) && og_quality(b,v)) { found=(int)v; break; }
-        }
-        if (found<0 || !native_set(&s,2,(unsigned)found)) goto fail;
+    if (!og57_quality(b,s.quality)) {
+        if (b!=&bank_hs24 || !native_set(&s,2,og57_hs_target(s.quality))) goto fail;
     }
     struct rec_state check;
     if (!rec_snapshot(&check) || !same_record(&check,&s) || s.region!=native_saved.region || s.fmt!=target_fmt ||
         s.fps!=(s.region ? 3u : 4u) ||
-        !og_quality(rec_bank(&s,2),s.quality)) goto fail;
+        !og57_quality(rec_bank(&s,2),s.quality)) goto fail;
     return 0;
 fail:
     if (native_restore()) {
