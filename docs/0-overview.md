@@ -1,8 +1,17 @@
 # 0 — FX30 固件逆向项目总览
 
-本目录按研究顺序编号。研究时间线和 Codex 会话索引见 [1-研究日记](1-research-diary.md)。专题文档只保留各自的详细证据；重复结论统一引用权威文档。
+## 按任务查找
 
-## 文档顺序
+| 任务 | 从这里开始 |
+|---|---|
+| 了解使用方式 | [RAMFX 临时菜单](../ramfx/README.md) · [Pilot 框架与模块](../pilot/README.md) · [Windows 工具](../tools/README.md)。两条线独立构建和加载。 |
+| 判断功能是否可用 | [实测索引](13-tested-content-index.md) · [OG / HD OS 支持矩阵](../ramfx/docs/og-os-support-matrix.md) · [版本验收](14-version-validation.md) |
+| 开发与回归 | [RAMFX 维护规范](12-ramfx-maintenance.md) · [QEMU 对照](5-qemu.md) · [研究日记与会话索引](1-research-diary.md) |
+| 查看待办 | [RAMFX 纯内存移植计划](16-ramfx-puremem-port-plan.md)：温度、照片散热、取景叠加和 OPD；计划不代表正式支持。 |
+
+## 专题与验收文档
+
+下列文档按研究顺序排列。保留原文件编号和路径，便于追溯历史引用。
 
 1. [研究日记与 Codex 会话索引](1-research-diary.md)
 2. [Open Gate](2-open-gate.md)
@@ -33,5 +42,5 @@
 - **有条件成立**：路径已确认，但最终产物或边界仍待验收。
 - **实验中**：只记录路线和失败原因。
 
-真机部署前必须清理 WBI；QEMU 结果不能代替真实拍摄验收。
+固件修改后上机前必须按相应流程清理 WBI。仅导入 RAMFX 临时菜单不属于固件刷写，不为此单独清理 WBI。QEMU 结果不能代替真实拍摄验收。
 
