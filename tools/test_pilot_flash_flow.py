@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,36 +13,171 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "pilot"))
 
-import fx30
 import fx30_driver
 import pilot_flash as pf
+
+import fx30
 
 
 class MenuWorkflowTests(unittest.TestCase):
     def test_menu_exposes_upstream_phases_and_local_checks(self):
-        by_num = {item["num"]: item for item in fx30.PILOT_FLASH_ITEMS}
-        self.assertEqual(len(by_num), 21)
-        self.assertEqual(by_num[5]["sub"], "ap-prepare")
-        self.assertEqual(by_num[6]["sub"], "ap-writer-check")
-        self.assertEqual(by_num[7]["sub"], "ap-check")
-        self.assertEqual(by_num[8]["sub"], "ap-install")
-        self.assertEqual(by_num[14]["sub"], "cp-check")
-        self.assertEqual(by_num[15]["sub"], "cp-writer-check")
-        self.assertEqual(by_num[16]["sub"], "cp-install")
-        self.assertEqual(by_num[19]["local"], "guide")
-        self.assertEqual(by_num[20]["sub"], "map-check")
-        self.assertEqual(by_num[21]["local"], "drivers")
+        steps = fx30.PILOT_FLASH_STEPS
+        self.assertEqual({k for k,v in steps.items() if v['write']}, pf.WRITE_ACTIONS - {'ap-purge'})
+        self.assertEqual({k for k,v in steps.items() if v['camera']}, pf.CAMERA_ACTIONS - {'ap-purge'})
+        for name in ('doctor', 'plan', 'map-check', 'dso-check', 'dso-build', 'dso-use-local'):
+            self.assertFalse(steps[name]['camera'])
+        self.assertIn('≥5 秒', steps['ap-install']['notice'])
+        self.assertIn('拔电池 ≥10 秒', steps['cp-install']['notice'])
+        for field in ('RESULT=OK', 'cp_magic=0x4d44', 'cp_ro=0', 'wbi_status=clear'):
+            self.assertIn(field, steps['cp-writer-check']['notice'])
 
-    def test_upstream_timing_and_cp_fields_are_in_menu_text(self):
-        items = {item["num"]: item for item in fx30.PILOT_FLASH_ITEMS}
-        self.assertIn("≥5 秒", items[8]["notice"])
-        self.assertIn("RESULT=OK", items[15]["notice"])
-        self.assertIn("cp_magic=0x4d44", items[15]["notice"])
-        self.assertIn("cp_ro=0", items[15]["notice"])
-        self.assertIn("wbi_status=clear", items[15]["notice"])
-        self.assertIn("拔电池 ≥10 秒", items[16]["notice"])
-        self.assertIn("patched/0x3", items[16]["notice"])
-        self.assertIn("USBSTOR", items[21]["notice"])
+    def test_wizard_requires_machine_checked_states_and_stops_before_cp(self):
+        calls = []
+        def run(args):
+            calls.append(args)
+            return int(args == ['ap-check', '--expect', 'patched'])
+        with patch('builtins.input', side_effect=['6.01', '1']), patch.object(fx30, 'confirm_execution', return_value=True), \
+             patch.object(fx30, 'pilot_checkpoint', return_value=True), patch.object(fx30.core, 'run_pilot_flash', run):
+            fx30.pilot_install_wizard()
+        self.assertEqual(calls, [['dso-check'], ['doctor'], ['ap-prepare', '--expect', 'baseline'],
+                                 ['ap-writer-check', '--expect', 'baseline'], ['ap-check', '--expect', 'baseline'],
+                                 ['ap-install', '--yes'], ['ap-check', '--expect', 'patched']])
+
+
+    def test_wizard_requires_both_cp_readbacks(self):
+        with (patch('builtins.input', side_effect=['6.01', '2']),
+              patch.object(fx30, 'confirm_execution', return_value=True),
+              patch.object(fx30, 'pilot_checkpoint', return_value=True),
+              patch.object(fx30.core, 'run_pilot_flash', return_value=0) as run):
+            fx30.pilot_install_wizard()
+        commands = [c.args[0] for c in run.call_args_list]
+        self.assertEqual(commands[:3], [['dso-build'], ['dso-check'], ['doctor']])
+        self.assertEqual(commands[-4:], [['cp-check', '--expect', 'baseline'],
+                                         ['cp-writer-check', '--expect', 'baseline'],
+                                         ['cp-install', '--yes'], ['cp-check', '--expect', 'patched']])
+
+    def test_cancel_never_dispatches_a_write(self):
+        with (patch.object(fx30, 'confirm_execution', return_value=False),
+              patch.object(fx30.core, 'run_pilot_flash') as run):
+            for sub in fx30.PILOT_FLASH_STEPS:
+                self.assertFalse(fx30.run_pilot_step(sub))
+            run.assert_not_called()
+
+
+class ArtifactTests(unittest.TestCase):
+    def test_prepare_preserves_existing_plan_and_binds_installed_readback(self):
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(pf, 'WORK', Path(tmp)),
+              patch.object(pf, 'LAST_PREPARE_STATE', Path(tmp) / 'last.json'),
+              patch.object(pf, 'ACTIVE_PLAN', Path(tmp) / 'active.json'),
+              patch.object(pf, 'invalidate_cp_preflight'), patch.object(pf, 'require_usb_deps'),
+              patch.object(pf, 'precheck'), patch.object(pf, 'completed_map'),
+              patch.object(pf, 'new_plan_dir', return_value=Path(tmp) / 'new'),
+              patch.object(pf, 'run_logged', return_value=0) as run):
+            previous = Path(tmp) / 'previous'
+            previous.mkdir()
+            for name in ('patch.json', 'pilot.so', 'pilot_ap_flash.so'):
+                (previous / name).touch()
+            pf.set_active_plan(previous)
+            run.last_log_path = Path(tmp) / 'prepare.log'
+            run.last_log_path.write_text('AP patch windows already match the target; no preparation files created.\n'
+                                         f'before sha256={pf.APPFW_PILOT_PATCHED_SHA256}\n')
+            self.assertEqual(pf.run_camera_action('ap-prepare'), 0)
+            command = run.call_args.args[0]
+            self.assertEqual(command[command.index('--writer') + 1], str(pf.WRITER))
+            self.assertEqual(pf.last_prepare_state()['plan_dir'], previous.name)
+            self.assertEqual(pf.last_prepare_state()['state'], 'already-installed-clean')
+            pf.new_plan_dir().mkdir()
+            (pf.new_plan_dir() / 'patch.json').touch()
+            with patch.object(pf, 'assess_plan_image', return_value={'pilot_state': 'mixed'}), \
+                 self.assertRaises(RuntimeError):
+                pf.run_camera_action('ap-prepare')
+            self.assertEqual(pf.active_plan(), previous.resolve())
+            self.assertEqual(pf.last_prepare_state()['state'], 'incomplete')
+
+    def test_update_requires_recent_patched_readback_for_this_plan(self):
+        plan = Path('ap-plan-a')
+        now = datetime.now(timezone.utc)
+        valid = {"state": 'already-installed-clean', "plan_dir": plan.name,
+                 "before_sha256": pf.APPFW_PILOT_PATCHED_SHA256, "utc": now.isoformat()}
+        with (patch.object(pf, 'last_prepare_state') as latest,
+              patch.object(pf, 'assess_plan_image', return_value={'pilot_state': 'stock', 'nonwindow_stock': True}),
+              patch.object(pf, 'verify_install_plan') as verify):
+            for change in ({"plan_dir": 'ap-plan-b'}, {"state": 'plan-generated'},
+                           {"before_sha256": pf.APPFW_BASELINE_SHA256},
+                           {"utc": (now - timedelta(minutes=31)).isoformat()},
+                           {"utc": (now + timedelta(minutes=1)).isoformat()}):
+                latest.return_value = {**valid, **change}
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    pf.guard_against_unverified_firmware('ap-update-pilot', plan)
+            verify.assert_not_called()
+            latest.return_value = valid
+            pf.guard_against_unverified_firmware('ap-update-pilot', plan)
+            verify.assert_called_once_with(plan, prior_to_update=True)
+
+    def test_update_and_restore_consume_readback_even_on_failure(self):
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(pf, 'WORK', Path(tmp)),
+              patch.object(pf, 'LAST_PREPARE_STATE', Path(tmp) / 'last.json'),
+              patch.object(pf, 'active_plan', return_value=Path(tmp)),
+              patch.object(pf, 'invalidate_cp_preflight'), patch.object(pf, 'require_usb_deps'),
+              patch.object(pf, 'precheck'), patch.object(pf, 'completed_map'),
+              patch.object(pf, 'require_ap_writer'), patch.object(pf, 'guard_against_unverified_firmware'),
+              patch.object(pf, 'upstream_update_plan', return_value=Path(tmp)),
+              patch.object(pf, 'run_logged', return_value=4) as run):
+            with self.assertRaises(RuntimeError):
+                pf.run_camera_action('ap-update-pilot')
+            run.assert_not_called()
+            for action in ('ap-update-pilot', 'ap-restore', 'ap-full-uninstall'):
+                pf.record_last_prepare_state('already-installed-clean', plan_dir=Path(tmp).name)
+                self.assertEqual(pf.run_camera_action(action, yes=True), 4)
+                self.assertNotEqual(pf.last_prepare_state()['state'], 'already-installed-clean')
+
+    def test_upstream_plan_rejects_modified_dso_writer_and_patch(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(pf, 'DSO_SHA256', pf.sha256(b'dso')), \
+             patch.object(pf, 'AP_WRITER_SHA256', pf.sha256(b'writer')):
+            folder = Path(tmp)
+            source = pf.completed_map(write=False)
+            plan = {'schema': source['schema'], 'runtime': source['runtime'],
+                    'target': {k:v for k,v in source['target'].items() if k != 'coordinate_rule'},
+                    'patches': [{k: row[k] for k in ('id', 'file_offset', 'length', 'original_bytes', 'target_bytes')}
+                                for row in source['patches']]}
+            for name, field, data in [('pilot.so', 'pilot_dso', b'dso'), ('pilot_ap_flash.so', 'flash_writer', b'writer')]:
+                (folder / name).write_bytes(data)
+                plan[field] = {'size_bytes': len(data), 'sha256': pf.sha256(data)}
+            (folder / 'patch.json').write_text(json.dumps(plan))
+            pf.verify_install_plan(folder)
+            for name in ('pilot.so', 'pilot_ap_flash.so'):
+                original = (folder / name).read_bytes()
+                (folder / name).write_bytes(b'foreign')
+                with self.assertRaises(RuntimeError):
+                    pf.verify_install_plan(folder)
+                (folder / name).write_bytes(original)
+            plan['patches'][0]['target_bytes'] = '00'
+            (folder / 'patch.json').write_text(json.dumps(plan))
+            with self.assertRaises(RuntimeError):
+                pf.verify_install_plan(folder)
+            pf.guard_against_unverified_firmware('ap-restore', folder)
+
+    def test_dso_rejects_invalid_and_unpinned_custom_file(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(pf, 'WORK', Path(tmp)), \
+             patch.object(pf, 'DSO_DEST', Path(tmp) / 'pilot_fx30.so'):
+            pf.DSO_DEST.write_bytes(b'bad')
+            self.assertNotEqual(pf.cmd_dso_check(), 0)
+            other = Path(tmp) / 'custom.so'
+            other.write_bytes(b'not pinned')
+            with patch.object(pf, 'validate_dso'):
+                self.assertNotEqual(pf.cmd_dso_check(), 0)
+                with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
+                    pf.cmd_dso_use_local(other)
+            self.assertEqual(pf.DSO_DEST.read_bytes(), b'bad')
+
+    def test_ap_readback_requires_matching_state_and_resident_dso(self):
+        text = (f'appFw.so: 79032104 bytes sha256={pf.APPFW_PILOT_PATCHED_SHA256}\nstate: patched profile=stock\n'
+                f'persistent bootstrap: {pf.DSO_BYTES} bytes sha256={pf.DSO_SHA256}\n')
+        pf.verify_ap_check(text, 'patched')
+        for bad in (text.replace(pf.DSO_SHA256, '0'*64), text.replace('patched', 'baseline'),
+                    text.replace(pf.APPFW_PILOT_PATCHED_SHA256, '0'*64), text + text):
+            with self.assertRaises(RuntimeError):
+                pf.verify_ap_check(bad, 'patched')
 
 
 class DriverPrecheckTests(unittest.TestCase):
@@ -60,7 +196,8 @@ class CpSequenceGuardTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.state = Path(tmp.name) / "cp-preflight.json"
-        self.target = pf.completed_map()["cp"]["patch"]["target"]
+        self.target = pf.completed_map(write=False)["cp"]["patch"]["target"]
+        self.now = datetime.now(timezone.utc)
         self.patch = patch.object(pf, "CP_PREFLIGHT", self.state)
         self.patch.start()
         self.addCleanup(self.patch.stop)
@@ -75,16 +212,17 @@ class CpSequenceGuardTests(unittest.TestCase):
 
     def good_check(self):
         return {
-            "utc": "2026-12-27T01:00:00+00:00",
-            "state": "baseline",
+            "utc": (self.now - timedelta(minutes=2)).isoformat(),
+            "state": "baseline", "window_mask": "0x0", "clean": True, "size": self.target["size_bytes"],
             "sha256": self.target["sha256"],
         }
 
-    def good_writer(self, utc="2026-12-27T01:10:00+00:00"):
+    def good_writer(self, utc=None):
         return {
-            "utc": utc,
+            "utc": utc or self.now.isoformat(),
             "fields": {
-                "RESULT": "OK",
+                "RESULT": "OK", "state": "baseline", "window_mask": "0x0", "mode": "check",
+                "cp_size": str(self.target["size_bytes"]), "cp_statfs_rc": "0",
                 "cp_magic": "0x4d44",
                 "cp_ro": "0",
                 "wbi_status": "clear",
@@ -100,9 +238,31 @@ class CpSequenceGuardTests(unittest.TestCase):
         pf.guard_cp_install_sequence()
 
     def test_writer_must_follow_check(self):
-        self.write_state(self.good_check(), self.good_writer("2026-12-27T00:50:00+00:00"))
+        self.write_state(self.good_check(), self.good_writer((self.now - timedelta(minutes=3)).isoformat()))
         with self.assertRaisesRegex(RuntimeError, "cp-check → 重新上电 → cp-writer-check"):
             pf.guard_cp_install_sequence()
+
+    def test_stale_check_or_wrong_mask_refuses(self):
+        for override in ({'utc': (self.now-timedelta(days=1)).isoformat()}, {'window_mask': '0x1'}, {'size': 1}):
+            self.write_state({**self.good_check(), **override}, self.good_writer())
+            with self.assertRaises(RuntimeError):
+                pf.guard_cp_install_sequence()
+
+    def test_failed_rechecks_and_writes_invalidate_old_evidence(self):
+        for action in ('cp-check', 'cp-writer-check', 'cp-install'):
+            self.write_state(self.good_check(), self.good_writer())
+            with patch.object(pf, 'require_usb_deps'), patch.object(pf, 'precheck'), \
+                 patch.object(pf, 'completed_map'), patch.object(pf, 'guard_cp_install_sequence'), \
+                 patch.object(pf, 'run_logged', return_value=4):
+                self.assertEqual(pf.run_camera_action(action, yes=True), 4)
+            self.assertNotIn('writer-check', pf.load_cp_preflight())
+
+    def test_cp_final_hash_mask_and_no_leftovers(self):
+        check = dict(self.good_check(), state='patched', window_mask='0x3', sha256=self.target['patched_sha256'])
+        pf.verify_cp_check(check, 'patched')
+        for field, wrong in [('state', 'baseline'), ('sha256', self.target['sha256']), ('window_mask', '0x1'), ('clean', False)]:
+            with self.assertRaises(RuntimeError):
+                pf.verify_cp_check({**check, field: wrong}, 'patched')
 
     def test_wbi_not_clear_refuses(self):
         writer = self.good_writer()

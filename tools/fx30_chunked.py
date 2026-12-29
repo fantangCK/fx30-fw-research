@@ -26,6 +26,11 @@ MAX_UPLOAD = 65520
 FIRMWARE = "6.01"
 MODEL = "ILME-FX30"
 WHICH = "ramfx_chunked"
+FORMAL_PACKAGE = ROOT / "ramfx" / "release" / "fx30-6.01-ramfx-formal"
+FORMAL_HASHES = (
+    "2824bea550a8dc330114ced43b51e6c762046c1118bef3bd79bef86fcdd27320",
+    "a6c3611f9cc2f5391e9b135b16e699f66130acbe76c2a6cca6fd868addf3e546",
+)
 
 
 @dataclass
@@ -89,6 +94,8 @@ def load_package(folder):
     trigger_sha = sha256(trigger)
     if trigger_sum.read_text(encoding="ascii").strip() != f"{trigger_sha}  ramfx-trigger.so":
         raise SystemExit("ramfx-trigger.so SHA-256 does not match its .sha256 file")
+    if folder == FORMAL_PACKAGE.resolve() and (module_sha, trigger_sha) != FORMAL_HASHES:
+        raise SystemExit("RAMFX formal package differs from the pinned release")
     if bytes.fromhex(module_sha) not in trigger:
         raise SystemExit("the trigger does not contain this module's whole SHA-256")
     parts = []
@@ -235,6 +242,7 @@ def transfer_body(session, camera, package, clear_hashes=(), ui=None):
     out = session.results[WHICH] = {
         "module_sha256": package.module_sha256,
         "trigger_sha256": package.trigger_sha256,
+        "module_bytes": len(package.module),
         "parts": [{"name": p.name, "bytes": len(p.data), "sha256": p.sha256} for p in package.parts],
         "trigger_sent": False,
     }
@@ -290,7 +298,7 @@ def transfer_body(session, camera, package, clear_hashes=(), ui=None):
         session.say("Trigger write and load: " + R.text(write_status))
         if write_status != R.ST_OK:
             raise c.StopTest("trigger write/load status " + R.text(write_status))
-    except BaseException as exc:  # noqa: BLE001 - clean up uploaded files even on interruption
+    except BaseException as exc:
         if out.get("transfer_interrupted"):
             out["cleanup_errors"] = ["USB response incomplete. Reconnect and run remove with the same package."]
             session.say(out["cleanup_errors"][0])
@@ -362,6 +370,8 @@ def parse_trigger_result(data):
         "reason": fields.get("reason", "missing"),
         "module_result": fields.get("module_result", "missing"),
         "parts": fields.get("parts"),
+        "module_sha256": fields.get("sha256"),
+        "module_bytes": fields.get("bytes"),
     }
 
 
@@ -431,7 +441,7 @@ def selftest(package, verbose=False):
           "normal run: every part and trigger written once and deleted once")
     check(sim.loads == 1 and R.LIB_PATH.decode() not in sim.fs and not any(p.path.decode() in sim.fs for p in package.parts),
           "normal run: trigger loaded once and all service files are gone")
-    check(result.get("trigger_result", {}).get("install") == "TRIGGER_OK", "normal run: trigger result is TRIGGER_OK")
+    check(verified_outcome(result), "normal run: complete trigger and menu reports match this package")
     check(result.get("module_result", {}).get("s3", {}).get("ok"), "normal run: module result is PUBLISHED")
 
     foreign = {package.parts[0].path.decode(): b"foreign"}
@@ -482,6 +492,19 @@ def refusals(package):
     return out
 
 
+def verified_outcome(result):
+    trigger = result.get("trigger_result") or {}
+    module = result.get("module_result") or {}
+    menu_state = module.get("s3") or {}
+    return (not result.get("cleanup_errors") and trigger.get("header_ok") and trigger.get("complete")
+            and trigger.get("install") == "TRIGGER_OK" and trigger.get("module_result") == "present"
+            and trigger.get("module_sha256") == result["module_sha256"]
+            and trigger.get("module_bytes") == str(result["module_bytes"])
+            and trigger.get("parts") == str(len(result["parts"]))
+            and module.get("header_ok") and module.get("complete") and not module.get("problems")
+            and menu_state.get("ok") and menu_state.get("puremem_ok"))
+
+
 def print_outcome(session, ui=None):
     result = session.results.get(WHICH, {})
     trig = result.get("trigger_result")
@@ -503,15 +526,14 @@ def print_outcome(session, ui=None):
         ui.warn("清理异常：" + "; ".join(result["cleanup_errors"]),
                 "cleanup errors: " + "; ".join(result["cleanup_errors"]))
     ui.emit()
-    ok = trig and trig.get("install") == "TRIGGER_OK" and mod.get("ok")
-    if ok:
-        ui.emit(dsp.pick("[OK] RAMFX 分块导入完成：菜单已在相机内存中运行（未写 flash）。",
-                         "[OK] chunked RAMFX load completed: the menu now runs in camera RAM (nothing was flashed)."))
+    if verified_outcome(result):
+        ui.emit(dsp.pick("[OK] RAMFX 分块导入完成：菜单已在相机内存中运行，未改写 AP/CP 固件。",
+                         "[OK] chunked RAMFX load completed: the menu now runs in camera RAM; AP/CP firmware was not modified."))
         ui.emit(dsp.pick("     请到相机 Setup → Operation Customize 验收入口；拔电池 10 秒冷启动后入口应消失。",
                          "     check Setup → Operation Customize for the entry; after a 10-second battery-out cold boot it must be gone."))
         return 0
-    ui.emit(dsp.pick("[失败] RAMFX 分块导入未成功完成。",
-                     "[FAIL] the chunked RAMFX load did not complete successfully."))
+    ui.emit(dsp.pick("[失败] RAMFX 导入或结果核对失败。请保留日志，勿重复导入。",
+                     "[FAIL] RAMFX load or read-back verification failed. Keep the logs; do not reload."))
     return 3
 
 
@@ -566,7 +588,7 @@ def run_live(args, remove_only=False):
                 else:
                     ui.fail("已安全停止：" + str(exc), "stopped safely: " + str(exc))
                 raise
-            except Exception as exc:  # noqa: BLE001 - the curated line is additive; the traceback still prints
+            except Exception as exc:
                 ui.fail(f"意外错误 {type(exc).__name__}: {exc}", f"unexpected error {type(exc).__name__}: {exc}")
                 raise
             finally:
@@ -601,6 +623,7 @@ def command_selftest(args):
 def command_dry_run(args):
     package = load_package(args.package)
     selftest(package)
+    print(f"module sha256={package.module_sha256}  trigger sha256={package.trigger_sha256}")
     session, sim, stopped = simulate(package)
     if stopped or sim.unexpected:
         raise SystemExit("simulated run did not go through")

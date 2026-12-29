@@ -2,7 +2,6 @@
 """FX30 camera tools and RAMFX package export."""
 
 import argparse
-import hashlib
 import os
 import sys
 import webbrowser
@@ -13,7 +12,6 @@ TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
-import fx30_parts
 import fx30_tool as core
 from fx30_i18n import translate
 from fx30_terminal import option, title, warning
@@ -505,7 +503,7 @@ PILOT_FLASH_ITEMS = [
     },
     {
         "group": '准备',
-        "command": "DSO: doctor",
+        "command": "Pilot: doctor",
         "description": '检查注入链环境：上游文件、DSO、驱动绑定（不连接相机）。',
         "notice": '纯离线自检，不连接相机，不写任何文件（除生成补全映射缓存）。',
         "sub": "doctor", "camera": False, "write": False,
@@ -526,16 +524,16 @@ PILOT_FLASH_ITEMS = [
     },
     {
         "group": '框架 DSO',
-        "command": "DSO: download",
-        "description": '从 GitHub release 下载 pilot_fx30.so 并核对钉死 SHA-256。',
-        "notice": '只访问网络下载框架 DSO；哈希与登记不符即拒绝。release 未发布前会失败，可改用 DSO: use-local。',
-        "sub": "dso-download", "camera": False, "write": False,
+        "command": "DSO: build",
+        "description": '从锁定的 Himpq/Pilot 源码构建 FX30 DSO 和 AP writer。',
+        "notice": '仅在 WSL 本地构建和校验，不连接相机，不改上游子模块。',
+        "sub": "dso-build", "camera": False, "write": False,
     },
     {
         "group": '框架 DSO',
         "command": "DSO: use-local",
-        "description": '用本地重建件 pilot/binaries/real/pilot_fx30.so 就位。',
-        "notice": '只读本地文件并复制到 pilot/local/flash/；校验 FX30 标记与已知哈希。开发者路径。',
+        "description": '导入与锁定的 upstream 构建一致的 pilot_fx30.so。',
+        "notice": '核对 FX30 标记与构建哈希，拒绝旧 fork 或 QEMU 制品。',
         "sub": "dso-use-local", "camera": False, "write": False,
     },
     {
@@ -661,12 +659,19 @@ def prompt_pilot_firmware():
     return "6.01"
 
 
-def run_pilot_step(sub):
+def run_pilot_step(sub, expect=None):
     item = PILOT_FLASH_STEPS[sub]
     action = f'{item["command"]} --- {translate(item["description"])}'
     if not confirm_execution(action, translate(item["notice"])):
         return False
     args = [sub, "--yes"] if item["write"] else [sub]
+    if expect:
+        args.extend(['--expect', expect])
+    if sub == 'dso-use-local':
+        source = prompt_path(translate('输入 upstream 构建的 pilot_fx30.so 路径（留空取消）：'))
+        if not source:
+            return False
+        args.append(str(Path(source).expanduser().resolve()))
     if core.run_pilot_flash(args) != 0:
         print(warning(translate('操作失败，已停止。请按上方提示处理，不要盲目重试。')))
         return False
@@ -681,30 +686,30 @@ def pilot_checkpoint(message):
 
 def pilot_install_wizard():
     print(translate('FX30 完整安装必须依次安装并复核 AP 和 CP。CP 写入风险高，全程使用同一台相机。'))
-    if prompt_pilot_firmware() is None or not run_pilot_step('doctor'):
+    if prompt_pilot_firmware() is None:
         return
-    source = input(translate('DSO 来源：1. 已就位  2. 下载发布版  3. 本地重建件  0. 返回：')).strip()
+    source = input(translate('DSO 来源：1. 已就位  2. 构建 upstream（WSL）  3. 本地同版构建  0. 返回：')).strip()
     if source not in ('1', '2', '3'):
         return
-    if source != '1' and not run_pilot_step({'2': 'dso-download', '3': 'dso-use-local'}[source]):
+    if source != '1' and not run_pilot_step({'2': 'dso-build', '3': 'dso-use-local'}[source]):
         return
-    if not run_pilot_step('dso-check'):
+    if not run_pilot_step('dso-check') or not run_pilot_step('doctor'):
         return
-    for sub, check in (
-        ('ap-prepare', '确认是原厂基线。已有 Pilot、RAMFX 或未知修改时停止。'),
-        ('ap-writer-check', '确认 AP writer 检查通过。'),
-        ('ap-check', '确认 AP 为原厂状态且未安装 Pilot，下一步将写入 AP。'),
-        ('ap-install', '确认写入完成后关机，拔电池 ≥5 秒，冷启动并重新连接相机。'),
-        ('ap-check', '核对 AP 已安装且常驻 DSO 哈希与目标一致。'),
-        ('cp-check', '仅 baseline 且全量 SHA-256 匹配原厂时，重新上电并连接相机。'),
-        ('cp-writer-check', '确认 RESULT=OK、cp_magic=0x4d44、cp_ro=0、wbi_status=clear。'),
-        ('cp-install', '确认写入完成后拔 USB、关机、拔电池 ≥10 秒，无卡冷启动并重新连接。'),
-        ('cp-check', '核对 patched、window_mask=0x3 和全量目标 SHA-256。'),
+    for sub, expect, check in (
+        ('ap-prepare', 'baseline', '确认是原厂基线。已有 Pilot、RAMFX 或未知修改时停止。'),
+        ('ap-writer-check', 'baseline', '确认 AP writer 检查通过。'),
+        ('ap-check', 'baseline', '确认 AP 为原厂状态且未安装 Pilot，下一步将写入 AP。'),
+        ('ap-install', None, '确认写入完成后关机，拔电池 ≥5 秒，冷启动并重新连接相机。'),
+        ('ap-check', 'patched', '核对 AP 已安装且常驻 DSO 哈希与目标一致。'),
+        ('cp-check', 'baseline', '仅 baseline 且全量 SHA-256 匹配原厂时，重新上电并连接相机。'),
+        ('cp-writer-check', 'baseline', '确认 RESULT=OK、cp_magic=0x4d44、cp_ro=0、wbi_status=clear。'),
+        ('cp-install', None, '确认写入完成后拔 USB、关机、拔电池 ≥10 秒，无卡冷启动并重新连接。'),
+        ('cp-check', 'patched', '核对 patched、window_mask=0x3 和全量目标 SHA-256。'),
     ):
-        if not run_pilot_step(sub) or not pilot_checkpoint(check):
+        if not run_pilot_step(sub, expect) or not pilot_checkpoint(check):
             print(warning(translate('完整安装未完成。已写入的内容不会自动还原，请按上方提示处理。')))
             return
-    print(translate('安装完成：AP 和 CP 均已由你确认复核。'))
+    print(translate('安装完成：AP、常驻 DSO 和 CP 读回均与目标一致。'))
 
 
 def pilot_other_tools():
@@ -753,22 +758,29 @@ def pilot_flash_menu():
 # --- RAMFX package and menu ---
 
 FORMAL_RAMFX_PACKAGE = ROOT / "ramfx" / "release" / "fx30-6.01-ramfx-formal"
-PREBUILT_RAMFX_PACKAGE = ROOT / "ramfx" / "prebuilt" / "fx30-6.01"
 
 
 def selected_ramfx_package(package=None):
-    if package is not None:
-        return Path(package)
-    # Prefer the local prebuilt package when present. This is the package
-    # intended for fx30.py loading; formal remains a fallback for clean trees.
-    return PREBUILT_RAMFX_PACKAGE if PREBUILT_RAMFX_PACKAGE.is_dir() else FORMAL_RAMFX_PACKAGE
+    # Never let an ignored development build shadow the release in the CLI.
+    return Path(package) if package is not None else FORMAL_RAMFX_PACKAGE
 
 
 def export_ramfx(output_dir):
     import shutil
     if load_ramfx_chunked(package=FORMAL_RAMFX_PACKAGE, dry_run=True):
         raise ValueError("RAMFX formal package verification failed")
+    output_dir = Path(output_dir)
+    if output_dir.exists():
+        # Repeat exports are no-ops only if every release file is already identical.
+        if load_ramfx_chunked(package=output_dir, dry_run=True):
+            raise ValueError(f'Invalid RAMFX export: {output_dir}')
+        for src in FORMAL_RAMFX_PACKAGE.rglob('*'):
+            dst = output_dir / src.relative_to(FORMAL_RAMFX_PACKAGE)
+            if dst.is_symlink() or (src.is_file() and (not dst.is_file() or dst.read_bytes() != src.read_bytes())):
+                raise ValueError(f"RAMFX export conflict: {dst}")
+        return
     shutil.copytree(FORMAL_RAMFX_PACKAGE, output_dir)
+
 
 def run_ramfx_chunked(action, package, firmware_shown, clear_results=()):
     if firmware_shown != "6.01":
@@ -961,7 +973,7 @@ def menu():
     while True:
         clear_screen()
         print("=" * 64)
-        print(title(translate('FX30（RAM-only / 可逆）')))
+        print(title(translate('FX30 工具（含持久化写入）')))
         print("=" * 64)
         print(option(translate('  1. 下载 Zadig')))
         print(option(translate('  2. 检查环境')))

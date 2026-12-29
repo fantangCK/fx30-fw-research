@@ -7,8 +7,8 @@ with FX30 6.01 specifics baked in:
 - completes the missing ``runtime`` block in upstream targets/fx30/patch.json
   (generated from upstream models.json — without it the flasher would fall back
   to the legacy a6700 identity and stage the DSO at the wrong path);
-- acquires pilot_fx30.so from the pinned GitHub release download or the local
-  developer rebuild (pilot/binaries/real/, see binaries/build-real-fx30.py);
+- builds the FX30 AP writer and framework DSO from the pinned upstream source;
+  uses the CP writer shipped in that same submodule;
 - fixes all host-side state under pilot/local/ (device-state, backups, plan
   dirs, operation logs). Nothing writes to ramfx session directories, dumps/,
   or reference/ — pilot and ramfx tooling logs stay fully separate.
@@ -22,11 +22,11 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
+import re
 import subprocess
 import sys
-import urllib.request
-from datetime import datetime, timezone
+import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PILOT_DIR = Path(__file__).resolve().parent
@@ -37,36 +37,27 @@ UPSTREAM = PILOT_DIR / "upstream"
 PILOT_PY = UPSTREAM / "tools" / "pilot.py"
 TRANSPORT = UPSTREAM / "patch"
 MAP_SRC = UPSTREAM / "targets" / "fx30" / "patch.json"
-WRITER = UPSTREAM / "patch" / "pilot_ap_flash.so"
+CP_WRITER = TRANSPORT / "pilot_cp_flash.so"
 INIT = "git submodule update --init --recursive pilot/upstream"
 
 WORK = PILOT_DIR / "local" / "flash"
+WRITER = WORK / "pilot_ap_flash.so"
+# FX30 6.01, upstream 827b900; review all three identities on upstream upgrades.
+AP_WRITER_SHA256 = "7c388eb2eb26e6f5d810d5fa252492e5eec0e242d8600ddc4798deafeb169530"
+CP_WRITER_SHA256 = "10147e91eab2c25e59b849e8fd425ead53c94a33d7c269f2a1aa7f1aafbb6f9a"
+MAP_SHA256 = "210b58cbb055ab13087b5fb9ef2f8dcb3fd0bdc4330427b62d3f6c5a4a69de9e"
+CP_CHECK_LIFETIME = timedelta(minutes=30)
 LOGS = PILOT_DIR / "local" / "flash-logs"
 STATE = PILOT_DIR / "local" / "device-state"
 MAP_OUT = WORK / "fx30-patch-runtime.json"
-DSO_DEST = WORK / "pilot_fx30.so"
+DSO_DEST = WORK / "upstream" / "pilot_fx30.so"
 CP_PREFLIGHT = WORK / "cp-preflight.json"
 ACTIVE_PLAN = WORK / "active-plan.json"
 LAST_PREPARE_STATE = WORK / "last-ap-prepare-state.json"
-LOCAL_DSO = PILOT_DIR / "binaries" / "real" / "pilot_fx30.so"
-
-# The pinned artifact is the official FX30 pre-release framework (unpatched):
-# it keeps the pilot_module_model_fx30 isolation check intact, and every module
-# we deploy carries that tag legitimately, so the check passes as designed.
-# The older nop-patched rebuild (sha256 bd796fb4…, build-real-fx30.py) existed
-# only to accommodate the tag-less pre-release menu_ui binary and is obsolete —
-# do not use it: the nop removes the cross-model loading protection.
-# FX30_PILOT_DSO_URL overrides the download URL for testing/mirroring;
-# the pinned hash is never overridden.
-DSO_RELEASE_URL = (
-    "https://github.com/giggity-flip/Pilot-fx30/releases/download/"
-    "fx30-v0.1.0-pre.1/pilot_fx30.so"
-)
-DSO_RELEASE_SHA256 = "9785c8de0d84a4d3787835ea924079d1d80857441d6d57f688f772dfeabcc92f"
-DSO_LOCAL_SHA256 = DSO_RELEASE_SHA256
-
-FX30_MARKERS = ("pilot_fx30_v1_marker", "pilot_fx30_v1_on_mount", "pilot_fx30_get_api")
-FOREIGN_MARKERS = ("pilot_a6700_v1_marker", "pilot_a7c2_v1_marker")
+LOCAL_DSO = UPSTREAM / "build" / "pilot_fx30.so"
+UPSTREAM_COMMIT = "827b900199ba74097aa2d82a7f40c52d79c9abd2"
+DSO_SHA256 = "362ea43a1e51816560bbedf89441d96504efe51a430230c1609f03c8e244f1aa"
+DSO_BYTES = 51880
 
 CAMERA_ACTIONS = {
     "ap-prepare", "ap-check", "ap-writer-check", "ap-install", "ap-restore",
@@ -200,7 +191,7 @@ def assess_plan_image(plan_dir):
           "; RAMFX evidence: " + assessment.get("ramfx_evidence", "unknown") +
           "; non-window baseline: " + ("stock" if assessment.get("nonwindow_stock") else "foreign/unknown"))
     if not assessment.get("nonwindow_stock"):
-        print("[警告] 检测到 RAMFX/第三方/未知 appFw 修改；后续 install/update 默认会被拒绝，除非先还原或显式人工审计强制")
+        print("[警告] 检测到 RAMFX/第三方/未知 appFw 修改；后续 install/update 会被拒绝，请先核对并恢复原厂基线")
     return assessment
 
 
@@ -224,7 +215,7 @@ def record_last_prepare_state(state, **fields):
     record = {"schema": "fx30.last-ap-prepare.v1", "state": state,
               "utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     record.update(fields)
-    LAST_PREPARE_STATE.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    atomic_write(LAST_PREPARE_STATE, (json.dumps(record, indent=2, ensure_ascii=False) + "\n").encode())
 
 
 def last_prepare_state():
@@ -234,37 +225,68 @@ def last_prepare_state():
         return None
 
 
-def guard_against_unverified_firmware(action):
-    """Refuse to rebase RAMFX/foreign appFw bytes into a Pilot write plan.
+def verify_install_plan(plan_dir, *, prior_to_update=False):
+    """Only a stock, reproducible FX30 plan may be used for install/update."""
+    canonical = completed_map(write=False)
+    plan = json.loads((plan_dir / "patch.json").read_text(encoding="utf-8"))
+    target = {key: canonical["target"][key] for key in
+              ("model", "firmware", "binary_size", "binary_sha256", "patched_binary_sha256")}
+    windows = [{k: entry[k] for k in ("id", "file_offset", "length", "original_bytes", "target_bytes")}
+               for entry in canonical["patches"]]
+    if (plan.get("schema") != canonical["schema"] or plan.get("runtime") != canonical["runtime"]
+            or plan.get("target") != target or plan.get("patches") != windows):
+        fail("AP 计划与 FX30 6.01 原厂基线、四窗口或 runtime 不符，拒绝安装/更新")
+    for name, field, expected in (("pilot.so", "pilot_dso", DSO_SHA256),
+                                  ("pilot_ap_flash.so", "flash_writer", AP_WRITER_SHA256)):
+        data = (plan_dir / name).read_bytes()
+        # An older DSO is evidence only, never an update payload. Its plan and
+        # copy must still agree before preparing a separate upstream plan.
+        digest = sha256(data)
+        require_pin = not (prior_to_update and field == "pilot_dso")
+        if (require_pin and digest != expected) or plan.get(field) != {"size_bytes": len(data), "sha256": digest}:
+            fail(f"活动计划 {name} 与登记哈希或计划元数据不一致，拒绝安装/更新")
 
-    Recovery operations remain available. Only fresh install/update operations are
-    blocked; PILOT_ALLOW_FOREIGN_APPFW=1 is an explicit developer override, not a
-    supported deployment mode.
-    """
+
+def guard_against_unverified_firmware(action, plan_dir):
+    # Keep recovery independent from install/update preconditions.
     if action not in {"ap-install", "ap-update-pilot"}:
         return
-    prepare_state = last_prepare_state()
-    if prepare_state and prepare_state.get("state") == "already-installed-foreign":
-        if os.environ.get("PILOT_ALLOW_FOREIGN_APPFW") == "1":
-            print("[警告] 最近一次 ap-prepare 检测到 Pilot + 非官方 appFw 组合；PILOT_ALLOW_FOREIGN_APPFW=1，继续属于开发者自担风险操作")
-        else:
-            fail("最近一次 ap-prepare 检测到相机已有 Pilot hook，但 appFw 全镜像不是官方 patched hash，说明可能叠加了 RAMFX/第三方/未知修改；为避免未验证组合变砖，已拒绝 %s。先还原到 stock 或人工审计" % action)
-    if action == "ap-install" and prepare_state and prepare_state.get("state") == "already-installed-clean":
-        fail("最近一次 ap-prepare 已确认 Pilot AP hook 存在且镜像匹配官方 patched hash；不要重复 ap-install。请用 ap-update-pilot 或 ap-restore/ap-full-uninstall；若已经还原并要重新安装，请先重新 ap-prepare")
-    plan_dir = active_plan()
+    latest = last_prepare_state() or {}
+    generated = latest.get("state") == "plan-generated" and latest.get("plan_dir") == plan_dir.name
+    installed = (action == "ap-update-pilot" and latest.get("state") == "already-installed-clean"
+                 and latest.get("plan_dir") == plan_dir.name)
+    if not (generated or installed):
+        fail("最近一次 ap-prepare 未生成匹配的可安装计划或已安装 Pilot，请先复核相机与原始计划")
+    if action == "ap-update-pilot" and (not installed or latest.get("before_sha256") != APPFW_PILOT_PATCHED_SHA256):
+        fail("更新 DSO 前需单独运行 ap-prepare，只接受已核对的官方 patched AP。")
+    if action == "ap-update-pilot":
+        when = datetime.fromisoformat(latest["utc"])
+        now = datetime.now(timezone.utc)
+        if when.tzinfo is None or not (now - timedelta(minutes=30) <= when <= now):
+            fail("AP 检查已过期，更新前请重新运行 ap-prepare")
     if action == "ap-install" and plan_runtime_state(plan_dir) == "installed":
-        fail("该活动注入计划已在上一轮 ap-install 成功收敛为 Pilot patched 状态；不要重复写入。若相机后来被外部还原，请先重新 ap-prepare 生成新计划")
+        fail("此计划已安装，拒绝重复 ap-install。还原后请重新 ap-prepare。")
     assessment = assess_plan_image(plan_dir)
-    if assessment.get("unknown_pilot_windows"):
-        fail("检测到 Pilot 四窗口存在未知字节，拒绝写入；请重新运行 ap-prepare 并人工审计")
-    if assessment.get("pilot_state") == "installed" and action == "ap-install":
-        fail("检测到 Pilot 四窗口已经安装：不要重复 ap-install。请使用 ap-update-pilot 更新框架，或用 ap-restore/ap-full-uninstall 还原")
-    if not assessment.get("nonwindow_stock"):
-        detail = assessment.get("ramfx_evidence", "unknown")
-        if os.environ.get("PILOT_ALLOW_FOREIGN_APPFW") == "1":
-            print("[警告] 检测到非 stock/RAMFX 修改（%s），但 PILOT_ALLOW_FOREIGN_APPFW=1；继续属于开发者自担风险操作" % detail)
-            return
-        fail("检测到 appFw 非窗口区域不是 stock（RAMFX/第三方/未知修改，证据：%s）。为避免把未验证组合写进固件，已拒绝 %s。先还原 RAMFX/固件补丁并重新 ap-prepare；仅在人工审计后可用 PILOT_ALLOW_FOREIGN_APPFW=1 强制继续" % (detail, action))
+    if assessment.get("pilot_state") != "stock" or not assessment["nonwindow_stock"]:
+        fail("AP 前像不是原厂基线（已有 Pilot、混合窗口或 RAMFX/未知修改）；拒绝安装/更新。")
+    verify_install_plan(plan_dir, prior_to_update=installed)
+
+
+def upstream_update_plan(previous):
+    """Recreate the plan from verified stock input; never edit the recovery copy."""
+    if sha256((previous / "pilot.so").read_bytes()) == DSO_SHA256:
+        verify_install_plan(previous)
+        return previous
+    sys.path.insert(0, str(TRANSPORT))
+    from prepare_ap import prepare
+    image = (previous / "appFw.before.so").read_bytes()
+    if sha256(image) != APPFW_BASELINE_SHA256:
+        fail("只可从已验证的原厂 AP 前像生成 DSO 更新计划")
+    dest = new_plan_dir()
+    prepare(completed_map(write=False), image, DSO_DEST.read_bytes(), dest,
+            (previous / "pilot_ap_flash.so").read_bytes())
+    verify_install_plan(dest)
+    return dest
 
 
 def nul_strings(data):
@@ -275,18 +297,25 @@ def nul_strings(data):
 # --- offline artifacts: runtime-completed map, writer, DSO ---
 
 def require_upstream():
-    for path in (PILOT_PY, MAP_SRC, WRITER, UPSTREAM / "tools" / "pilot_tool" / "models.py"):
+    for path in (PILOT_PY, MAP_SRC, UPSTREAM / "tools" / "pilot_tool" / "models.py"):
         if not path.is_file():
             fail(f"上游文件缺失：{path}。先运行：{INIT}")
-    data = WRITER.read_bytes()
-    if b"pilot_ap_generic_v1\0" not in data or b"pilot_ap_hardened_v2\0" not in data:
-        fail("上游 AP writer 缺少 generic/hardened 标记，拒绝使用")
-    # FX30 runtime uses the model-specific soname. The historical upstream
-    # writer defaults to /usr/lib/pilot.so; using it would patch appFw but
-    # install the bootstrap under the wrong path, then fail persistent DSO
-    # readback. Require the FX30-specific build before any camera operation.
-    if b"/usr/lib/pilot_fx30.so" not in data:
-        fail("AP writer 不是 FX30 路径构建（缺少 /usr/lib/pilot_fx30.so）；先运行 pilot/tools/build-fx30-ap-writer.sh")
+
+    git = ["git", "-C", str(UPSTREAM), "-c", "core.filemode=false", "-c", "core.safecrlf=false"]
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    if head != UPSTREAM_COMMIT or subprocess.run([
+            *git, "diff", "--quiet", "HEAD", "--", "patch", "models.json", "targets/fx30", "tools"], check=False).returncode:
+        fail(f"需要干净的 Himpq/Pilot {UPSTREAM_COMMIT}，请先核对子模块，不自动覆盖本地改动。")
+
+
+def require_ap_writer(path):
+    if not path.is_file() or sha256(path.read_bytes()) != AP_WRITER_SHA256:
+        fail(f"FX30 AP writer 缺失或哈希不符：{path}。在 WSL 运行 bash pilot/tools/build-fx30-ap-writer.sh，核对编译器与版本。")
+
+
+def require_cp_writer():
+    if not CP_WRITER.is_file() or sha256(CP_WRITER.read_bytes()) != CP_WRITER_SHA256:
+        fail(f"CP writer 缺失或哈希不符：{CP_WRITER}。检查 pilot/upstream 子模块版本。")
 
 
 def fx30_runtime_block():
@@ -312,9 +341,11 @@ def completed_map(write=True):
     if source.get("target", {}).get("model") != "Sony ILME-FX30":
         fail("patch map 不是 FX30 目标")
     source["runtime"] = block
+    identity = {key: source[key] for key in ("target", "patches", "cp", "runtime")}
+    if sha256(json.dumps(identity, sort_keys=True).encode()) != MAP_SHA256:
+        fail("FX30 6.01 AP/CP 窗口、目标哈希或 runtime 已变更；请核对 upstream 版本")
     if write:
-        WORK.mkdir(parents=True, exist_ok=True)
-        MAP_OUT.write_text(json.dumps(source, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        atomic_write(MAP_OUT, (json.dumps(source, indent=2, ensure_ascii=False) + "\n").encode())
     return source
 
 
@@ -324,94 +355,75 @@ def validate_dso(data, source_label):
     if data[:6] != b"\x7fELF\x02\x01" or int.from_bytes(data[18:20], "little") != 183:
         fail(f"{source_label}：不是 little-endian AArch64 ELF64")
     names = nul_strings(data)
-    missing = [s for s in FX30_MARKERS if s not in names]
+    runtime = fx30_runtime_block()
+    required = [runtime[k] for k in ("marker_symbol", "mount_callback_symbol", "get_api_symbol", "module_model_symbol", "dso_soname")]
+    missing = [s for s in required if s not in names]
     if missing:
         fail(f"{source_label}：不是 FX30 框架构建（缺少 {', '.join(missing)}）")
-    foreign = [s for s in FOREIGN_MARKERS if s in names]
+    foreign = [s for s in runtime["foreign_marker_symbols"] if s in names]
     if foreign:
         fail(f"{source_label}：带有异物型标记 {', '.join(foreign)}，拒绝安装到 FX30")
-    if b"pilot_module_model_" not in data:
-        fail(f"{source_label}：缺少模块机型隔离符号")
 
 
-def dso_status():
-    if not DSO_DEST.is_file():
-        return None
-    data = DSO_DEST.read_bytes()
-    return {"path": str(DSO_DEST), "size": len(data), "sha256": sha256(data),
-            "pinned": sha256(data) == DSO_RELEASE_SHA256}
-
-
-def install_dso(data, source_label, expected=None):
+def validate_upstream_dso(data, source_label):
     validate_dso(data, source_label)
-    digest = sha256(data)
-    if expected is not None and digest != expected:
-        fail(f"{source_label}：SHA-256 {digest} 与登记的 {expected} 不符")
-    WORK.mkdir(parents=True, exist_ok=True)
-    tmp = WORK / (DSO_DEST.name + ".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, DSO_DEST)
-    return digest
+    if len(data) != DSO_BYTES or sha256(data) != DSO_SHA256:
+        fail(f"{source_label}：SHA-256 {sha256(data)} 与 upstream 构建登记 {DSO_SHA256} 不符")
 
 
-def cmd_dso_download():
-    url = os.environ.get("FX30_PILOT_DSO_URL", DSO_RELEASE_URL)
-    print(f"下载：{url}")
-    print(f"登记 SHA-256：{DSO_RELEASE_SHA256}")
-    request = urllib.request.Request(url, headers={"User-Agent": "fx30-pilot-flash"})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            data = response.read()
-    except Exception as exc:
-        fail(f"下载失败：{exc}\n如果 release 尚未发布，开发者可改用 dso-use-local 本地重建件")
-    if len(data) > 1024 * 1024:
-        fail(f"下载内容异常大（{len(data)} 字节），拒绝使用")
-    digest = install_dso(data, "release 下载", expected=DSO_RELEASE_SHA256)
-    print(f"[OK] pilot_fx30.so 已就位：{DSO_DEST}（{len(data)} 字节 sha256={digest}）")
-    return 0
+def atomic_write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as stage:
+        tmp = Path(stage) / path.name
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+
+
+def install_dso(data, source_label):
+    validate_upstream_dso(data, source_label)
+    atomic_write(DSO_DEST, data)
+    return sha256(data)
+
+
+def cmd_dso_build():
+    cmd = ["bash", "pilot/tools/build-fx30-framework.sh"]
+    if os.name == "nt":
+        cmd = ["wsl.exe", "-d", "Ubuntu", "--", *cmd]
+    return subprocess.run(cmd, cwd=ROOT, check=False).returncode
 
 
 def cmd_dso_use_local(path=None):
     source = Path(path) if path else LOCAL_DSO
     if not source.is_file():
-        fail(f"本地构建件缺失：{source}\n先在 WSL 运行 pilot/binaries/build-real-fx30.py（需要存档原件）")
-    data = source.read_bytes()
-    expected = DSO_LOCAL_SHA256 if source == LOCAL_DSO else None
-    digest = install_dso(data, f"本地构建件 {source}", expected=expected)
-    note = "（与发布登记一致）" if digest == DSO_RELEASE_SHA256 else "（自定义构建，未与发布登记核对）"
-    print(f"[OK] pilot_fx30.so 已就位：{DSO_DEST}（{len(data)} 字节 sha256={digest}）{note}")
+        fail(f"缺少 upstream 构建件：{source}。先运行 dso-build。")
+    digest = install_dso(source.read_bytes(), str(source))
+    print(f"[OK] pilot_fx30.so 已就位：{DSO_DEST} sha256={digest}")
     return 0
 
 
 def cmd_dso_check():
-    status = dso_status()
-    if status is None:
-        print(f"框架 DSO 未就位。先运行 dso-download（发布件）或 dso-use-local（本地重建件）。")
-        print(f"目标位置：{DSO_DEST}")
-        return 1
     try:
-        validate_dso(DSO_DEST.read_bytes(), "已就位 DSO")
-        valid = "FX30 标记齐全"
-    except RuntimeError as exc:
-        valid = f"校验失败：{exc}"
-    print(json.dumps({**status, "validation": valid,
-                      "release_sha256": DSO_RELEASE_SHA256}, indent=2, ensure_ascii=False))
+        data = DSO_DEST.read_bytes()
+        validate_upstream_dso(data, str(DSO_DEST))
+    except (OSError, RuntimeError) as exc:
+        print(f"[FAIL] {exc}。请运行 dso-build，或用 dso-use-local 指定相同的 upstream 构建件。")
+        return 1
+    print(f"[OK] FX30 DSO 标记与 upstream 构建哈希匹配：{DSO_DEST} ({len(data)} bytes sha256={sha256(data)})")
     return 0
 
 
 # --- plan tracking ---
 
 def new_plan_dir():
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     return WORK / f"ap-plan-{stamp}"
 
 
 def set_active_plan(plan_dir):
-    WORK.mkdir(parents=True, exist_ok=True)
-    ACTIVE_PLAN.write_text(json.dumps({
+    atomic_write(ACTIVE_PLAN, (json.dumps({
         "plan_dir": plan_dir.name,
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    }, indent=2) + "\n", encoding="utf-8")
+    }, indent=2) + "\n").encode())
 
 
 def active_plan():
@@ -434,9 +446,9 @@ def active_plan():
 
 def require_usb_deps():
     try:
-        import usb  # noqa: F401
-        import libusb_package  # noqa: F401
         import Cryptodome.Hash.SHA256  # noqa: F401
+        import libusb_package  # noqa: F401
+        import usb  # noqa: F401
     except ImportError as exc:
         fail(f"缺少 USB 依赖（{exc}）。请通过 fx30.py 主菜单进入本功能，"
              "或使用仓库 .venv：.venv/Scripts/python.exe pilot/pilot_flash.py <命令>")
@@ -459,7 +471,7 @@ def driver_warnings(camera_required=False):
     try:
         import fx30_driver
         rows = fx30_driver.devices()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - advisory PnP query
         warnings.append(f"驱动状态查询失败（{exc}）；如 flashing 早期报 Pipe error 请检查 USB 驱动")
         return errors, warnings
 
@@ -502,18 +514,19 @@ def precheck(action):
         for error in errors:
             print(f"[FAIL] {error}")
         fail("USB 驱动状态不满足注入链要求")
-    if action in ("ap-prepare", "ap-install", "ap-update-pilot") and not DSO_DEST.is_file():
-        fail("pilot_fx30.so 未就位。先运行 dso-download 或 dso-use-local。")
-    if action.startswith(("ap-", "wbi-")) and action != "ap-prepare":
-        active_plan()  # raises with guidance when missing/incomplete
-    completed_map()
+    if action.startswith("cp-"):
+        require_cp_writer()
+    if action == "ap-prepare":
+        require_ap_writer(WRITER)
+    if action in ("ap-prepare", "ap-install", "ap-update-pilot"):
+        validate_upstream_dso(DSO_DEST.read_bytes(), str(DSO_DEST))
 
 
 # --- subprocess runner with separate pilot-side logging ---
 
 def run_logged(cmd, action):
     LOGS.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     log_path = LOGS / f"{stamp}-{action}.log"
     printable = " ".join(str(x) for x in cmd)
     with log_path.open("w", encoding="utf-8") as logf:
@@ -547,143 +560,180 @@ def load_cp_preflight():
 
 
 def save_cp_preflight(data):
-    WORK.mkdir(parents=True, exist_ok=True)
-    CP_PREFLIGHT.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    atomic_write(CP_PREFLIGHT, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode())
 
 
 def cp_preflight_time(entry):
-    value = (entry or {}).get("utc", "")
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return datetime.min.replace(tzinfo=timezone.utc)
+        stamp = datetime.fromisoformat(entry["utc"].replace("Z", "+00:00"))
+        if stamp.tzinfo is not None:
+            return stamp
+    except (KeyError, AttributeError, ValueError, TypeError):
+        pass
+    fail("CP 检查时间无效，请重新执行 cp-check 和 cp-writer-check")
 
 
-def record_cp_success(action):
-    """Record successful upstream read-only CP evidence used by the install guard.
-
-    cp-check does not write upstream device state, so parse the captured upstream
-    output. This is intentionally local wrapper metadata; recovery actions never
-    depend on it.
-    """
-    import re
-
-    log_path = getattr(run_logged, "last_log_path", None)
-    if log_path is None or not log_path.is_file():
-        return
-    text = log_path.read_text(encoding="utf-8", errors="replace")
-    now = datetime.now(timezone.utc).isoformat()
+def invalidate_cp_preflight(action):
+    # Invalidate *before* opening USB: a failed/aborted check or partial write must
+    # never leave the previous successful sequence usable.
     record = load_cp_preflight()
-
-    if action in ("cp-install", "cp-restore", "cp-repair-restore"):
-        # A mutation invalidates older baseline/writer evidence. The user must
-        # re-run cp-check and, for a later install, cp-writer-check in fresh sessions.
+    record.pop("writer-check", None)
+    if action != "cp-writer-check":
         record.pop("check", None)
+    save_cp_preflight(record)
+
+
+def one_match(text, pattern):
+    hits = re.findall(pattern, text, re.MULTILINE)
+    if len(hits) != 1:
+        fail(f"未找到唯一的检查结果：{pattern}。请核对日志，不要继续安装。")
+    return hits[0]
+
+
+def verify_ap_check(text, expect):
+    digest = one_match(text, r"^appFw\.so: 79032104 bytes sha256=([0-9a-f]{64})$")
+    state = one_match(text, r"^state: (\w+) profile=stock$")
+    bootstrap = one_match(text, r"^persistent bootstrap: (.+)$")
+    if expect == "baseline":
+        wanted = (APPFW_BASELINE_SHA256, "absent (clean stock)")
+    else:
+        wanted = (APPFW_PILOT_PATCHED_SHA256, f"{DSO_BYTES} bytes sha256={DSO_SHA256}")
+    if state != expect or (digest, bootstrap) != wanted:
+        fail(f"AP 或常驻 DSO 不符合 {expect} 预期；停止完整安装。")
+
+
+def writer_fields(text):
+    pairs = re.findall(r"(?m)^[ \t]*([A-Za-z0-9_]+)=([^\r\n]+)$", text)
+    if len(dict(pairs)) != len(pairs):
+        fail("writer-check 存在重复字段，拒绝使用")
+    return dict(pairs)
+
+
+def verify_writer(fields, cp):
+    expected = {"RESULT": "OK", "mode": "check", "state": "baseline", "window_mask": "0x0"}
+    if not isinstance(fields, dict):
+        fail("writer-check 字段损坏，请重新检查")
+    if cp:
+        target = completed_map(write=False)["cp"]["patch"]["target"]
+        expected.update(cp_size=str(target["size_bytes"]), cp_statfs_rc="0", cp_magic="0x4d44",
+                        cp_ro="0", wbi_status="clear")
+    mismatches = {k: (fields.get(k), value) for k, value in expected.items() if fields.get(k) != value}
+    if mismatches:
+        fail(f"writer-check 未全部合格：{mismatches}。请核对日志。")
+
+
+def verify_cp_check(check, expect):
+    target = completed_map(write=False)["cp"]["patch"]["target"]
+    digest, mask = ((target["sha256"], "0x0") if expect == "baseline" else (target["patched_sha256"], "0x3"))
+    if (check.get("state") != expect or check.get("sha256") != digest or check.get("window_mask") != mask
+            or check.get("size") != target["size_bytes"] or not check.get("clean")):
+        fail(f"CP 状态、大小、哈希、窗口或 staging 不符合 {expect} 预期，请核对日志。")
+
+
+def record_cp_success(action, expect=None):
+    log_path = run_logged.last_log_path
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    entry = {"utc": datetime.now(timezone.utc).isoformat(), "log": str(log_path)}
+    record = load_cp_preflight()
+    if action == "cp-check":
+        state, mask = one_match(text, r"^CP state: (\w+) \(window_mask=(0x[0-9a-f]+)\)$")
+        size, digest = one_match(text, r"^CP image \(/cp/cpapp-b\.bin\): (\d+) bytes sha256=([0-9a-f]{64})$")
+        entry.update(state=state, window_mask=mask, size=int(size), sha256=digest,
+                     clean="staging files: clean" in text.splitlines() and "staging leftovers:" not in text)
+        if expect:
+            verify_cp_check(entry, expect)
         record.pop("writer-check", None)
-        record["last-mutation"] = {"action": action, "utc": now, "log": str(log_path)}
-    elif action == "cp-check":
-        state = re.search(r"(?m)^CP state: ([A-Za-z0-9_]+)", text)
-        image = re.search(r"(?m)^CP image \(/cp/cpapp-b\.bin\): \d+ bytes sha256=([0-9a-f]{64})", text)
-        if state and image:
-            record["check"] = {
-                "utc": now, "state": state.group(1), "sha256": image.group(1), "log": str(log_path),
-            }
+        record["check"] = entry
     elif action == "cp-writer-check":
-        fields = dict(re.findall(r"(?m)^([A-Za-z0-9_]+)=([^\r\n]+)$", text))
-        record["writer-check"] = {"utc": now, "fields": fields, "log": str(log_path)}
+        entry["fields"] = writer_fields(text)
+        if expect:
+            verify_writer(entry["fields"], cp=True)
+        record["writer-check"] = entry
+    else:
+        record = {"last-mutation": {"action": action, **entry}}
     save_cp_preflight(record)
 
 
 def guard_cp_install_sequence():
-    """Enforce the upstream CP install order before any CP mutation is launched.
-
-    Upstream documents the required order but leaves operators free to invoke the
-    subcommands individually. This wrapper records successful read-only evidence
-    and refuses cp-install when the required baseline/writer evidence is absent,
-    stale, or not clean. cp-restore/cp-repair-restore intentionally remain open
-    as recovery paths.
-    """
     record = load_cp_preflight()
-    target = completed_map()["cp"]["patch"]["target"]
-    stock_sha = target["sha256"].lower()
-    patched_sha = target["patched_sha256"].lower()
-
-    check = record.get("check")
-    if not check:
-        fail("拒绝 cp-install：没有本机成功 cp-check 证据。先运行 CP: check，确认 baseline 与全量 SHA-256。")
-    if check.get("state") == "patched" and check.get("sha256") == patched_sha:
-        fail("CP 已处于 patched 目标状态；不要重复 cp-install。需要恢复时用 cp-restore。")
-    if check.get("state") != "baseline" or check.get("sha256") != stock_sha:
-        fail(
-            "拒绝 cp-install：最新 cp-check 不是 FX30 6.01 stock baseline "
-            f"(state={check.get('state')}, sha256={check.get('sha256')})。异常状态按 upstream 提示走恢复路径。"
-        )
-
-    writer = record.get("writer-check")
-    if not writer:
-        fail("拒绝 cp-install：缺少重新上电后的成功 cp-writer-check。请重新上电，在独立 USB 服务会话运行 CP: writer-check。")
-    if cp_preflight_time(writer) <= cp_preflight_time(check):
-        fail("拒绝 cp-install：cp-writer-check 早于或等于 cp-check。按 upstream 顺序重新执行：cp-check → 重新上电 → cp-writer-check。")
-    fields = writer.get("fields") or {}
-    expected = {"RESULT": "OK", "cp_magic": "0x4d44", "cp_ro": "0", "wbi_status": "clear"}
-    mismatches = {key: (fields.get(key), want) for key, want in expected.items() if fields.get(key) != want}
-    if mismatches:
-        fail(
-            "拒绝 cp-install：cp-writer-check 未全部合格 "
-            f"{mismatches}。若 wbi_status 非 clear，按 upstream 提示先 clear-wbi，断电拔电池后重跑检查。"
-        )
-    print("[OK] cp-install 前置证据完整：cp-check=baseline/stock，writer-check=OK/cp_magic/cp_ro/wbi clear。")
+    check, writer = record.get("check"), record.get("writer-check")
+    if not isinstance(check, dict) or not check:
+        fail("拒绝 cp-install：请先运行 cp-check，确认 baseline 与全量 SHA-256。")
+    if check.get("state") == "patched":
+        fail("CP 已报告 patched；不要重复 cp-install。请核对目标哈希。")
+    verify_cp_check(check, "baseline")
+    if not isinstance(writer, dict) or not writer:
+        fail("拒绝 cp-install：缺少重新上电后的成功 cp-writer-check。")
+    start, end = cp_preflight_time(check), cp_preflight_time(writer)
+    now = datetime.now(timezone.utc)
+    if not (now - CP_CHECK_LIFETIME <= start < end <= now):
+        fail("CP 证据超时或时序不符。请在 30 分钟内重新执行：cp-check → 重新上电 → cp-writer-check。")
+    verify_writer(writer.get("fields") or {}, cp=True)
+    print("[OK] CP 前置证据符合安装要求。")
 
 
-def run_camera_action(action, yes=False, clean=False):
+def run_camera_action(action, yes=False, clean=False, expect=None):
     if action in WRITE_ACTIONS and not yes:
         fail("写操作需要显式 --yes（fx30.py 菜单确认后才会传入）")
+    if clean and action not in ("ap-restore", "ap-full-uninstall"):
+        fail("--clean 仅允许用于 ap-restore 或 ap-full-uninstall")
+    if action == "ap-prepare":
+        record_last_prepare_state("incomplete")
+    if action == "cp-install":
+        guard_cp_install_sequence()
+    if action.startswith("cp-") or action in WRITE_ACTIONS or action == "ap-prepare":
+        invalidate_cp_preflight(action)
     require_usb_deps()
     precheck(action)
     completed_map()
 
     if action == "ap-prepare":
         plan_dir = new_plan_dir()
-        args = ["--map", MAP_OUT, "--pilot", DSO_DEST, "--output-dir", plan_dir,
+        args = ["--map", MAP_OUT, "--writer", WRITER, "--pilot", DSO_DEST, "--output-dir", plan_dir,
                 "--transport-root", TRANSPORT, "--state-dir", STATE]
         rc = run_logged([sys.executable, str(PILOT_PY), "flash", "prepare-ap", *map(str, args)], action)
         if rc == 0 and (plan_dir / "patch.json").is_file():
+            assessment = assess_plan_image(plan_dir)
+            if assessment.get("pilot_state") == "stock" and assessment.get("nonwindow_stock"):
+                verify_install_plan(plan_dir)
+            elif expect or ACTIVE_PLAN.is_file():
+                fail(f"AP 并非原厂基线，不替换活动计划。保留现场副本：{plan_dir}")
+            else:
+                # No previous recovery plan: preserve access to the upstream restore path.
+                set_active_plan(plan_dir)
+                record_last_prepare_state("recovery-only", plan_dir=plan_dir.name)
+                fail(f"非原厂计划仅供恢复核对，不可用于安装或更新：{plan_dir}")
             set_active_plan(plan_dir)
-            assess_plan_image(plan_dir)
             record_last_prepare_state("plan-generated", plan_dir=plan_dir.name)
             print(f"[OK] 相机专属注入计划已生成并设为活动：{plan_dir}")
             print("下一步：ap-writer-check → ap-check → ap-install，每步独立会话。")
         elif rc == 0:
-            before_sha = None
-            log_path = getattr(run_logged, "last_log_path", None)
-            if log_path and log_path.is_file():
-                import re
-                match = re.search(r"before sha256=([0-9a-f]{64})", log_path.read_text(encoding="utf-8", errors="replace"))
-                if match:
-                    before_sha = match.group(1)
+            log = run_logged.last_log_path.read_text(encoding="utf-8", errors="replace")
+            if "AP patch windows already match the target; no preparation files created." not in log.splitlines():
+                fail("未生成计划且上游未确认已安装，停止并保留原计划。")
+            before_sha = one_match(log, r"^before sha256=([0-9a-f]{64})$")
             clean = before_sha == APPFW_PILOT_PATCHED_SHA256
+            previous = active_plan().name if clean and ACTIVE_PLAN.is_file() else None
             record_last_prepare_state("already-installed-clean" if clean else "already-installed-foreign",
-                                      before_sha256=before_sha)
+                                      before_sha256=before_sha, plan_dir=previous)
             print("[OK] 已检测到 Pilot 四窗口处于 target 状态：相机已有 Pilot AP hook。")
             if clean:
                 print("[安全] 全镜像匹配官方 patched hash；不要重复 ap-install。更新用 ap-update-pilot，还原用 ap-restore/ap-full-uninstall。")
             else:
                 print("[警告] 四窗口已是 Pilot，但全镜像不是官方 patched hash；可能叠加 RAMFX/第三方/未知修改。后续 install/update 将被拒绝。")
-        elif (plan_dir / "patch.json").is_file():
-            set_active_plan(plan_dir)
+            if expect:
+                fail("未生成新的原厂计划，停止完整安装。请核对已有 Pilot 状态。")
         return rc
 
     if action.startswith("cp-"):
         upstream_action = action  # cp-check / cp-writer-check / cp-install / cp-restore / cp-repair-restore
-        if action == "cp-install":
-            guard_cp_install_sequence()
         args = ["--map", MAP_OUT, "--transport-root", TRANSPORT, "--state-dir", STATE]
         if action in WRITE_ACTIONS:
             args.append("--yes")
         rc = run_logged([sys.executable, str(PILOT_PY), "flash", upstream_action, *map(str, args)], action)
         if rc == 0:
-            record_cp_success(action)
-            if action == "cp-check":
+            record_cp_success(action, expect)
+            if action == "cp-check" and expect != "patched":
                 print("[下一步] 若 state=baseline 且哈希匹配：重新上电/独立服务会话后运行 cp-writer-check；不要直接 cp-install。")
             elif action == "cp-writer-check":
                 print("[下一步] 若 RESULT=OK、cp_magic=0x4d44、cp_ro=0、wbi_status=clear，才可在新的服务会话执行 cp-install。")
@@ -693,6 +743,14 @@ def run_camera_action(action, yes=False, clean=False):
 
     # AP / WBI operations use the camera-specific plan copies.
     plan = active_plan()
+    if action != "ap-check":
+        require_ap_writer(plan / "pilot_ap_flash.so")
+    guard_against_unverified_firmware(action, plan)
+    if action in ("ap-update-pilot", "ap-restore", "ap-full-uninstall", "ap-purge"):
+        # Consume the installed-state readback before any write, even if USB fails.
+        record_last_prepare_state("write-attempted", action=action, plan_dir=plan.name)
+    if action == "ap-update-pilot":
+        plan = upstream_update_plan(plan)
     ap_args = ["--map", plan / "patch.json", "--writer", plan / "pilot_ap_flash.so",
                "--pilot", plan / "pilot.so", "--transport-root", TRANSPORT, "--state-dir", STATE]
     upstream_action = {
@@ -701,14 +759,10 @@ def run_camera_action(action, yes=False, clean=False):
         "ap-full-uninstall": "full-uninstall", "wbi-clear": "clear-wbi", "wbi-restore": "restore-wbi",
     }[action]
     if action in WRITE_ACTIONS:
-        guard_against_unverified_firmware(action)
         ap_args.append("--yes")
     if clean:
-        if action not in ("ap-restore", "ap-full-uninstall"):
-            fail("--clean 仅允许用于 ap-restore 或 ap-full-uninstall")
         # upstream exposes cleanup as a positional flash action, not an option.
-        # Clean only the recognized Pilot staging files, then retry the requested
-        # restore in the same USB session boundary.
+        # Clean only the recognized Pilot staging files before the restore.
         clean_args = ["--map", plan / "patch.json", "--writer", plan / "pilot_ap_flash.so",
                       "--pilot", plan / "pilot.so", "--transport-root", TRANSPORT,
                       "--state-dir", STATE, "--yes", "clean"]
@@ -716,8 +770,18 @@ def run_camera_action(action, yes=False, clean=False):
         if clean_rc != 0:
             return clean_rc
     rc = run_logged([sys.executable, str(PILOT_PY), "flash", *map(str, ap_args), upstream_action], action)
-    if rc == 0 and action == "ap-install":
+    if rc == 0 and (expect or action == "ap-check"):
+        text = run_logged.last_log_path.read_text(encoding="utf-8", errors="replace")
+        if action == "ap-check" and expect:
+            verify_ap_check(text, expect)
+        elif action == "ap-check" and "state: patched" in text:
+            verify_ap_check(text, "patched")
+        elif action == "ap-writer-check":
+            verify_writer(writer_fields(text), cp=False)
+    if rc == 0 and action in ("ap-install", "ap-update-pilot"):
         record_plan_runtime_state(plan, "installed")
+        if action == "ap-update-pilot":
+            set_active_plan(plan)
     elif rc == 0 and action in ("ap-restore", "ap-full-uninstall"):
         record_plan_runtime_state(plan, "stock")
     if rc == 0 and action in ("ap-install", "ap-update-pilot"):
@@ -728,35 +792,29 @@ def run_camera_action(action, yes=False, clean=False):
 # --- offline status ---
 
 def cmd_doctor():
-    require_upstream()
-    print("[OK] 上游注入链文件齐全（pilot.py / fx30 patch.json / hardened AP writer）")
+    require_ap_writer(WRITER)
+    require_cp_writer()
+    print(f"[OK] Himpq/Pilot {UPSTREAM_COMMIT}：FX30 AP / CP writer 哈希匹配")
     completed_map()
     print(f"[OK] runtime 补全映射：{MAP_OUT}")
-    status = dso_status()
-    if status is None:
-        print("[--] pilot_fx30.so 未就位：dso-download（发布件）或 dso-use-local（本地重建件）")
-    else:
-        mark = "与发布登记一致" if status["pinned"] else "与发布登记不一致（自定义/本地件）"
-        print(f"[OK] pilot_fx30.so 就位：{status['size']} 字节 sha256={status['sha256'][:16]}… {mark}")
+    dso_rc = cmd_dso_check()
     if ACTIVE_PLAN.is_file():
         try:
-            print(f"[OK] 活动注入计划：{active_plan()}")
-        except RuntimeError as exc:
-            print(f"[--] 注入计划异常：{exc}")
+            plan = active_plan()
+            verify_install_plan(plan, prior_to_update=True)
+            if sha256((plan / "appFw.before.so").read_bytes()) != APPFW_BASELINE_SHA256:
+                fail("活动计划 AP 前像不是官方原厂哈希")
+            print(f"[OK] 历史计划文件完整（非当前相机状态）：{plan}")
+            if sha256((plan / "pilot.so").read_bytes()) != DSO_SHA256:
+                print("[注意] 历史计划使用旧 DSO，不能用于首次安装。更新前请单独运行 ap-prepare 核对相机。")
+        except (RuntimeError, OSError, ValueError, KeyError) as exc:
+            print(f"[注意] 历史计划不可用于首次安装：{exc}")
     else:
         print("[--] 尚无相机专属注入计划（ap-prepare 生成）")
-    cp_record = load_cp_preflight()
-    cp_check = cp_record.get("check")
-    cp_writer = cp_record.get("writer-check")
-    if cp_check:
-        print(f"[OK] CP install 前置 cp-check：state={cp_check.get('state')} sha256={str(cp_check.get('sha256'))[:16]}…")
-    else:
-        print("[--] CP install 前置 cp-check：无（cp-install 前必须重新执行）")
-    if cp_writer:
-        fields = cp_writer.get("fields") or {}
-        print(f"[OK] CP install 前置 writer-check：RESULT={fields.get('RESULT')} wbi_status={fields.get('wbi_status')}")
-    else:
-        print("[--] CP install 前置 writer-check：无（cp-check 后重新上电执行）")
+    try:
+        guard_cp_install_sequence()
+    except RuntimeError as exc:
+        print(f"[--] CP 历史检查不可用于安装：{exc}")
     errors, warnings = driver_warnings()
     for warning in warnings:
         print(f"[注意] {warning}")
@@ -764,17 +822,17 @@ def cmd_doctor():
         print(f"[FAIL] {error}")
     print(f"状态目录：{STATE}\n操作日志：{LOGS}")
     print("本工具所有主机侧状态都在 pilot/local/ 下；不写 ramfx 会话目录、dumps/ 或 reference/。")
-    return 1 if errors else 0
+    return 1 if errors else dso_rc
 
 
 def cmd_plan():
     print("""FX30 Pilot 框架注入 / 还原流程（按 upstream 顺序，高风险）
 
 0. 离线准备
-  doctor            检查上游链、DSO、patch map runtime 身份与 USB 驱动绑定
+  dso-build         在 WSL 从锁定的 Himpq/Pilot 构建 FX30 AP writer 和 DSO，不修改 upstream
   map-check         核对 /usr/lib/pilot_fx30.so、FX30PILOTFLASH 等 runtime 字段
-  dso-download      从发布页下载 pilot_fx30.so（钉死 SHA-256）
-  dso-use-local     或用 pilot/binaries/real/ 本地重建件（开发者）
+  dso-use-local     或指定本地同一 upstream 构建件路径（钉死 SHA-256）
+  doctor            核验 AP/CP writer、DSO、映射、历史计划及 USB 驱动绑定
   USB 驱动          normal 054C:0E0E 和 service 054C:0336 都必须可 raw USB 访问；
                     Windows 不能用 libusb-win32/libusb0，0E0E 也不能停在 USBSTOR
 
@@ -784,7 +842,7 @@ def cmd_plan():
   ap-check          只读：AP / 常驻 DSO 哈希状态
   ap-install        写入：四窗口 hook + /usr/lib/pilot_fx30.so + 清 WBI2（自动备份）
   ap-update-pilot   写入：只原子替换常驻 DSO（不动 appFw.so / WBI2）
-  成功后            关机 → 拔电池 ≥5 秒 → 冷启动（upstream AP 要求）
+  成功后            关机 → 拔电池 ≥5 秒 → 冷启动，ap-check 复核 AP 和 DSO
 
 2. CP UIPC v4（仅在需要 cp_mem 代码补丁能力时；直改 cpapp-b.bin）
   cp-check          只读：必须 baseline，且全量 SHA-256 匹配 FX30 6.01 stock
@@ -808,7 +866,7 @@ CP 写失败若出现 mixed_danger_w0_only/corrupt_windows：保持供电与 USB
 
 本地附加护栏（不改 upstream）：ap-prepare 重构四窗口外 appFw baseline，检测到
 RAMFX 持久补丁/未知非窗口修改/已有 Pilot 后重复 install 时拒绝 AP install/update；
-cp-install 前强制要求最新 cp-check 和 writer-check 证据。恢复/还原入口不关闭。""")
+cp-install 前强制要求 30 分钟内依次完成 cp-check 和 writer-check，失败后重新检查。恢复/还原入口不关闭。""")
     return 0
 
 
@@ -818,12 +876,15 @@ def main():
     commands.add_parser("plan", help="show the injection/restore workflow")
     commands.add_parser("doctor", help="offline self-check (no camera)")
     commands.add_parser("map-check", help="verify the runtime-completed FX30 patch map")
-    commands.add_parser("dso-download", help="download pilot_fx30.so from the pinned release")
-    local = commands.add_parser("dso-use-local", help="install the locally rebuilt pilot_fx30.so")
-    local.add_argument("path", nargs="?", default=None, help="optional custom DSO path")
+    commands.add_parser("dso-build", help="build FX30 AP writer and DSO from pinned upstream")
+    local = commands.add_parser("dso-use-local", help="stage an identical upstream build of pilot_fx30.so")
+    local.add_argument("path", nargs="?", default=None, help="local upstream DSO path")
     commands.add_parser("dso-check", help="report the staged framework DSO")
     for name in sorted(CAMERA_ACTIONS):
         cmd = commands.add_parser(name)
+        if name in ("ap-check", "cp-check", "ap-prepare", "ap-writer-check", "cp-writer-check"):
+            choices = ("baseline", "patched") if name in ("ap-check", "cp-check") else ("baseline",)
+            cmd.add_argument("--expect", choices=choices, help="require this state for the install wizard")
         cmd.add_argument("--yes", action="store_true", help="confirm a write operation")
         cmd.add_argument("--clean", action="store_true", help="清理上次失败留下的已识别 staging 文件；仅限 restore/uninstall")
     args = parser.parse_args()
@@ -840,14 +901,14 @@ def main():
             print(f"[OK] runtime 补全映射有效：{MAP_OUT}")
             print(f"  model={block['model_id']} dso={block['dso_path']} header={block['flash_header'].strip()}")
             return 0
-        if args.command == "dso-download":
-            return cmd_dso_download()
+        if args.command == "dso-build":
+            return cmd_dso_build()
         if args.command == "dso-use-local":
             return cmd_dso_use_local(args.path)
         if args.command == "dso-check":
             return cmd_dso_check()
-        return run_camera_action(args.command, yes=args.yes, clean=args.clean)
-    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        return run_camera_action(args.command, yes=args.yes, clean=args.clean, expect=getattr(args, "expect", None))
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"[FAIL] {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

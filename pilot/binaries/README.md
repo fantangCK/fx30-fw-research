@@ -1,10 +1,8 @@
 # pilot-binaries — FX30 pilot 框架+模块补丁存档
 
-> **2026-12 当前状态**：真机框架 DSO 已改用官方 release 原件（`pilot_fx30.so`
-> sha256 `9785c8de…`，`fx30-v0.1.0-pre.1`），由 `pilot/pilot_flash.py dso-download`
-> 钉死获取。本文档记录的 nop 补丁重建件（sha256 `bd796fb4…`）**已废弃，禁止用于
-> 真机**——nop 去掉了 `pilot_module_model_fx30` 机型隔离检查。下文补丁清单仅作
-> QEMU/历史存档说明；`build-real-fx30.py` 的 framework 输出同样不要再用于真机。
+> **历史存档，不是真机安装来源。** 现行框架使用 [Himpq/Pilot 锁定版本的源码构建](../../docs/15-install-integrity.md)。
+> 旧 fork 发布件 `9785c8de…` 和去除机型检查的 QEMU 重建件 `bd796fb4…` 均不得用于新安装。
+> `build-real-fx30.py` 仅用于历史复现，不生成当前部署包。
 
 原始文件来源：官方 release `fx30-v0.1.0-pre.1`（giggity-flip/Pilot-fx30）
 - pilot_fx30.so sha256 9785c8de... = 官方一致
