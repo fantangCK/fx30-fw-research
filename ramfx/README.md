@@ -1,6 +1,17 @@
 # RAMFX — FX30 6.01
 
-正式版 RAMFX 临时菜单与 RAW/ADC14 联动模块。仅修改 `ramfx/`，不依赖 `pilot/`。
+RAMFX 是 FX30 6.01 的临时机内菜单，独立构建和加载，不依赖 Pilot。菜单与补丁驻留在运行内存中，不固化 AP/CP。USB 投递会临时写入服务文件，清理文件不会卸载已加载的菜单。拔电冷启动会移除 RAMFX，但原厂设置可能保留。
+
+## 文档导航
+
+| 需要查什么 | 入口 |
+|---|---|
+| 正式包与适用范围 | [发布说明](release/fx30-6.01-ramfx-formal/RELEASE.md) · [OG / HD OS 支持矩阵](docs/og-os-support-matrix.md) |
+| RAW / ADC14 证据 | [模式读回](../docs/7-adc14-mode-trace.md) · [ARW 样片分析](../docs/10-arw14-analysis-2026-12-23.md)；模式选择不等于最终位深验收 |
+| 开发与验收 | [源码分区](modules/README.md) · [构建与 watchdog 规范](../docs/12-ramfx-maintenance.md) · [版本验收](../docs/14-version-validation.md) |
+| 待开发功能 | [纯内存移植计划](../docs/16-ramfx-puremem-port-plan.md)：温度、照片散热、取景叠加和 OPD，未列入已验收功能 |
+| LCD 校色研究 | [离线拟合](docs/lcd-calibration.md) · [AP 可行性](docs/lcd-calibration-feasibility.md) · [CP 静态分析](docs/lcd-calibration-cpapp-static-analysis.md)；与取景叠加分开 |
+| 历史实验 | [播放与恢复记录](docs/playback.md) · [HS 帧率移植笔记](docs/hevc30-port-recipe.md) · [设计与测试历史](docs/ramfx-history.md)；不作为正式包支持清单 |
 
 ## 正式版行为
 
@@ -62,7 +73,7 @@ Stage: completed
 ## 目录纪律
 
 - `release/`：唯一正式包。
-- `test/`：测试包和诊断包，不得用于正式验收。
+- `test/`：测试包与诊断包；`tests/`：离线测试源码。不要用诊断包替代正式包验收。
 - `modules/`：现役源码。
 - `docs/`：稳定结论和验收记录。
 - `experiments/`、`probes/`：历史/实验材料，不参与正式构建。

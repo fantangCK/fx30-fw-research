@@ -1,6 +1,8 @@
-# FX30 仓库维护与构建入口
+# FX30 RAMFX 维护与构建入口
 
-本仓库只保留可复现的源码、当前相机测试包和诊断测试；历史构建包、临时 evidence、backup 不作为发布输入。
+[RAMFX 文档导航](../ramfx/README.md) · [实测索引](13-tested-content-index.md) · [纯内存移植计划（待实施）](16-ramfx-puremem-port-plan.md)
+
+正式构建以仓库源码和指定的相机库为输入。历史构建包、临时证据和备份不作为发布输入。
 
 ## 唯一构建入口
 
@@ -24,7 +26,6 @@ bash ramfx/build-package.sh --diagnostics CAMERA_LIB_ROOT OUTPUT_DIR
 - `RAMFX_SENSOR_TRACE=1`：传感器选择追踪；与 ADC14 lab 组合时使用 `RAMFX_ADC_TRACE_PAIR=1`。
 - `RAMFX_PARAMS_V5=1`、`RAMFX_PARAMS_V6=1`、`RAMFX_SELECT_V7=1`、`RAMFX_WATCH_V8=1`：按依赖链逐级启用 ADC selector 诊断。
 - `RAMFX_RELEASE=1`、`RAMFX_PB_EXACT=1`、`RAMFX_CL_DIAG=1`：相机测试/播放诊断组合。
-
 
 ## RAMFX watchdog 开发准则
 
@@ -61,18 +62,12 @@ OG、HD OS、playback 这类多阶段 pipeline/mode-sensitive 事务，不得由
 - release notes 必须标明 watchdog 覆盖的是电源键 suspend/resume、WBI 暖启动、进程重启还是冷启动；不能把拔电池冷启动宣传成可恢复场景。
 - QEMU 只能验证菜单、内存路径和调度逻辑；真实 CP/av-cam 行为必须真机验收。
 
-## 当前保留产物
+## 源码、测试与交付目录
 
-- `ramfx/release/fx30-6.01-ramfx-formal/`：当前 ADC14 相机测试包。
-- `ramfx/tests/`：ADC14、selector、shadow、trace 的离线测试。
-
-历史包和临时取证已删除；需要重建时使用上述唯一入口，不要再复制生成带随机后缀的版本目录。
-
-## 目录约定
-
-- `ramfx/modules/menu/`：唯一正式菜单入口。
-- `ramfx/modules/features/`：共享声明；功能源码按 `adc14/`、`raw/`、`capture/`、`camera/`、`creative-look/` 分组。
-- `ramfx/release/fx30-6.01-ramfx-formal/`：当前正式相机测试包。
-- `ramfx/docs/playback.md`：合并后的 R8/PB/OG 播放记录。
-- `r7-candidate` 与 `package-20261221-5.7k-cl` 是旧候选和旧打包快照，已移除；正式源码以 `modules/` 和统一构建脚本为准。
-
+| 用途 | 路径与约定 |
+|---|---|
+| 正式菜单 | [menu/](../ramfx/modules/menu/)：布局、动作、渲染分别看 `menu-layout.h`、`menu-actions.c`、`menu-render.c`。实际编译列表以 [build-camera.sh](../ramfx/build-camera.sh) 为准。 |
+| 功能源码 | [模块分区](../ramfx/modules/README.md)；共享声明是 [features.h](../ramfx/modules/features.h)，不是 `features/` 目录。 |
+| 离线回归 | [tests/](../ramfx/tests/) 存放测试源码；`ramfx/test/` 是本地测试包目录，两者不可混用。 |
+| 正式交付 | [正式包](../ramfx/release/fx30-6.01-ramfx-formal/) 与[发布说明](../ramfx/release/fx30-6.01-ramfx-formal/RELEASE.md)。新构建使用独立空目录，不覆盖正式包。 |
+| 历史材料 | [播放记录](../ramfx/docs/playback.md) 与[实验历史](../ramfx/docs/ramfx-history.md)。`r7-candidate` 与 `package-20261221-5.7k-cl` 已移除，不再复制版本目录作为源码分支。 |
