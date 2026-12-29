@@ -1,0 +1,9 @@
+{
+  "name": "usbssd",
+  "description": "FX30 USB-C host mode and USB SSD detection for external recording research; read-only role and mass-storage diagnostics, no recording support",
+  "version": "0.1.0",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_usbssd.so"],
+  "requires": ["pilot_menu_ui.so"]
+}
