@@ -26,4 +26,6 @@ Open `pilot/tools/dual-frame.html` in a browser with QEMU running for a preview 
 
 System Diagnostics → SDB Diagnostics → Log report appends one SDB_DIAG_V1 line to the Pilot log. Export it using the existing SD log export. included=0 refers to the absence of a bridge in this package, not a network service probe. wlan0 is link state, not proof of connectivity. No credentials or addresses are collected.
 
+外部闪光灯现在有 `external_flash/` 主机端证据框架：分层记录菜单、互斥、热靴、CP 状态、测试闪光、曝光同步、TTL/预闪和 EXIF 的证据状态，并保存本地 CP 静态分析点。它不是驱动，没有设备调用、菜单入口、CP/GPIO 写入或启用路径；仍按“暂不启用”处理。
+
 [实验模块与验收条件](README.md)（仅 Host，不随设备包发布）。
