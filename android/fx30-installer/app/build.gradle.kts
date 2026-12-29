@@ -3,6 +3,16 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Opt in explicitly: a local test APK must not replace the published payload.
+val lab108 = providers.gradleProperty("ramfxLab108").map { it.toBooleanStrict() }.orElse(false).get()
+val payloadDir = rootProject.file(if (lab108) "../../dist/fx30-ramfx-1.0.8/payload"
+    else "../../ramfx/release/fx30-6.01-ramfx-formal")
+if (lab108) {
+    require(payloadDir.resolve("ramfx-parts/manifest.json").isFile) {
+        "Build the 1.0.8 camera package first: $payloadDir"
+    }
+}
+
 android {
     namespace = "com.fx30.ramfx"
     compileSdk = 34
@@ -11,8 +21,9 @@ android {
         applicationId = "com.fx30.ramfx"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.0.7"
+        versionCode = if (lab108) 15 else 14
+        versionName = if (lab108) "1.0.8" else "1.0.7"
+        buildConfigField("boolean", "RAMFX_LAB", lab108.toString())
     }
 
     buildTypes {
@@ -50,7 +61,7 @@ dependencies {
 
 // Keep the Windows release as the single source of packaged resources.
 val formalAssets = tasks.register<Sync>("formalAssets") {
-    from(rootProject.file("../../ramfx/release/fx30-6.01-ramfx-formal")) {
+    from(payloadDir) {
         include("ramfx-parts/manifest.json", "ramfx-parts/*.part", "ramfx-trigger.so", "ramfx-*.so.sha256")
         into("payloads")
     }

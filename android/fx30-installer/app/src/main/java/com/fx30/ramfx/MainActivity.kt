@@ -123,7 +123,10 @@ class MainActivity : AppCompatActivity() {
         btnSelfTest.setOnClickListener { runOfflineSelfTest() }
         btnUpdate.setOnClickListener { runCheckUpdates() }
 
-        appendLog("FX30 RAMFX Installer (Android USB-OTG v2.2.2)")
+        appendLog("FX30 RAMFX Installer ${BuildConfig.VERSION_NAME} (Android USB-OTG)")
+        if (BuildConfig.RAMFX_LAB) {
+            appendLog(I18n.t("本地测试版 · Still Fan + HS50 4:2:2 · 未经真机验收", "Local test build: Still Fan + HS50 4:2:2. Not camera-validated."))
+        }
         appendLog(I18n.t("仅内存运行 · 索尼 ILME-FX30 · 固件 6.01 · 零 flash 写入", "RAM-only · Sony ILME-FX30 · FW 6.01 · zero flash writes"))
         appendLog("--------------------------------------------------")
         refreshUsbStatus()

@@ -4,6 +4,27 @@ Build with `gradlew.bat --offline assembleDebug testDebugUnitTest` and Android S
 The `formalAssets` task imports the Windows release from `../../ramfx/release/fx30-6.01-ramfx-formal`
 into generated assets. The legacy `src/main/assets` directory is not packaged.
 
+## Local 1.0.8 test APK (not a release)
+
+The default build still packages the 1.0.7 formal assets. To test Still Fan and
+PAL HS50 4:2:2 on FX30 6.01, build the camera package on WSL ext4:
+
+```bash
+RAMFX_OG4_HS422_LAB=1 bash ramfx/build-package.sh --diagnostics "$CAMERA_ROOT" "$OUT/payload"
+```
+
+Copy that entire `payload` directory to `dist/fx30-ramfx-1.0.8/payload` in the
+repository. From `android/fx30-installer`, run:
+
+```bat
+gradlew.bat --offline -PramfxLab108=true :app:testDebugUnitTest :app:assembleDebug
+```
+
+This selects versionCode 15 and separate pinned test digests. The APK keeps the
+existing application ID and uses the local debug signing key. Do not load over
+Pilot or another active RAMFX session. Check [HS50](../../ramfx/docs/og4-hs422.md)
+and [Still Fan](../../ramfx/docs/still-fan.md) for limits and recovery.
+
 ## Load (chunked, RAM-only)
 
 1. Offline check of the manifest, every `ramfx-NN.part`, the reassembled `ramfx-menu.so`, the
