@@ -1,0 +1,9 @@
+{
+  "name": "precapture",
+  "description": "Bounded photo pre-capture ring with explicit frame producer API",
+  "version": "0.1.0",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_precapture.so"],
+  "requires": ["pilot_menu_ui.so"]
+}
