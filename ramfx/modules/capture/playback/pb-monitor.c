@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <stdint.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -86,7 +87,7 @@ static void *pb_monitor(void *unused)
     atomic_store(&pb_running,0);
     return NULL;
 }
-static const char *pb_toggle_trace(void)
+const char *pb_toggle_trace(void)
 {
     int stopped=0;
     if (!atomic_compare_exchange_strong(&pb_running,&stopped,1)) {
@@ -120,7 +121,7 @@ fail:
     atomic_store(&pb_running,0);
     return "Trace Unavailable";
 }
-static void pb_trace_labels(char text[][32])
+void pb_trace_labels(char text[][32])
 {
     if (atomic_flag_test_and_set(&pb_lock)) return;
     struct pb_summary r=pb_result;

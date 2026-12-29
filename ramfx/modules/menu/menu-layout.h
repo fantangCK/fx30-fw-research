@@ -188,14 +188,16 @@ static const uint8_t level_count[LEVEL_COUNT] = {
 #endif
     [LV_OG] = 4,
 #ifdef RAMFX_DIAGNOSTICS
-#ifdef RAMFX_SENSOR_LAB
+#if defined(RAMFX_SENSOR_LAB) && defined(RAMFX_ADC14_LAB)
 #ifdef RAMFX_SENSOR_TRACE
     [LV_VERSION] = 6, [LV_SENSOR] = 6, [LV_TRACE] = 6,
 #else
     [LV_VERSION] = 5, [LV_SENSOR] = 6,
 #endif
-#else
+#elif defined(RAMFX_ADC14_LAB)
     [LV_VERSION] = 4,
+#else
+    [LV_VERSION] = 3,
 #endif
     [LV_DIAG] = 6,
 #else

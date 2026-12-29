@@ -144,7 +144,8 @@ void snapshot_labels(void)
             active = fan == i;
 #ifdef RAMFX_DIAGNOSTICS
         } else if (cur_level == LV_DIAG) {
-            label = i ? ramfx_cl_failure() : last_error;
+            if (i == 0) label = last_error;
+            if (i == 1) label = ramfx_cl_failure();
 #ifdef RAMFX_LOOK_CHECK
             if (i==2) label=check_result;
             if (i==0) {
