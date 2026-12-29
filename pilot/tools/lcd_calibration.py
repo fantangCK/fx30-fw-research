@@ -32,6 +32,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     profile = {'target':'sRGB transfer', 'preview_only':True, 'channels':'RGB', 'lut':lut.tolist()}
     (args.output/'tone-preview.json').write_text(json.dumps(profile), encoding='utf8')
+    (args.output/'lcd-rgb8.bin').write_bytes(lut.tobytes())
     if args.preview:
         with Image.open(args.preview) as image:
             image.convert('RGB').point(lut.flatten().tolist()).save(args.output/'corrected.png')

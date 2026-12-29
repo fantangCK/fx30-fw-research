@@ -13,6 +13,12 @@ class PreviewTests(unittest.TestCase):
             im=render(Image.new('RGB',(300,200),(v,v,v)))
             self.assertEqual(im.getpixel((1200,240)),color)
             self.assertEqual(im.getpixel((16,558+255-v)),(255,255,255))
+    def test_rgb_and_hist(self):
+        im=render(Image.new('RGB',(768,512),(255,0,0)))
+        for c,y in enumerate([0,255,255]):
+            self.assertEqual(im.getpixel((16+c*256,846+y))[c],255)
+        self.assertEqual(im.getpixel((816+54*3,846)),(255,255,255))
+        self.assertEqual(im.getpixel((816,1101)),(0,0,0))
     def test_thresholds(self):
         for v,color in [(8,(68,28,130)),(9,(36,74,200)),(235,(255,210,0)),(236,(230,35,32))]:
             im=render(Image.new('RGB',(300,200),(v,v,v)))

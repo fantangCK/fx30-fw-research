@@ -1,0 +1,10 @@
+{
+  "name": "monitor",
+  "description": "OPD metering scopes and Rec.709/S-Log3 curves; requires a verified grid and presenter",
+  "version": "0.2.0",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_monitor.so"],
+  "requires": ["pilot_menu_ui.so"]
+}
+

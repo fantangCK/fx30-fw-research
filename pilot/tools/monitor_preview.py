@@ -46,11 +46,26 @@ def render(image,primary='16:9',secondary='9:16',mask=35,lut=None):
     false=Image.fromarray(colors[np.searchsorted([8,24,60,100,132,170,235],codes)])
     x=np.arange(w)*768//w
     wave=Image.fromarray(density(x,255-codes,768))
-    sheet=Image.new('RGB',(1600,820),'#14191d'); draw=ImageDraw.Draw(sheet)
+    # Shared density scale so channel intensity remains comparable.
+    columns=np.arange(w)*256//w
+    parade=np.zeros((256,768,3),dtype='uint8')
+    counts=[]
+    for c in range(3):
+        values=rgb[:,:,c].astype(np.int64)
+        counts.append(np.bincount(((255-values)*256+columns).ravel(),minlength=65536))
+    levels=np.log1p(np.asarray(counts).reshape(3,256,256))
+    for c in range(3):
+        parade[:,256*c:256*(c+1),c]=np.rint(levels[c]*255/levels.max())
+    hist=np.bincount(codes.ravel(),minlength=256)
+    heights=np.ceil(hist*256/hist.max()).astype(int)
+    bars=Image.fromarray(((np.arange(255,-1,-1)[:,None]<heights)*255).astype('uint8')).resize((768,256),Image.Resampling.NEAREST)
+    sheet=Image.new('RGB',(1600,1110),'#14191d'); draw=ImageDraw.Draw(sheet)
     for item,label,left,top,area in [
         (overlay,f'GUIDES   {primary} / {secondary}',16,12,(768,490)),
         (false,'FALSE COLOR   Y8 cuts: 8 / 24 / 60 / 100 / 132 / 170 / 235',816,12,(768,490)),
-        (wave,'LUMA   255 - 0',16,536,(768,256))]:
+        (wave,'LUMA   255 - 0',16,536,(768,256)),
+        (Image.fromarray(parade),'RGB PARADE   R / G / B',16,824,(768,256)),
+        (bars,'LUMA HISTOGRAM   0 - 255',816,824,(768,256))]:
         draw.text((left,top),label,fill='white')
         tile=ImageOps.contain(item,area)
         sheet.paste(tile,(left+(area[0]-tile.width)//2,top+22))
