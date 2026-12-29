@@ -56,15 +56,41 @@ static void test_adc_probe(void) {
 static unsigned char test_uipc_msg[128];
 static size_t test_uipc_alloc_size;
 static struct heat_sample heat_msg;
-static int heat_busy,heat_fail;
+static struct box_msg box_msg;
+static int heat_busy,heat_fail,box_busy,box_fail;
 static unsigned heat_half=132;
+static uint16_t box_raw=0x01f4;
 int osal_snd_sync_msg(uint32_t route,void *p)
 {
+    if (route==0x8092026f) {
+        assert(p==&box_msg && box_busy && box_msg.magic[0]==1 && box_msg.magic[1]==1);
+        assert(box_msg.payload[10]==28 && box_msg.tag==0);
+        if (box_fail) return -1;
+        memset(&box_msg,0,sizeof box_msg);
+        box_msg.magic[0]=8; box_msg.magic[1]=1;
+        box_msg.tag=2;
+        box_msg.payload[0]=box_raw&0xff; box_msg.payload[1]=box_raw>>8;
+        return 0;
+    }
     assert(route==0x809208d0 && p==&heat_msg && heat_busy && heat_msg.cmd==0x920111);
     assert(heat_msg.fields[1]==65535);
     if (heat_msg.id==2) { heat_msg.fields[0]=514; heat_msg.fields[1]=heat_half; }
     else { assert(heat_msg.id==9); heat_msg.fields[1]=78; }
     return heat_fail;
+}
+static void test_box_temperature(void)
+{
+    uint16_t raw=0; uint32_t tag=0;
+    assert(box_temp_get(&raw,&tag)==0 && raw==0x01f4 && tag==2 && !box_busy);
+    box_raw=0x03ff; assert(box_temp_get(&raw,NULL)==0 && raw==0x03ff);
+    box_raw=0x8001; assert(box_temp_get(&raw,&tag)==0 && raw==0x8001);
+    box_raw=0x01f4;
+    box_fail=1; assert(box_temp_get(&raw,&tag)==-3 && !box_busy); box_fail=0;
+    PilotUiOption o={.label="UPM Box Temperature"};
+    box_temperature(&o,NULL);
+    assert(!strcmp(o.action_text,"Box 50.0 rx01F4"));
+    box_fail=1; box_temperature(&o,NULL);
+    assert(!strcmp(o.action_text,"Unavailable")); box_fail=0;
 }
 static void test_upm_temperature(void)
 {
@@ -94,6 +120,10 @@ int osal_valloc_msg_wait(uint32_t route, void **out_msg, uint32_t size, int32_t 
     if (route==0x809208d0) {
         assert(!heat_busy && size==16 && timeout==1);
         heat_busy=1;*out_msg=&heat_msg;return 0;
+    }
+    if (route==0x8092026f) {
+        assert(!box_busy && size==sizeof box_msg && timeout==1);
+        box_busy=1;*out_msg=&box_msg;return 0;
     }
     assert(route==FX30_CP_UIPC_ROUTE && size<=sizeof test_uipc_msg && timeout==FX30_CP_UIPC_TIMEOUT);
     test_uipc_alloc_size=size;
@@ -138,6 +168,7 @@ int osal_snd_msg(uint32_t route, void *msg)
 int osal_free_msg(uint32_t route, void *msg)
 {
     if (route==0x809208d0) { assert(heat_busy && msg==&heat_msg);heat_busy=0;return 0; }
+    if (route==0x8092026f) { assert(box_busy && msg==&box_msg);box_busy=0;return 0; }
     assert(route==FX30_CP_UIPC_ROUTE && msg==test_uipc_msg);
     return 0;
 }
@@ -225,6 +256,7 @@ int main(int argc,char **argv)
     assert(parse_temp("-5230",&mc) && mc==-5230);
     assert(!parse_temp("42125C",&mc) && !parse_temp("",&mc) && !parse_temp("999999",&mc));
     test_upm_temperature();
+    test_box_temperature();
     assert(!hottest("/dev/null",&zone,&mc));
     if (argc==3) assert(hottest(argv[2],&zone,&mc) && zone==7 && mc==55123);
     char root[]="/tmp/fx30-temp-XXXXXX",dir[128],file[160];

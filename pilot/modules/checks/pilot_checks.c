@@ -102,6 +102,7 @@ static void remember_peak(int zone,int mc)
 }
 #include "temperature.inc"
 #include "upm_heat.h"
+#include "upm_box.h"
 /* DEVICE_TEMP_ID_IMAGER and BATT_INFO_1 have a half-degree field.
  * Do not interpret the other channels' raw ADC codes as degrees. */
 #include <pthread.h>
@@ -153,6 +154,29 @@ static void named_temp(PilotUiOption *o,void *unused)
     snprintf(labels[battery],32,"%s %s%d.%d C",battery ? "BATT" : "CMOS",
              mc<0 ? "-" : "",abs(mc)/1000,abs(mc)%1000/100);
     o->action_text=labels[battery];
+}
+static void box_temperature(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    static char label[48];
+    uint16_t raw=0; uint32_t tag=0;
+    int rc=box_temp_get(&raw,&tag);
+    if (rc) {
+        o->action_text="Unavailable";
+        if (pilot_log && pilot_log->print) {
+            char line[96];
+            snprintf(line,sizeof line,"UPM_BOX_V1 rc=%d",rc);
+            pilot_log->print(line);
+        }
+        return;
+    }
+    snprintf(label,sizeof label,"Box %u.%u rx%04X",raw/10,raw%10,raw);
+    o->action_text=label;
+    if (pilot_log && pilot_log->print) {
+        char line[96];
+        snprintf(line,sizeof line,"UPM_BOX_V1 raw=%04x b0=%02x b1=%02x tag=%u",raw,raw&0xff,raw>>8,tag);
+        pilot_log->print(line);
+    }
 }
 static void upm_temperatures(struct temp_report *r,int pick)
 {
@@ -597,6 +621,7 @@ static PilotUiOption options[]={
     {.label="Sensor Status",.kind=PILOT_UI_OPT_ACTION,.action_text="UPM check",.on_change=named_temp},
     {.label="Sensor Temperature",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=named_temp},
     {.label="Battery Temperature",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=named_temp},
+    {.label="UPM Box Temperature",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=box_temperature},
     {.label="Temperature Display",.kind=PILOT_UI_OPT_ACTION,.action_text="OFF",.on_change=lv_temp_toggle},
     {.label="Sampled Peak",.kind=PILOT_UI_OPT_ACTION,.action_text="Read",.on_change=temperature},
 };
