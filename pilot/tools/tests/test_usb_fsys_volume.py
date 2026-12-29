@@ -8,10 +8,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-if __package__:
-    from . import usb_fsys_volume as volume
-else:
-    import usb_fsys_volume as volume
+import usb_fsys_volume as volume
 
 
 def sample(ns, index=0, fs=4, sector=4096):

@@ -4,14 +4,14 @@
 
 ```sh
 python -B pilot/tools/usb_fsys_volume.py first.json second.json
-python -B -m unittest -v pilot.tools.test_usb_fsys_volume
+python -B -m unittest -v pilot.tools.tests.test_usb_fsys_volume
 ```
 
 stdout 为 JSON。退出 `0` = 两次观测通过本工具的一致性检查，`1` = 状态异常、证据不足或有变化，`2` = 文件或格式错误。查看 `samples[].issues`、`ordered`、`changed` 和 `changed_byte_offsets`（从 0 起，十进制）。**结果不是写入授权**。两份相同缓存不能排除旧数据或中间拔插，也不能证明原厂实际选中 SCSI 而非 dummy、可写或可录制。
 
 ## 单份输入
 
-UTF-8，≤64 KiB。下列键全部必需，不接受重复或额外键；数值均为无符号 JSON 十进制整数，HEX 为连续十六进制字符串，无 `0x`。字段来源见[原件取证](../modules/usbssd/fsys-drive-evidence.md)。`test_usb_fsys_volume.py` 的 `sample()` 是完整**合成**示例，不是实机数据。缺失证据不要补零或由期望值反填。
+UTF-8，≤64 KiB。下列键全部必需，不接受重复或额外键；数值均为无符号 JSON 十进制整数，HEX 为连续十六进制字符串，无 `0x`。字段来源见[原件取证](../modules/usbssd/fsys-drive-evidence.md)。`tests/test_usb_fsys_volume.py` 的 `sample()` 是完整**合成**示例，不是实机数据。缺失证据不要补零或由期望值反填。
 
 | 顶层键 | 已有观测中的来源 |
 |---|---|

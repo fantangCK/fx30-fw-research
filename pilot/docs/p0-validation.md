@@ -53,7 +53,7 @@ cc -Wall -Werror pilot/modules/tests/test_guard57.c -o /tmp/guard57
 - Windows 相机操作预检现在把在线 `054C:0E0E` 仍绑定 USBSTOR 判为阻断，因为 upstream flash 必须从正常模式开始 raw USB vendor-control/bulk 握手；`054C:0336` 仍要求 WinUSB/libusbK，禁止 libusb-win32/libusb0。
 - `map-check` 验证 FX30 runtime 块来自 upstream `models.json`：`/usr/lib/pilot_fx30.so`、`FX30PILOTFLASH\n`、`pilot_fx30_*` 符号；upstream FX30 `patch.json` 本身仍未修改。
 
-离线验证：`.venv/Scripts/python.exe -m unittest tools.test_pilot_flash_flow tools.test_fx30_driver` 通过；`.venv/Scripts/python.exe -m unittest pilot.upstream.patch.tests.test_cp_flash` 通过。尚未执行任何 CP 写入；真机仍需按菜单第 19 项流程操作。
+离线验证：`.venv/Scripts/python.exe -m unittest tools.tests.test_pilot_flash_flow tools.tests.test_fx30_driver` 通过；`.venv/Scripts/python.exe -m unittest pilot.upstream.patch.tests.test_cp_flash` 通过。尚未执行任何 CP 写入；真机仍需按菜单第 19 项流程操作。
 
 
 ## 2026-12-27 RAW 切换重启定位与 atomic selector 修复（已部署，待真机验收）

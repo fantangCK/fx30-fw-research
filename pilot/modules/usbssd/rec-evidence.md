@@ -44,7 +44,7 @@ CP 能观察到原厂录像起停逻辑，但未证明 CP 管理 USB-C 供电，
 
 ## 最小验证流程
 
-主机已有授权的 SDB 环境下，每阶段单次 `python pilot/tools/cp_rec_probe.py`。不要把凭据写入命令或报告。先运行 `python pilot/tools/test_cp_rec_probe.py` 和 `python pilot/tools/test_usb_role_probe.py` 验证离线 fixture。
+主机已有授权的 SDB 环境下，每阶段单次 `python pilot/tools/cp_rec_probe.py`。不要把凭据写入命令或报告。先运行 `python -m unittest pilot.tools.tests.test_cp_rec_probe` 和 `python -m unittest pilot.tools.tests.test_usb_role_probe` 验证离线 fixture。
 
 1. 不接 SSD，不开 USB-LAN。使用有可用空间的机内卡、普通视频模式，记录卡槽、格式、帧率、代理开关。待机基线已取得；若重启或切模式先重取。
 2. 用户手动开始机内录像，确认红色 REC 后取一次样；不要为了等 SDB 长时间录制。手动停止，等写卡结束，再取一次。最后确认机内回放及文件时长。若异常立即停止取样，不尝试切角色或远程恢复。

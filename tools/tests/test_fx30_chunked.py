@@ -4,10 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fx30_chunked
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import fx30
 
@@ -75,7 +75,10 @@ class ChunkedPackageTests(unittest.TestCase):
 class ArchivedPackageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from ramfx_test_archive import extract_fixture
+        if __package__:
+            from .ramfx_test_archive import extract_fixture
+        else:
+            from ramfx_test_archive import extract_fixture
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         names = ['fx30-6.01-' + tag for tag in ('r7-chunked', 'r8-chunked', 'r8-pb4', 'r8-pb-test2')]

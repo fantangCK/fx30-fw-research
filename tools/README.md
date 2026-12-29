@@ -21,9 +21,9 @@
 | `fx30_parts.py` | RAMFX 包离线分片与读回（61440 字节/片上限） |
 | `fx30_chunked.py` | 分块服务传输：pin 分片、逐片读回、trigger、清理 |
 | `fx30_ramfx_menu.py` | 分块 RAMFX 的结果解析与模拟器；legacy 清理 |
-| `test_fx30_chunked.py` / `test_fx30_parts.py` / `test_fx30_driver.py` / `test_og4_50p.py` / `test_pilot_flash_flow.py` | 上述链路的 host 测试 |
+| `tests/` | 上述链路的 host 测试 |
 
-`python -m unittest discover -s tools -p "test_*.py"` 检查当前安装流程和正式包。`ramfx_test_archive.py` 只为 R7 源码和 R7/R8 旧包测试从本地 Git 导出固定快照到临时目录；浅克隆缺少历史对象时只跳过对应历史测试，不影响正式包检查。
+`python -m unittest discover -s tools -p "test_*.py"` 检查当前安装流程和正式包。`tests/ramfx_test_archive.py` 只为 R7 源码和 R7/R8 旧包测试从本地 Git 导出固定快照到临时目录；浅克隆缺少历史对象时只跳过对应历史测试，不影响正式包检查。
 
 ## 固件离线分析/补丁
 

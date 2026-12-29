@@ -24,7 +24,7 @@ for name in usbssd_daemon usbssd_exfat usbssd_port_cache; do
 done
 # Offline observations and FX30 volume fixtures, no camera or SDB credentials.
 for name in usb_role_probe usb_fsys_volume usb_host_timeline cp_rec_probe photo_read_sdb photo_ap_static lcd_read_sdb; do
-    python3 -B "../../tools/test_$name.py"
+    (cd ../../tools && python3 -B -m unittest "tests.test_$name")
 done
 cc "${flags[@]}" -shared -fPIC -fvisibility=hidden ../monitor/pilot_monitor.c -pthread -ldl -o "$tmp/monitor.so"
 cc "${flags[@]}" -shared -fPIC -fvisibility=hidden ../pilot_canvas/pilot_canvas.c -pthread -ldl -o "$tmp/canvas.so"

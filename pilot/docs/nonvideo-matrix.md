@@ -13,7 +13,7 @@ python pilot/tools/nonvideo_editor.py
 python pilot/tools/nonvideo_editor.py photo.jpg --preview proof.png
 python pilot/tools/nonvideo_photo.py stack nd 01.jpg 02.jpg 03.jpg 04.jpg -o nd.png
 python pilot/tools/nonvideo_photo.py filters .\presets --custom5 FL2 --custom6 Off
-python pilot/tools/test_nonvideo.py
+python -m unittest pilot.tools.tests.test_nonvideo
 ```
 
 - 编辑器调用同一份 C 构图算法和上游 LCDCal 色彩变换，不需要相机 SDK。参考卡或打开照片 → 滚轮/滑杆调整 → 按住空格比较 → 取消或确认另存 JSON。预览为屏幕模拟，不是校准文件。原厂反挤压不重复开发，编辑器使用输入图像的原比例。`--preview` 输出固定示范构图，不加载机身设置。

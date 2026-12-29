@@ -42,7 +42,7 @@ PILOT_LCDCAL_LAB=1 PILOT_MENU_LAYOUT_LAB=1 bash modules/build-sync.sh
 
 ## FX30 6.01 原厂显示路径（只读）
 
-在仓库根目录运行 `python -B pilot/tools/lcd_read_sdb.py --scene live-0 --curves`，使用现有 `SDB_TOKEN` 环境变量。默认仅输出 JSON 摘要，不写文件；`--scene` 只是操作员标记，`--curves` 显示原顺序的三组 49 点数据。使用 `python -B pilot/tools/test_lcd_read_sdb.py` 跑离线模拟。采样必须保持画面稳定；录制状态前后为 STBY 并不能区分回放和取景。工具校验指定 AP/CP 代码段与分发表、appFw 基址、两次读回和已知路径；不访问硬件寄存器，也不发送按键。
+在仓库根目录运行 `python -B pilot/tools/lcd_read_sdb.py --scene live-0 --curves`，使用现有 `SDB_TOKEN` 环境变量。默认仅输出 JSON 摘要，不写文件；`--scene` 只是操作员标记，`--curves` 显示原顺序的三组 49 点数据。使用 `python -B -m unittest pilot.tools.tests.test_lcd_read_sdb` 跑离线模拟。采样必须保持画面稳定；录制状态前后为 STBY 并不能区分回放和取景。工具校验指定 AP/CP 代码段与分发表、appFw 基址、两次读回和已知路径；不访问硬件寄存器，也不发送按键。
 
 | 原厂条件 | 通道 0 标志 | extra | 源数据 |
 |---|---|---|---|

@@ -127,7 +127,7 @@ class UsbRoleProbeTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 parse_driver(bad,520,disk)
         # The diagnostic JSON is the actual block input to the offline validator.
-        from test_usb_fsys_volume import sample
+        from .test_usb_fsys_volume import sample
         from usb_fsys_volume import validate_pair
         disk.update(bytes=1 << 32, logical=4096)
         first, second = sample(1), sample(2)

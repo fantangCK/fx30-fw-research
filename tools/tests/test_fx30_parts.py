@@ -8,7 +8,7 @@ from pathlib import Path
 
 import fx30_parts as parts
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 FORMAL = ROOT / "ramfx" / "release" / "fx30-6.01-ramfx-formal" / "ramfx-menu.so"
 
 

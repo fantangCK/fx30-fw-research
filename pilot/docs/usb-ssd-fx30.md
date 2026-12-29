@@ -165,7 +165,7 @@ PID 519，uptime 76.86–83.83 秒，AP STBY，`USB_HOST=0 USB=1`、UDC `not att
 
 启动后 112.507–112.535 秒，内核先报 gadget disconnect、Type-C notifier、usbg_buspower 注销及释放，再报 `gadget stopped`。未观察到 host init。接盘后首次到末次采样相隔约 152 秒，仍未进入 Host。`USB=1` 不是 gadget 正在工作，`not attached` 不是物理空口，`PORT1=0` 不是电压测量。不能由现有证据判定供电方向、协商结果、线材或盘好坏，更不能用这些组合自动切角色。拔线后过滤日志中未见新事件，读数也没有恢复到开机初始状态。不能将 112 秒的断开事件认定为识别到 E61。私有证据 `local/opd-only/guard7-b3rvq_ds/{usb-empty-1798530813.txt,usb-e61-1798530920.txt,e61-events.txt,e61-final.txt}`。
 
-拔线后新增只读工具 `python pilot/tools/usb_role_probe.py --count 3`（Wi-Fi SDB，使用环境变量 `SDB_TOKEN`）。按 `/proc/interrupts` CPU 列汇总，450.11–453.74 秒及 594.91、596.70 秒均为 `Beets=9 vbus1=2 vbus0=0`。初次接盘前未采中断，不能反推该次插拔是否触发中断。重接前后只比较同一次开机、计数未回退的差值；中断变化也不能证明供电或枚举。私有证据同目录 `usb-empty2-1798531146.txt`、`empty2-events.txt`、`empty2-irq.jsonl`、`empty2-check-*.jsonl`。解析测试：`python pilot/tools/test_usb_role_probe.py`。
+拔线后新增只读工具 `python pilot/tools/usb_role_probe.py --count 3`（Wi-Fi SDB，使用环境变量 `SDB_TOKEN`）。按 `/proc/interrupts` CPU 列汇总，450.11–453.74 秒及 594.91、596.70 秒均为 `Beets=9 vbus1=2 vbus0=0`。初次接盘前未采中断，不能反推该次插拔是否触发中断。重接前后只比较同一次开机、计数未回退的差值；中断变化也不能证明供电或枚举。私有证据同目录 `usb-empty2-1798531146.txt`、`empty2-events.txt`、`empty2-irq.jsonl`、`empty2-check-*.jsonl`。解析测试：`python -m unittest pilot.tools.tests.test_usb_role_probe`。
 
 **重接 E61，用户反馈灯不亮。** 同一开机 PID 520，拔线后 596.70 秒对照重接后 698.34、700.12、701.90 秒，Beets、vbus1、vbus0 增量均为 0。仍为 `USB_HOST=0 USB=1`、UDC `not attached`、父子控制器均 `suspended`，无 root hub、外设或 sdX。702.99 秒过滤日志最后一条仍是 112.534717 秒的 `gadget stopped`。未观察到这三路中断或枚举，不能据此断定 CC 无变化或 VBUS 无电。已做同线电脑对照，见下。私有证据同目录 `e61-replug-irq-1798531485.jsonl`、`e61-replug-events-1798531485.txt`。
 
