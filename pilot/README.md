@@ -61,7 +61,11 @@ pilot/
   modules/raw/         # RAW 菜单运行时补丁模块源码
   modules/burst/       # 连拍菜单运行时补丁模块源码
   modules/cardspeed/   # 媒体速率检查绕过模块源码（实验性）
-  modules/videomodel/    # 4K OG/HD 超采模块 + P29 回放修复离线工具
+  modules/videomodel/    # 4K OG/HD 超采/5.7K OG 模块 + P29 回放修复离线工具
+  modules/monitor/       # 可选 LAB：OPD 监看（默认不进包）
+  modules/precapture/    # 可选 LAB：预拍摄环（默认不进包）
+  modules/usb_storage/   # 可选 LAB：USB 只读检测（默认不进包）
+  modules/usbssd/        # 可选 LAB：USB SSD 诊断（默认不进包）
   qemu/                # QEMU 构建、补丁和启动适配
   binaries/            # 二进制存档说明；部分二进制不入库
   tools/               # pilot/OG 专属 host 工具
@@ -96,13 +100,15 @@ HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL �
 | Pilot 模块 | 菜单与边界 |
 |---|---|
 | raw | 原厂 RAW 文件类型联动 ADC14（用户确认真机成功）。含 RAW 的未压缩、无损压缩单拍请求 A000；连拍时拒绝该请求，不修改 Drive。其他已知组合恢复 Stock。 |
-| videomodel | Video Settings 统一管理 Open Gate 和 Oversampling；5.7K 默认允许进入（测试），仍有 Still 和回放保护；PILOT_OG57_LAB=0 关闭。 |
+| videomodel | Video Settings 统一管理 Open Gate 和 Oversampling；5.7K OG 覆盖 S/HS/S-I 编码档并默认允许进入（测试），PILOT_OG57_HS422_LAB=1 追加 NTSC HS 4:2:2，仍有 Still 和回放保护；PILOT_OG57_LAB=0 关闭。编码表见 [docs/og57-codecs.md](docs/og57-codecs.md)。 |
 | playback | 独立的 4K Open Gate 回放修复与画面设置。 |
 | fan | Still Fan On/Off (experimental): one-shot UPM fan request in Still standby only. Exposes the native Always Off row without changing the selected policy. Display reflects controller confirmation, not measured RPM. |
 | burst / cardspeed | 分别负责原厂连拍速度菜单和卡速限制。 |
-| checks | System Diagnostics：按需读取最高温区、检查 LCD 命令表及 SDB 依赖，不写屏、不启动服务。 |
+| checks | System Diagnostics：按需读取最高温区、UPM 盒温、检查 LCD 命令表及 SDB 依赖，不写屏、不启动服务。 |
 | menu_ui / fwverify | 菜单宿主和后台固件校验。 |
 | looks | 完整 Creative Look 引擎（移植自 RAMFX cl.c）：Original/FL2+FL3/富士/徕卡四包，CP 事务+回滚+加载恢复。cl-data.h 与 RAMFX 字节一致。 |
+| monitor / precapture | 可选 LAB 模块（PILOT_MONITOR_LAB / PILOT_PRECAPTURE_LAB，默认关）：OPD 测光示波/曲线/数据源；有界预拍摄环，需要显式帧源提供方，机身快门尚未接入。验收见 [docs/monitor-precapture.md](docs/monitor-precapture.md)。 |
+| usb_storage / usbssd | 可选 LAB 模块（PILOT_USB_STORAGE_LAB / PILOT_USBSSD_LAB，默认关）：USB 主机/硬盘只读状态与 USB SSD 角色/磁盘/链路诊断；外录判定一律 Blocked，HOST_LAB 仅单次显式角色请求。见 [docs/usb-ssd-fx30.md](docs/usb-ssd-fx30.md)。 |
 
 宿主测试和交叉编译不代表真机验收。
 

@@ -43,7 +43,7 @@ Pilot 是索尼相机的模块化运行时补丁框架（AP/CP 内存读写 + SD
 - **上游框架**：`pilot/upstream`（[Himpq/Pilot](https://github.com/Himpq/Pilot)，GPL-3.0 submodule）。FX30 的 AP 四窗口补丁图与 CP UIPC v4 补丁图已并入上游 `targets/fx30/`。
 - **框架 DSO**：真机使用钉死 SHA-256 的 `pilot_fx30.so`（[giggity-flip/Pilot-fx30](https://github.com/giggity-flip/Pilot-fx30) `fx30-v0.1.0-pre.1` release）。`python pilot/pilot_flash.py dso-download` 下载；开发者可用 `dso-use-local` 换本地重建件。
 - **真机注入/还原**：`python pilot/pilot_flash.py`（也可从 `python fx30.py` 主菜单第 6 项进入向导）。AP 侧向 appFw.so 打四窗口 DT_INIT 挂钩、写入 `/usr/lib/pilot_fx30.so` 并清 WBI2；CP 侧按需直改 `cpapp-b.bin` 的 UIPC v4 hook。wrapper 在上游 flasher 之上增加了 FX30 身份核对、RAMFX/第三方字节检测、CP 写入顺序证据链和自动备份（状态都在 `pilot/local/`）。
-- **SD 卡模块**：`pilot/modules/` 下的 FX30 模块包——raw（RAW↔ADC14）、burst、cardspeed、videomodel（Open Gate + 超采）、playback（OG 回放修复）、looks（Creative Look 引擎）、fan、checks、fwverify、menu_ui。构建与部署见 [pilot/README.md](pilot/README.md) 和 [sd.md](pilot/sd.md)。
+- **SD 卡模块**：`pilot/modules/` 下的 FX30 模块包——raw（RAW↔ADC14）、burst、cardspeed、videomodel（Open Gate + 超采，含 5.7K 编码实验）、playback（OG 回放修复）、looks（Creative Look 引擎）、fan、checks、fwverify、menu_ui；另有默认关闭的 LAB 可选模块 monitor（OPD 监看）、precapture（预拍摄）、usb_storage / usbssd（USB-C 只读诊断）。构建与部署见 [pilot/README.md](pilot/README.md) 和 [sd.md](pilot/sd.md)。
 
 完整移交状态、证据分级和红线见 [pilot/HANDOFF.md](pilot/HANDOFF.md)。
 
