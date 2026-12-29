@@ -10,6 +10,10 @@ This index separates results that are already documented and tested from experim
 
 [Still Fan test note](../ramfx/docs/still-fan.md): FX30 6.01 Still standby + Auto only. Host controller/OSAL fixtures, menu smoke test, AArch64 build and simulated transfer passed. No RAMFX QEMU cold boot or camera acceptance. The December 28 physical startup observation belongs to Pilot only.
 
+## 2026-12-29 — Installer integrity (host only)
+
+[FX30 6.01 installation checks](15-install-integrity.md): upstream AP/CP identities, FX30 AP writer and DSO builds, stock AP plan and CP backup classification, RAMFX package and simulated transfer. No device write, cold boot or camera-side acceptance of the new DSO.
+
 ## Batch 1 — QEMU/runtime verified
 
 - RAMFX native menu navigation and session lifecycle.
@@ -45,3 +49,7 @@ Experimental source, generated headers, prebuilt binaries, and local captures st
 - Host only: `ramfx/tests/og4-order.c` and `pilot/modules/tests/test_og4_order.c` passed independently. Both default and lab modules built AArch64 / GLIBC_2.17. Pilot build includes pre-existing local edits. No device, QEMU or recording acceptance.
 - Independent opt-ins: `RAMFX_OG4_ORDER_LAB=1` (build-camera.sh) or `PILOT_OG4_ORDER_LAB=1` (opengate/build.sh). Issue #29 candidate at av-cam +0x3926e8: 486/474/477/47a → 477/486/474/47a (hex). Shared by all 4K OG modes, not just HS PAL 50p. No 5.7K changes or relaxation of quality guards.
 - Before changing builds, Reset with the originating build and verify stock. Stop on mixed state; do not force a different layout over it. No background replay. Suspend/resume, WBI and battery cold boot each need independent sensor/encoder readback. Preserve restart logs before power cycling. PAL HS 50p 420 recording/playback and other 4K regressions remain untested; 422 is not qualified.
+
+### 2026-12-29 · Pilot 非视频本地实现
+
+[核对表](../pilot/docs/nonvideo-matrix.md)：Canvas/Monitor 主机回归、Grid 构图和 SigmaUI 页面实验构建，LCDCal 与 JPEG 合成仅离线。安装锁 `827b900`，非真机支持清单。

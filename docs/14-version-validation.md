@@ -7,11 +7,12 @@
 | 功能 | 执行入口 | 已有证据 | 更新后核对 |
 |---|---|---|---|
 | 环境与双语 | `python fx30.py`，主菜单 2、7；`--lang en` | 双语菜单和子菜单跳转已验证 | 入口、确认、取消、返回；子工具日志可能使用自身语言 |
-| RAMFX 预编译包 | 主菜单 6 → 3 → 1；`python fx30.py export-ramfx OUTPUT_DIR` | FX30 6.01 AArch64 模块可校验和导出 | 核对 SHA-256、重导出、同名冲突；真机加载单独验收 |
+| RAMFX 预编译包 | 主菜单 8 → 1；`python fx30.py export-ramfx OUTPUT_DIR` | FX30 6.01 AArch64 模块可校验和导出 | 核对 SHA-256、重导出、同名冲突；真机加载单独验收 |
 | RAMFX HS50 Lab（独立诊断包） | `Video Mode → 4K OG+PB (HS50 Lab)` | [布局、档位保护、恢复和构建](../ramfx/docs/og4-hs422.md)，仅 host 验证 | PAL HS50、Proxy Off；分别验 200M / 100M、3840×2560、HEVC 4:2:2 10bit、回放及 Standard 恢复；勿叠加 Pilot |
 | RAMFX Still Fan（仅诊断包） | `System → Fan Control → Still Fan` | [Host 测试、构建与分片模拟](../ramfx/docs/still-fan.md)，未做 RAMFX 真机验收 | 照片待机 + Auto；先只读，再核对 0 → 7 → 0、实际风量、取消/返回和 Reset；异常不重发 |
 | PDT 隐藏连拍 | 主菜单 6 → 1 | `burst` / `single` 有真机验证记录 | 成对字段读回，测持续张数和帧率，恢复 Single 或快照 |
 | Open Gate | 主菜单 3，开发选项有检查、导出与 dry-run | 公开 kit 有 FX30 6.01 录制验证 | 按对应格式和制式测试，检查回滚、样片尺寸和帧率 |
+| Pilot 框架 | 主菜单 6 → 3 | [AP / CP / DSO 离线验证](15-install-integrity.md) | 旧计划不作首次安装来源；真机冷启动后另行复核 |
 | Pilot SD / OG / 超采 | 主菜单 6 → 2，独立 `pilot/` 工具 | 见 Pilot 各自的机型、制式和样片记录 | 单独验包、装载与撤销；RAMFX 回归不调用 Pilot |
 | QEMU 及 RAMFX 原厂菜单 | `ramfx/start.sh`、`qemu/start.sh` | 启动、输入、菜单挂载、RAW/Burst setter 读回有 QEMU 证据 | 验键、触控、菜单往返与退出，记录 guest 稳定性 |
 | Creative Look 只读采集 | 主菜单 4 → 5（计划）、6（采集）、7（分析） | 真机已采到 Lmat 与模式索引页 | 核对目标页、系数指纹、临时库清理与 Stop |
@@ -93,4 +94,6 @@ PDT 写入后按脚本提示断开 USB、取出电池至少 30 秒、重新开�
 | 写入前快照、读回、恢复结果 |  |
 | 本轮放行范围与未完成项 |  |
 
+### 2026-12-29 · FX30 6.01 Pilot 非视频开发验证
 
+`2afe9d7` 加本地工作区；冻结菜单 `da953d82…`，组合 14 模块校验清单摘要 `34a96ba323dbdcc9…`。默认 10、Monitor 12，另有单项隔离构建。[核对表](../pilot/docs/nonvideo-matrix.md) 记录 SDK 大小差异、主机测试、未验证项及恢复边界。未更换框架、未写卡或上机。

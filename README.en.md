@@ -43,7 +43,7 @@ dumps/        Local firmware dumps and snapshots (not committed)
 Pilot is a modular runtime patching framework for Sony cameras (AP/CP memory access plus SD-card modules). This repo's pilot line completes the FX30 6.01 adaptation on top of upstream:
 
 - **Framework**: `pilot/upstream` is the [Himpq/Pilot](https://github.com/Himpq/Pilot) submodule (GPL-3.0). The FX30 AP four-window patch map and CP UIPC v4 patch map are merged upstream under `targets/fx30/`.
-- **Framework DSO**: real-device installs use a SHA-256-pinned `pilot_fx30.so` from the [giggity-flip/Pilot-fx30](https://github.com/giggity-flip/Pilot-fx30) `fx30-v0.1.0-pre.1` release. Fetch it with `python pilot/pilot_flash.py dso-download`; developers can substitute a local rebuild via `dso-use-local`.
+- **AP, CP and framework DSO**: the pinned Himpq/Pilot submodule is the source of truth. `python pilot/pilot_flash.py dso-build` runs the upstream build scripts for the FX30 AP writer and DSO under WSL. The CP writer is shipped by that same revision. Verify with `python pilot/pilot_flash.py doctor`. Older fork binaries are not installation inputs.
 - **Flash injection/restore**: `python pilot/pilot_flash.py` (or the Pilot wizard under main-menu item 6 in `python fx30.py`). The AP side patches four appFw.so windows with a DT_INIT hook, stages `/usr/lib/pilot_fx30.so` and clears WBI2; the CP side optionally patches `cpapp-b.bin` with the UIPC v4 hook. The wrapper adds FX30 identity checks, RAMFX/foreign-byte detection, a CP write-sequence evidence chain and automatic backups on top of the upstream flasher.
 - **SD-card modules**: the FX30 module set under `pilot/modules/` — raw (RAW↔ADC14), burst, cardspeed, videomodel (Open Gate + oversampling, incl. the 5.7K codec experiment), playback (OG playback fix), looks (Creative Look engine), fan, checks, fwverify, menu_ui; plus opt-in LAB modules monitor (OPD scopes), precapture (photo pre-capture ring) and usb_storage / usbssd (read-only USB-C diagnostics), all off by default. Build and deployment: [pilot/README.md](pilot/README.md) and [sd.md](pilot/sd.md).
 
@@ -90,7 +90,7 @@ The submodules under `reference/` are read-only references and are not modified.
 |---|---|---|
 | [chocotan/fx30-qemu](https://github.com/chocotan/fx30-qemu) | Upstream base for QEMU full-system emulation | MIT |
 | [ArcaneLantern/fx30-open-gate-test](https://github.com/ArcaneLantern/fx30-open-gate-test) | Open Gate RAM patch kit; this project's OG implementation and `qemu/cpemu` are based on this work | GPL-3.0-only (additional terms in its NOTICE) |
-| [Himpq/Pilot](https://github.com/Himpq/Pilot) | Upstream Pilot runtime patching framework; the FX30 DSO release comes from [giggity-flip/Pilot-fx30](https://github.com/giggity-flip/Pilot-fx30) | GPL-3.0 |
+| [Himpq/Pilot](https://github.com/Himpq/Pilot) | Upstream Pilot framework, FX30 AP/CP maps, writers and DSO source | GPL-3.0 |
 | [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) | Senser authentication, USB/Jiritsu protocol and backup structures | MIT |
 | [t2r05/fx30-senser-map](https://github.com/t2r05/fx30-senser-map) | FX30 service-channel, PDT, burst and Open Gate field notes | Docs CC BY-NC-SA 4.0, tools MIT |
 | [OlliV/fx30_fw](https://github.com/OlliV/fx30_fw) | FX30 6.01 firmware unpacking and static census (reference only) | CC BY-NC-SA 4.0 |

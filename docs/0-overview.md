@@ -26,6 +26,7 @@
 11. [RAMFX 维护与构建入口](12-ramfx-maintenance.md)
 12. [已验证内容索引](13-tested-content-index.md)
 13. [版本交接与快速验收](14-version-validation.md)
+14. [Pilot 与 RAMFX 安装完整性](15-install-integrity.md)
 
 ## 当前结论
 
