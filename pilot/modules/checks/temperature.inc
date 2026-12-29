@@ -122,3 +122,28 @@ static const char *temp_reason(const struct temp_report *r)
     if (r->invalid) return "Invalid reading";
     return "No temp node";
 }
+
+/* A generic thermal maximum cannot identify the enclosure. Only a named
+ * body zone has a kernel-defined millidegree unit. No calibration guessing. */
+static int body_zone(const char *root,int *mc)
+{
+    DIR *dir=opendir(root);
+    if(!dir) return 0;
+    int found=0;
+    struct dirent *entry;
+    for(unsigned n=0;n<128 && (entry=readdir(dir));n++) {
+        unsigned id;
+        if(!temp_index(entry->d_name,"thermal_zone","",&id)) continue;
+        char path[320],buf[48];
+        int len=snprintf(path,sizeof path,"%s/thermal_zone%u/type",root,id);
+        if(len<0 || (size_t)len>=sizeof path || temp_string(path,buf,sizeof buf)) continue;
+        size_t end=strcspn(buf,"\r\n");
+        if(buf[end] && strcmp(buf+end,"\n") && strcmp(buf+end,"\r\n")) continue;
+        buf[end]=0;
+        if(strcasecmp(buf,"body") && strcasecmp(buf,"body_temp") && strcasecmp(buf,"cab_temp")) continue;
+        snprintf(path,sizeof path,"%s/thermal_zone%u/temp",root,id);
+        if(!temp_string(path,buf,sizeof buf) && parse_temp(buf,mc)) { found=1; break; }
+    }
+    closedir(dir);
+    return found;
+}

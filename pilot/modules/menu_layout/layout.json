@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "compact": true,
+  "groups": ["monitoring", "photo", "looks", "cooling", "video", "playback", "wireless", "diagnostics", "settings"],
+  "modules": ["monitor", "grid", "looks", "fan", "checks", "videomodel", "playback", "sdb", "raw", "burst", "cardspeed", "canvas", "precapture", "usbssd", "menu_ui", "fwverify", "menu_layout", "sigma_ui"],
+  "monitoring_items": ["composition", "scope", "curve", "source", "temperature"],
+  "photo_items": ["precapture", "duration", "status", "save_ssd"],
+  "looks_items": ["look", "check", "restore"],
+  "cooling_items": ["fan", "sensor", "body", "battery", "peak"],
+  "video_items": ["mode", "remember", "auto_restore", "reset", "ssd_status"],
+  "lcdcal_visible": true,
+  "playback_items": ["aspect", "status", "lcdcal", "recovery"],
+  "wireless_items": ["shell", "debug_exec", "remote_reboot", "wifi", "restart"],
+  "diagnostics_items": ["pipeline", "encoder", "sensor", "adc14", "raw_slot", "cp_link", "cp_probe", "adc_echo", "lcd", "sdb", "hottest", "next_zone", "peak", "export", "usb_host", "usb_disk"],
+  "settings_items": ["language", "startup", "osd", "manage", "reset", "about", "reload", "defaults"],
+  "grid_items": ["area", "guides", "framing", "style", "presets", "status"],
+  "framing_items": ["main", "second", "matte", "rotate"],
+  "style_items": ["color", "opacity", "dashed"],
+  "presets_items": ["profile", "edit", "status", "parameter", "value", "adjust"]
+}

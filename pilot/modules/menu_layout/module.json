@@ -1,0 +1,1 @@
+{"name":"menu_layout","version":"0.2.0","abi":2,"devices":["fx30"],"modules":["pilot_menu_layout.so"],"requires":["pilot_menu_ui.so"],"description":"JSON display order for FX30 Pilot menus. Never changes loader order."}

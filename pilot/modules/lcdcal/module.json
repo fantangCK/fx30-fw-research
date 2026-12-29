@@ -1,0 +1,1 @@
+{"name":"lcdcal","version":"0.4.0","abi":2,"devices":["fx30"],"modules":["pilot_lcdcal.so"],"requires":["pilot_menu_ui.so","pilot_canvas.so"],"description":"LCDCal: Canvas patches, grayscale, RGB and solid tests, native parameter pickers, compare/cancel and three presets. No panel writes."}

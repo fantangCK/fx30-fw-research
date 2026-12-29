@@ -1,0 +1,1 @@
+{"name":"sigma_ui","version":"0.1.0","abi":2,"devices":["fx30"],"modules":["pilot_sigma_ui.so"],"requires":["pilot_menu_ui.so","pilot_canvas.so"],"description":"Experimental page and playback host. Needs a verified input/display session."}

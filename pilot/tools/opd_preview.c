@@ -9,14 +9,14 @@ int main(int argc,char **argv)
     static uint16_t panels[4][PILOT_OPD_PIXELS];
     uint8_t grid[44*32*8+1];
     PilotMeterScope scope;
-    if(argc!=3 || (strcmp(argv[1],"44x32") && strcmp(argv[1],"48x26")) ||
+    if(argc!=3 || (strcmp(argv[1],"44x30") && strcmp(argv[1],"44x32") && strcmp(argv[1],"48x26")) ||
        (strcmp(argv[2],"709") && strcmp(argv[2],"slog3"))) {
-        fprintf(stderr,"usage: opd_preview 44x32|48x26 709|slog3 < grid.bin > scopes.ppm\n");
+        fprintf(stderr,"usage: opd_preview 44x30|44x32|48x26 709|slog3 < grid.bin > scopes.ppm\n");
         return 2;
     }
     int wide=!strcmp(argv[1],"48x26");
     size_t n=fread(grid,1,sizeof grid,stdin);
-    if(ferror(stdin) || !pilot_meter_scope(grid,n,wide?48:44,wide?26:32,
+    if(ferror(stdin) || !pilot_meter_scope(grid,n,wide?48:44,wide?26:!strcmp(argv[1],"44x30")?30:32,
        !strcmp(argv[2],"709")?METER_709:METER_SLOG3,&scope)) {
         fprintf(stderr,"Invalid grid for requested geometry\n");
         return 1;

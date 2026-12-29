@@ -22,10 +22,10 @@ Pilot 相关内容是独立子项目，根 README 不覆盖本文档。
 - FX30 6.01 QEMU 中已验证：框架加载、Pilot 菜单入口、子菜单、模块详情和返回导航。
 - `pilot/pilot_flash.py` 是**真机框架注入/还原工具**（AP/CP/WBI，写固件，
   自动备份到 `pilot/local/device-state/`）；`fx30.py` 主菜单第 6 项第 3 个子菜单
-  接入。DSO 从 GitHub release 下载（钉死 SHA-256）或用本地重建件。
+  接入。AP、CP、DSO 均以 `pilot/upstream` 锁定的 Himpq/Pilot 为准，见[完整性检查](../docs/15-install-integrity.md)。
 - `pilot/modules/` 下的本地模块与官方菜单宿主组成十模块包，详见下表。
 - `burst` 模块的 QEMU 运行时内存补丁已确认；`raw` 模块使用同一机制，其 15 字节目标与已验证的 v2 RAW 菜单补丁一致。
-- 真机框架安装不在本仓库范围内。这里的 SD 卡工具只部署模块和读取日志，不安装 Pilot 框架，不写固件。
+- 主菜单 6 → 2 的 SD 卡工具只部署模块和读取日志，不安装框架，不写固件。
 
 其他文档：
 
@@ -45,8 +45,8 @@ python pilot/fx30_pilot.py fw-check /path/to/appFw.so
 python pilot/fx30_pilot.py still-read /path/to/pdt-snapshot.bin
 
 python pilot/pilot_flash.py plan          # 注入/还原流程说明
+python pilot/pilot_flash.py dso-build     # WSL 本地构建 FX30 AP writer 与 DSO
 python pilot/pilot_flash.py doctor        # 离线自检
-python pilot/pilot_flash.py dso-download  # 下载框架 DSO
 python pilot/pilot_flash.py ap-prepare    # 相机只读预检（连接相机）
 ```
 
@@ -64,8 +64,7 @@ pilot/
   modules/videomodel/    # 4K OG/HD 超采/5.7K OG 模块 + P29 回放修复离线工具
   modules/monitor/       # 可选 LAB：OPD 监看（默认不进包）
   modules/precapture/    # 可选 LAB：预拍摄环（默认不进包）
-  modules/usb_storage/   # 可选 LAB：USB 只读检测（默认不进包）
-  modules/usbssd/        # 可选 LAB：USB SSD 诊断（默认不进包）
+  modules/usbssd/        # 可选 LAB：统一 USB 主机、存储与外录诊断（默认不进包）
   qemu/                # QEMU 构建、补丁和启动适配
   binaries/            # 二进制存档说明；部分二进制不入库
   tools/               # pilot/OG 专属 host 工具
@@ -108,7 +107,7 @@ HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL �
 | menu_ui / fwverify | 菜单宿主和后台固件校验。 |
 | looks | 完整 Creative Look 引擎（移植自 RAMFX cl.c）：Original/FL2+FL3/富士/徕卡四包，CP 事务+回滚+加载恢复。cl-data.h 与 RAMFX 字节一致。 |
 | monitor / precapture | 可选 LAB 模块（PILOT_MONITOR_LAB / PILOT_PRECAPTURE_LAB，默认关）：OPD 测光示波/曲线/数据源；有界预拍摄环，需要显式帧源提供方，机身快门尚未接入。验收见 [docs/monitor-precapture.md](docs/monitor-precapture.md)。 |
-| usb_storage / usbssd | 可选 LAB 模块（PILOT_USB_STORAGE_LAB / PILOT_USBSSD_LAB，默认关）：USB 主机/硬盘只读状态与 USB SSD 角色/磁盘/链路诊断；外录判定一律 Blocked，HOST_LAB 仅单次显式角色请求。见 [docs/usb-ssd-fx30.md](docs/usb-ssd-fx30.md)。 |
+| usbssd | 0.5.0 可选模块（`PILOT_USBSSD_LAB=1`）：外录开关、槽位、弹出和诊断。独立 Host 与原厂双槽代理核心已做主机测试，FX30 硬件和原厂接口尚未接通，不能实录。见 [移植状态](docs/usb-ssd-fx30.md)。 |
 
 宿主测试和交叉编译不代表真机验收。
 

@@ -35,7 +35,11 @@ s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } la
         {"pilot_cardspeed.so","Media Rate Guard","卡速保护"},
         {"pilot_fwverify.so","Firmware Verify","固件校验"},
         {"pilot_usbssd.so","USB SSD","USB SSD"},
-        {"pilot_usb_storage.so","USB Storage","USB 存储"},
+        {"pilot_canvas.so","LCD Canvas","取景画布"},
+        {"pilot_menu_layout.so","Menu Layout","菜单布局"},
+        {"pilot_lcdcal.so","LCDCal Preview","LCD 校色预览"},
+        {"pilot_grid.so","Composition","构图辅助"},
+        {"pilot_sigma_ui.so","SigmaUI","快捷菜单"},
         {"pilot_monitor.so","Monitoring Tools","监看工具"},
         {"pilot_precapture.so","Pre-Capture","预拍摄"},
     };
@@ -60,12 +64,17 @@ s=s.replace(cycle,'        if (!strcmp(g_mod_names[mod_idx],"pilot_videomodel.so
 p.write_text(s)
 PY
 python3 "$(dirname "$0")/menu_rows.py" "$ui/pilot_menu_ui.c"
-cp "$(dirname "$0")/menu_v3.inc" "$ui/"
+cp "$(dirname "$0")/../modules/menu_layout/fx_layout.h" "$(dirname "$0")/../modules/sigma_ui/snapshot.h" "$(dirname "$0")/menu_v3.inc" "$ui/"
 python3 "$(dirname "$0")/menu_v3.py" "$ui/pilot_menu_ui.c"
 cc -std=c11 -DPILOT_MODEL_FX30 -I"$ui/tests" -I"$ui" -I"$src/patch" \
     "$(dirname "$0")/../modules/tests/test_menu_v3.c" -rdynamic -pthread -ldl -o "$t/v3"
-"$t/v3"
+layout=$(dirname "$0")/../modules/menu_layout
+cc -std=c11 -Wall -Wextra -Werror -DPILOT_MODEL_FX30 -I"$src/patch" -I"$ui" \
+    -fvisibility=hidden -shared -fPIC "$layout/pilot_menu_layout.c" -pthread -ldl -o "$t/layout.so"
+"$t/v3" "$t/layout.so" "$layout/layout.json"
 bash "$ui/build.sh" "$t/menu.so"
 [[ $(readelf -W --dyn-syms "$t/menu.so" | grep -oE 'GLIBC_[0-9.]+' | sort -u) == GLIBC_2.17 ]]
 readelf -W --dyn-syms "$t/menu.so" | grep 'GLOBAL .* pilot_module_model_fx30$'
+readelf -W --dyn-syms "$t/menu.so" | grep 'GLOBAL .* pilot_fx30_canvas_host_v1$'
+if readelf -W --dyn-syms "$t/menu.so" | grep ' pilot_fx30_opd_'; then exit 1; fi
 install -m 0644 "$t/menu.so" "$out"

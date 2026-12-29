@@ -109,6 +109,21 @@ static void remember_peak(int zone,int mc)
 static pthread_mutex_t heat_lock=PTHREAD_MUTEX_INITIALIZER;
 static int heat_peak=-40001;
 static unsigned heat_peak_id;
+/* Pilot Canvas NTC curve (Himpq, MIT; canvas_cp_sensors.c). An estimate,
+ * not a factory calibration for the FX30 enclosure. */
+static int ntc_estimate(unsigned ad,int *c10)
+{
+    if (ad<100 || ad>940) return 0;
+    static const short lut[22] = {
+        1312, 1136, 1008, 908, 825, 752, 688, 630,
+         576,  525,  476, 429, 383, 338, 292, 245,
+         197,  146,   90,  29, -43, -133
+    };
+    unsigned idx = (ad - 100u) / 40u, rem = (ad - 100u) % 40u;
+    *c10 = idx >= 21u ? lut[21]
+        : lut[idx] + (lut[idx + 1] - lut[idx]) * (int)rem / 40;
+    return 1;
+}
 static int upm_sample(unsigned id,int *mc)
 {
     struct heat_sample s;
@@ -117,15 +132,8 @@ static int upm_sample(unsigned id,int *mc)
     if (!half || half>300) return 0;
     if (id==2) {
         unsigned ad=s.fields[0];
-        if (ad<100 || ad>940) return 0;
-        static const short lut[22] = {
-            1312, 1136, 1008, 908, 825, 752, 688, 630,
-             576,  525,  476, 429, 383, 338, 292, 245,
-             197,  146,   90,  29, -43, -133
-        };
-        unsigned idx = (ad - 100u) / 40u, rem = (ad - 100u) % 40u;
-        int ad_c10 = idx >= 21u ? lut[21]
-            : lut[idx] + (lut[idx + 1] - lut[idx]) * (int)rem / 40;
+        int ad_c10;
+        if (!ntc_estimate(ad,&ad_c10)) return 0;
         if (abs(ad_c10-((int)half*5-200))>100) return 0;
     }
     *mc=(int)half*500-20000;
@@ -155,28 +163,54 @@ static void named_temp(PilotUiOption *o,void *unused)
              mc<0 ? "-" : "",abs(mc)/1000,abs(mc)%1000/100);
     o->action_text=labels[battery];
 }
-static void box_temperature(PilotUiOption *o,void *unused)
+static void box_temperature_at(PilotUiOption *o,const char *root)
 {
-    (void)unused;
     static char label[48];
-    uint16_t raw=0; uint32_t tag=0;
-    int rc=box_temp_get(&raw,&tag);
-    if (rc) {
-        o->action_text="Unavailable";
-        if (pilot_log && pilot_log->print) {
+    int mc;
+    if(body_zone(root,&mc)) {
+        snprintf(label,sizeof label,"BODY %s%d.%d C",mc<0 ? "-" : "",abs(mc)/1000,abs(mc)%1000/100);
+        o->action_text=label;
+        return;
+    }
+    if(pthread_mutex_trylock(&heat_lock)) { o->action_text="Busy"; return; }
+    /* FX30 6.01 upm.ko k_upm_dump_heat_info: ID 1 = CAB_TEMP,
+     * fields[0] = ad_data. Do not use SET_TEMP (0), IMAGER (2), battery
+     * or the A6700 aggregate. dev_temp units are not assumed here. */
+    struct heat_sample cab;
+    int c10;
+    if(heat_get(1,&cab) && ntc_estimate(cab.fields[0],&c10)) {
+        pthread_mutex_unlock(&heat_lock);
+        snprintf(label,sizeof label,"CAB ~%s%d.%d C",c10<0 ? "-" : "",abs(c10)/10,abs(c10)%10);
+        o->action_text=label;
+        if(pilot_log && pilot_log->print) {
             char line[96];
-            snprintf(line,sizeof line,"UPM_BOX_V1 rc=%d",rc);
+            snprintf(line,sizeof line,"UPM_CAB_V1 id=1 ad=%u dev=%u estimate_c10=%d",
+                     cab.fields[0],cab.fields[1],c10);
             pilot_log->print(line);
         }
         return;
     }
-    snprintf(label,sizeof label,"Box %u.%u rx%04X",raw/10,raw%10,raw);
-    o->action_text=label;
-    if (pilot_log && pilot_log->print) {
+    uint16_t raw=0; uint32_t tag=0;
+    int rc=box_temp_get(&raw,&tag);
+    pthread_mutex_unlock(&heat_lock);
+    /* Subcommand 28 omits the valid flag and does not specify a Celsius scale. */
+    if(rc) o->action_text="Box read error";
+    else if(tag!=2 || raw>0x3ff) o->action_text="Invalid reading";
+    else if(raw==0x3ff) o->action_text="Not initialized";
+    else {
+        snprintf(label,sizeof label,"BOX raw %u",raw);
+        o->action_text=label;
+    }
+    if(pilot_log && pilot_log->print) {
         char line[96];
-        snprintf(line,sizeof line,"UPM_BOX_V1 raw=%04x b0=%02x b1=%02x tag=%u",raw,raw&0xff,raw>>8,tag);
+        snprintf(line,sizeof line,"UPM_BOX_V1 rc=%d raw=%04x tag=%u",rc,raw,tag);
         pilot_log->print(line);
     }
+}
+static void box_temperature(PilotUiOption *o,void *unused)
+{
+    (void)unused;
+    box_temperature_at(o,"/sys/class/thermal");
 }
 static void upm_temperatures(struct temp_report *r,int pick)
 {

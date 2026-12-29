@@ -21,7 +21,7 @@ static inline int pilot_meter_scope(const uint8_t *raw,size_t bytes,
                                     unsigned cols,unsigned rows,
                                     enum PilotMeterCurve curve,PilotMeterScope *out)
 {
-    if(!raw || !out || !((cols==44 && rows==32) || (cols==48 && rows==26)) ||
+    if(!raw || !out || !((cols==44 && (rows==32 || rows==30)) || (cols==48 && rows==26)) ||
        bytes!=cols*rows*8u || (curve!=METER_709 && curve!=METER_SLOG3)) return 0;
     const uint8_t *lut=curve==METER_709 ? meter_lut_rec709 : meter_lut_slog3;
     PilotMeterScope result={.cols=cols,.rows=rows};
@@ -30,6 +30,15 @@ static inline int pilot_meter_scope(const uint8_t *raw,size_t bytes,
         for(unsigned y=0;y<rows;y++) {
             const uint8_t *a=raw+8*cols*y+4*x, *b=a+4*cols;
             unsigned r=meter_word(a), g1=meter_word(a+2), g2=meter_word(b), blue=meter_word(b+2);
+            /* Only the measured FX30 44x30 profile admits a small signed
+             * black pedestal. Do not accept arbitrary high-bit words. */
+            if(rows==30) {
+                int sr=(int16_t)r, sg1=(int16_t)g1, sg2=(int16_t)g2, sb=(int16_t)blue;
+                r=(sr>=0 && sr<=4095)?(unsigned)sr:0;
+                g1=(sg1>=0 && sg1<=4095)?(unsigned)sg1:0;
+                g2=(sg2>=0 && sg2<=4095)?(unsigned)sg2:0;
+                blue=(sb>=0 && sb<=4095)?(unsigned)sb:0;
+            }
             /* Reject unknown layouts/trailers instead of inventing black cells. */
             if((r|g1|g2|blue)>4095) return 0;
             unsigned rgb[4]={meter_encode12(r*7/4,lut),meter_encode12(((g1+g2)/2)*7/4,lut),

@@ -58,8 +58,9 @@ static size_t test_uipc_alloc_size;
 static struct heat_sample heat_msg;
 static struct box_msg box_msg;
 static int heat_busy,heat_fail,box_busy,box_fail;
-static unsigned heat_half=132;
+static unsigned heat_half=132,cab_ad=700;
 static uint16_t box_raw=0x01f4;
+static uint32_t box_tag=2;
 int osal_snd_sync_msg(uint32_t route,void *p)
 {
     if (route==0x8092026f) {
@@ -68,13 +69,14 @@ int osal_snd_sync_msg(uint32_t route,void *p)
         if (box_fail) return -1;
         memset(&box_msg,0,sizeof box_msg);
         box_msg.magic[0]=8; box_msg.magic[1]=1;
-        box_msg.tag=2;
+        box_msg.tag=box_tag;
         box_msg.payload[0]=box_raw&0xff; box_msg.payload[1]=box_raw>>8;
         return 0;
     }
     assert(route==0x809208d0 && p==&heat_msg && heat_busy && heat_msg.cmd==0x920111);
     assert(heat_msg.fields[1]==65535);
-    if (heat_msg.id==2) { heat_msg.fields[0]=514; heat_msg.fields[1]=heat_half; }
+    if (heat_msg.id==1) { heat_msg.fields[0]=cab_ad; heat_msg.fields[1]=65535; }
+    else if (heat_msg.id==2) { heat_msg.fields[0]=514; heat_msg.fields[1]=heat_half; }
     else { assert(heat_msg.id==9); heat_msg.fields[1]=78; }
     return heat_fail;
 }
@@ -87,10 +89,21 @@ static void test_box_temperature(void)
     box_raw=0x01f4;
     box_fail=1; assert(box_temp_get(&raw,&tag)==-3 && !box_busy); box_fail=0;
     PilotUiOption o={.label="UPM Box Temperature"};
-    box_temperature(&o,NULL);
-    assert(!strcmp(o.action_text,"Box 50.0 rx01F4"));
-    box_fail=1; box_temperature(&o,NULL);
-    assert(!strcmp(o.action_text,"Unavailable")); box_fail=0;
+    box_temperature_at(&o,"/dev/null");
+    assert(!strcmp(o.action_text,"CAB ~24.5 C") && !heat_busy);
+    cab_ad=940; box_temperature_at(&o,"/dev/null");
+    assert(!strcmp(o.action_text,"CAB ~-13.3 C"));
+    cab_ad=941; box_temperature_at(&o,"/dev/null");
+    assert(!strcmp(o.action_text,"BOX raw 500"));
+    cab_ad=0xffff;
+    box_raw=0x3ff; box_temperature_at(&o,"/dev/null");
+    assert(!strcmp(o.action_text,"Not initialized"));
+    box_raw=0x8001; box_temperature_at(&o,"/dev/null");
+    assert(!strcmp(o.action_text,"Invalid reading"));
+    box_raw=500; box_tag=1; box_temperature_at(&o,"/dev/null");
+    assert(!strcmp(o.action_text,"Invalid reading")); box_tag=2;
+    box_fail=1; box_temperature_at(&o,"/dev/null");
+    assert(!strcmp(o.action_text,"Box read error") && !box_busy); box_fail=0;
 }
 static void test_upm_temperature(void)
 {
@@ -270,6 +283,20 @@ int main(int argc,char **argv)
     }
     assert(hottest(root,&zone,&mc) && zone==40 && mc==52125);
     assert(strstr(report,"zone=40 mc=52125"));
+    /* Never substitute hottest, battery, or imager for a named body zone. */
+    assert(!body_zone(root,&mc));
+    snprintf(file,sizeof file,"%s/thermal_zone40/type",root);
+    FILE *type=fopen(file,"w"); assert(type); fputs("body_cpu\n",type); fclose(type);
+    assert(!body_zone(root,&mc));
+    type=fopen(file,"w"); assert(type); fputs("body\n",type); fclose(type);
+    assert(body_zone(root,&mc) && mc==52125);
+    PilotUiOption body={0}; box_temperature_at(&body,root);
+    assert(!strcmp(body.action_text,"BODY 52.1 C"));
+    type=fopen(file,"w"); assert(type); fputs("body\nbattery\n",type); fclose(type);
+    assert(!body_zone(root,&mc));
+    pthread_mutex_lock(&heat_lock); box_temperature_at(&body,root); pthread_mutex_unlock(&heat_lock);
+    assert(!strcmp(body.action_text,"Busy"));
+    assert(!unlink(file));
     assert(next_zone(root,0,&zone,&mc) && zone==20 && mc==-2000);
     assert(next_zone(root,21,&zone,&mc) && zone==40 && mc==52125);
     assert(next_zone(root,41,&zone,&mc) && zone==20);

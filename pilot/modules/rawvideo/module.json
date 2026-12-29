@@ -1,0 +1,9 @@
+{
+  "name": "RAW Video (LAB)",
+  "description": "12-bit Bayer to DNG sequence writer. No built-in sensor or REC provider.",
+  "version": "0.1.0",
+  "abi": 2,
+  "devices": ["fx30"],
+  "modules": ["pilot_rawvideo.so"],
+  "requires": ["pilot_menu_ui.so", "pilot_videomodel.so"]
+}

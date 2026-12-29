@@ -9,7 +9,7 @@ static inline int valid_y8(Y8Frame f) {
            f.stride >= f.width && f.bytes >= f.width &&
            f.height-1 <= (f.bytes-f.width)/f.stride;
 }
-typedef struct { uint32_t x,y,w,h; } Rect;
+#include "../common/rect.h"
 /* Caller owns non-overlapping output. Density layout: [255-Y][column]. */
 int waveform(Y8Frame f, uint32_t *density, size_t columns, size_t capacity_words);
 int og_guide(Rect active, uint32_t aspect_w, uint32_t aspect_h, Rect *out);

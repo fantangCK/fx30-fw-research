@@ -22,3 +22,7 @@ FX_PUBLIC int pilot_monitor_bind_opd_v1(int available);
 FX_PUBLIC int pilot_monitor_opd_source_v1(void);
 FX_PUBLIC int pilot_monitor_submit_opd_v1(const PilotMonitorOpdFrameV1 *frame,
                                          uint16_t *panel,size_t capacity);
+
+/* Last validated manual or live sample. Capacity in bytes. Returns 1 only
+ * after a validated sample with a selected scope. Never auto-present. */
+FX_PUBLIC int pilot_monitor_copy_snapshot_v1(uint16_t *panel,size_t capacity);

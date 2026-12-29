@@ -268,8 +268,8 @@ static void set_video_standard(uint32_t region)
 #if PILOT_OG_INTENT_LAB
     static const char *const wait4[]={"Standard","4K Open Gate","5.7K Open Gate (Test)","HD Oversampling","Apply saved 4K OG"};
     static const char *const wait57[]={"Standard","4K Open Gate","5.7K Open Gate (Test)","HD Oversampling","Apply saved 5.7K OG"};
-    static const char *const cn4[]={"标准","4K OpenGate","5.7K OpenGate-测","1080P超采","应用上次 4K OG"};
-    static const char *const cn57[]={"标准","4K OpenGate","5.7K OpenGate-测","1080P超采","应用上次 5.7K OG"};
+    static const char *const cn4[]={"标准","4K OpenGate","5.7K OpenGate","1080P超采","应用上次 4K OG"};
+    static const char *const cn57[]={"标准","4K OpenGate","5.7K OpenGate","1080P超采","应用上次 5.7K OG"};
     int want=saved_gate;
     int intent_pending=0;
     g_opts[0].choices=k_video_mode_choices;

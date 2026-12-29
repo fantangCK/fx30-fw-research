@@ -1,0 +1,1 @@
+{"name":"grid","version":"0.2.0","abi":2,"devices":["fx30"],"modules":["pilot_grid.so"],"requires":["pilot_menu_ui.so","pilot_canvas.so"],"description":"Manual LCD reference guides and optional verified image framing."}

@@ -176,8 +176,8 @@ SDB 用 `dlsym` 取地址并校验入口字（PIE），因此**不需要新的 h
 |---|---|---|
 | utils（FL2/FL3、滤镜、卡速绕过、关机合快门） | 暂缓 | 全部 A6700 地址；`utils` 与 FX30 需求重叠度需先确认 |
 | sigma_ui | 暂缓 | build.sh 只接受 a6700/a7c2，且依赖 menu_ui 0.5.0+ |
-| comp_photo / auto_recog / ai_wb / pilot_share / 6k / grid / handheld_assist / pplut_still / shutter_angle / pilot_canvas | 暂缓 | 每个模块都是 A6700 站点表，需逐个定位 FX30 等价站点 |
-| desqueeze | 待评估 | 源码允许 `PILOT_MODEL_FX30`，但未验证；FX30 无变形宽银幕硬件需求 |
+| comp_photo / auto_recog / ai_wb / pilot_share / 6k / grid / handheld_assist / pplut_still / pilot_canvas | 暂缓 | 每个模块都是 A6700 站点表，需逐个定位 FX30 等价站点 |
+| desqueeze / shutter_angle / Cine EI | 不移植 | FX30 原厂已有；见 [原厂功能边界](../modules/menu_layout/README.md#原厂功能边界) |
 
 ## 六、通用纪律与完成定义
 
