@@ -9,6 +9,9 @@
 | `raw/`、`burst/`、`looks/` | RAW / ADC14、连拍、创意外观 |
 | `checks/`、`fan/`、`fwverify/`、`cardspeed/` | 状态检查、风扇、固件检查、卡速 |
 | `sdb-fx30/` | 独立调试模块，不在标准包中 |
+| `monitor/` | OPD 测光示波器；仍需 FX30 测光源与显示接口，不依赖 LCD 像素探针 |
+| `precapture/` | 可选异步预拍引擎；待机身提供快门及编码照片 |
+| `usb_storage/`、`usbssd/` | 可选 USB 只读检测及 SSD 外录阻断原因；不提供录制目标 |
 | [experimental/](experimental/README.md) | 电脑端视频流监看、预拍和外录工具，闪光灯仅 EXIF 核对；不随设备打包 |
 | `tests/` | `bash tests/run.sh [原厂appFw.so]`；导航测试须匹配对应上游 SDK |
 | `qemu/`、`qemu-frames/` | 模拟器工具与历史本地缓存，非发布模块 |

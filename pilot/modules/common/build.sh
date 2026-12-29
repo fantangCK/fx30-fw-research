@@ -16,8 +16,14 @@ case "$name" in
         flags+=(-DPILOT_LOOK_TONE -DPILOT_TONE_HEADER="\"$(realpath "$data/look-engine-data.h")\"") ;;
       *) echo 'PILOT_LOOK_TONE must be 0 or 1' >&2; exit 2 ;;
     esac ;;
-  fan) ;;
-  checks|playback) libs=(-l:libpthread.so.0) ;;
+  fan|usb_storage) ;;
+  usbssd)
+    case ${PILOT_USBSSD_HOST_LAB:-0} in
+      0) ;;
+      1) flags+=(-DPILOT_USBSSD_HOST_LAB=1); libs=(-l:libpthread.so.0) ;;
+      *) echo 'PILOT_USBSSD_HOST_LAB must be 0 or 1' >&2; exit 2 ;;
+    esac ;;
+  checks|playback|monitor|precapture) libs=(-l:libpthread.so.0) ;;
   burst|cardspeed)
     model=${PILOT_MODEL_MACRO:-PILOT_MODEL_FX30}
     libs=(-l:libpthread.so.0)

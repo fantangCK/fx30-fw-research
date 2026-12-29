@@ -26,12 +26,12 @@ out=$(realpath "$out")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/modules"
-cp -R modules/{common,burst,cardspeed,checks,fan,fwverify,looks,videomodel,playback,raw} "$work/modules/"
+cp -R modules/{common,burst,cardspeed,checks,fan,fwverify,looks,videomodel,playback,raw,monitor,precapture,usb_storage,usbssd} "$work/modules/"
 mkdir -p "$work/modules/menu_ui"
 cp modules/menu_ui/menu_cl_labels.inc "$work/modules/menu_ui/"
 ln -s "$sdk" "$work/upstream"
 cd "$work"
-for retired in pilot_opengate.so pilot_stills.so stills.so pilot_adc14.so adc14.so hdos.so pilot_oversample.so; do
+for retired in pilot_lvframe.so modules/pilot_lvframe pilot_opengate.so pilot_stills.so stills.so pilot_adc14.so adc14.so hdos.so pilot_oversample.so; do
     if [[ -e "$out/$retired" ]]; then
         echo "Retired module $retired in output; use a clean PILOT_SD_OUT directory" >&2
         exit 1
@@ -48,7 +48,16 @@ declare -a specs=(
   'raw:modules/raw/build.sh:pilot_raw.so'
   'burst:modules/burst/build.sh:pilot_burst.so'
   'fan:modules/fan/build.sh:pilot_fan.so'
-  'cardspeed:modules/cardspeed/build.sh:pilot_cardspeed.so')
+  'cardspeed:modules/cardspeed/build.sh:pilot_cardspeed.so'
+  )
+for feature in monitor precapture usb_storage usbssd; do
+    flag=PILOT_${feature^^}_LAB
+    case ${!flag:-0} in
+        0) ;;
+        1) specs+=("$feature:modules/$feature/build.sh:pilot_$feature.so") ;;
+        *) echo "$flag must be 0 or 1" >&2; exit 2 ;;
+    esac
+done
 declare -a files=()
 for spec in "${specs[@]}"; do
     IFS=: read -r _ script file <<<"$spec"
@@ -78,12 +87,41 @@ else
 fi
 printf '%s\n' '{"title_en":"Continuous Shooting","title_zh":"连拍","description_en":"Sony burst speed menu.","description_zh":"连拍速度菜单。"}' > modules/pilot_burst/config.json
 printf '%s\n' '{"title_en":"Video Settings","title_zh":"视频设置","description_en":"Open Gate, Oversampling and recording settings.","description_zh":"OG与超采设置。"}' > modules/pilot_videomodel/config.json
+optional_configs=()
+optional_names=()
+if [[ ${PILOT_MONITOR_LAB:-0} == 1 ]]; then
+    mkdir -p modules/pilot_monitor
+    printf '%s\n' '{"title_en":"Monitoring Tools","title_zh":"监看工具","description_en":"OPD scopes; verified grid and presenter required.","description_zh":"测光示波；需要已验证的网格源与显示接口。"}' > modules/pilot_monitor/config.json
+    optional_configs+=(modules/pilot_monitor/config.json)
+    optional_names+=('"pilot_monitor.so"')
+fi
+if [[ ${PILOT_PRECAPTURE_LAB:-0} == 1 ]]; then
+    mkdir -p modules/pilot_precapture
+    printf '%s\n' '{"title_en":"Pre-Capture","title_zh":"预拍摄","description_en":"Bounded photo pre-capture ring; explicit frame producer required.","description_zh":"有界预拍摄缓存；需要明确的帧源接入。"}' > modules/pilot_precapture/config.json
+    optional_configs+=(modules/pilot_precapture/config.json)
+    optional_names+=('"pilot_precapture.so"')
+fi
+
+if [[ ${PILOT_USB_STORAGE_LAB:-0} == 1 ]]; then
+    mkdir -p modules/pilot_usb_storage
+    printf '%s\n' '{"title_en":"USB Storage","title_zh":"USB 存储","description_en":"Read-only USB host and disk checks.","description_zh":"只读检测 USB 主机与硬盘挂载状态。"}' > modules/pilot_usb_storage/config.json
+    optional_configs+=(modules/pilot_usb_storage/config.json)
+    optional_names+=('"pilot_usb_storage.so"')
+fi
+
+if [[ ${PILOT_USBSSD_LAB:-0} == 1 ]]; then
+    mkdir -p modules/pilot_usbssd
+    printf '%s\n' '{"title_en":"USB SSD","title_zh":"USB SSD","description_en":"USB role and disk diagnostics. Not a recording destination.","description_zh":"USB 角色和磁盘检测，非录像目标。"}' > modules/pilot_usbssd/config.json
+    optional_configs+=(modules/pilot_usbssd/config.json)
+    optional_names+=('"pilot_usbssd.so"')
+fi
 
 # Loader contract: array of enabled module filenames (framework validator format).
 printf '{"modules":["%s"' "${files[0]}" > modules.json
 printf ',"%s"' "${files[@]:1}" >> modules.json
 printf ']}\n' >> modules.json
-cat > modules.meta.json <<'JSON'
+capture_names=$(IFS=,; echo "${optional_names[*]}")
+cat > modules.meta.json <<JSON
 {
   "format": 1,
   "device": "FX30-6.01",
@@ -91,7 +129,8 @@ cat > modules.meta.json <<'JSON'
     {"id":"photo","title":"Photo and Media","modules":["pilot_raw.so","pilot_burst.so","pilot_cardspeed.so"]},
     {"id":"ramfx-video","title":"RAMFX / Video + Creative Look","modules":["pilot_playback.so","pilot_videomodel.so","pilot_looks.so"]},
     {"id":"hardware","title":"Hardware","modules":["pilot_fan.so"]},
-    {"id":"diagnostics","title":"Diagnostics","modules":["pilot_checks.so","pilot_fwverify.so"]}
+    {"id":"diagnostics","title":"Diagnostics","modules":["pilot_checks.so","pilot_fwverify.so"]},
+    {"id":"capture","title":"Monitoring and Capture","modules":[$capture_names]}
   ]
 }
 JSON
@@ -113,11 +152,18 @@ RAMFX-derived camera features:
 Other Pilot features:
   pilot_fan.so       Still Fan On/Off (experimental)
   pilot_checks.so    read-only LCD and SDB checks
+  Optional pilot_usb_storage.so: read-only root hub and disk detection
+  Optional pilot_usbssd.so: USB role/disk diagnostics, no external recording
+  Optional pilot_monitor.so: OPD only; grid and presenter required
+  Optional pilot_precapture.so: photo ring; requires shutter and still adapter
   pilot_fwverify.so  firmware identity/guard
 
 modules.meta.json is documentation for humans and tools; the camera ignores it.
 Do not copy QEMU-only files (modules.jsn, menuui.so, observer payloads) to a real SD card.
 TXT
+if [[ ${PILOT_USBSSD_LAB:-0} == 1 && ${PILOT_USBSSD_HOST_LAB:-0} == 1 ]]; then
+    echo 'LAB: USB Host preference and explicit role requests enabled; no automatic role changes.' >> README.txt
+fi
 if [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 1 ]]; then
     echo 'RAW isolation build: original Sony selection, no ADC14 linkage or CP polling.' >> README.txt
 elif [[ ${PILOT_RAW_NATIVE_ONLY:-2} == 3 ]]; then
@@ -128,7 +174,7 @@ fi
 if [[ ${PILOT_LOOK_TONE:-0} == 1 ]]; then
     echo 'Experimental LOOK_TONE 6.01: stop recording, check state before use; restore Stock before downgrade.' >> README.txt
 fi
-sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_videomodel/config.json README.txt "${files[@]}" > SHA256SUMS
+sha256sum modules.json modules.meta.json modules/pilot_checks/config.json modules/pilot_fan/config.json modules/pilot_playback/config.json modules/pilot_raw/config.json modules/pilot_burst/config.json modules/pilot_videomodel/config.json "${optional_configs[@]}" README.txt "${files[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS
 echo "Pilot SD package complete: ${#files[@]} modules in $out"
 
