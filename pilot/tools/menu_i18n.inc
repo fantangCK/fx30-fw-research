@@ -14,10 +14,24 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
                 return zh ? sdb[i].cn : sdb[i].en;
         return value;
     }
-    if ((strcmp(module,"pilot_fan.so") && strcmp(module,"pilot_checks.so") &&
+    if ((strcmp(module,"pilot_monitor.so") && strcmp(module,"pilot_precapture.so") &&
+        strcmp(module,"pilot_usbssd.so") && strcmp(module,"pilot_usb_storage.so") && strcmp(module,"pilot_fan.so") && strcmp(module,"pilot_checks.so") &&
         strcmp(module,"pilot_looks.so") && strcmp(module,"pilot_videomodel.so") &&
         strcmp(module,"pilot_playback.so"))) return value;
     static const struct { const char *en, *cn; } entries[] = {
+        {"OPD Scope","测光示波器"}, {"OPD Curve","测光曲线"}, {"OPD Source","OPD 数据源"},
+        {"No OPD source","无 OPD 数据源"}, {"Waiting for OPD","等待 OPD 数据"}, {"OPD received","已收到 OPD 数据"},
+        {"No still source / writer","未接入照片源或写入端"}, {"Blocked","未开放"},
+        {"Blocked: Target unverified","未验证录制目标"}, {"Blocked: Host off","未开启主机模式"},
+        {"Blocked: No USB disk","未见 USB 硬盘"}, {"Blocked: Gadget","USB 从设备模式"},
+        {"Blocked: Read-only","硬盘只读"}, {"Blocked: No direct mount","硬盘未直接挂载"},
+        {"USB Host Status","USB 主机状态"}, {"USB Disk Status","USB 硬盘状态"},
+        {"USB device mode","USB 从设备模式"}, {"No role active","未激活 USB 角色"},
+        {"Host, no hub","主机未枚举"},
+        {"Root hub active","根集线器已枚举"}, {"No root hub","未见根集线器"},
+        {"No USB disk","未见 USB 硬盘"}, {"Disk found","已识别硬盘"},
+        {"Mounted RO","已只读挂载"}, {"Mounted RW","已读写挂载"},
+        {"Multiple mounts","多个挂载点"}, {"Probe failed","检测失败"},
         {"Still Fan","静态拍摄风扇"},
         {"Fan Policy","风扇策略"}, {"Read Fan Policy","读取风扇策略"},
         {"Sony Fan Policy","原厂风扇策略"},
@@ -103,6 +117,14 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
         static const char *const cn[]={"原始外观","FL2/FL3","富士","徕卡"};
         const char *const *choices=option_localized_choices(opt,en,cn,4,g_menu_lang);
         if (choices) text.choices=choices;
+    }
+    if (module && opt && opt->kind==PILOT_UI_OPT_ENUM && g_menu_lang==PILOT_LANG_ZH) {
+        static const char *const duration[]={"1 秒","2 秒","3 秒","5 秒"};
+        static const char *const meter[]={"关闭","亮度波形","RGB 分量波形","RGB 叠加波形","RGB 直方图"};
+        if (!strcmp(module,"pilot_monitor.so") && opt->label && opt->choice_count==5) {
+            if (!strcmp(opt->label,"OPD Scope")) text.choices=meter;
+        }
+        if (!strcmp(module,"pilot_precapture.so") && opt->label && !strcmp(opt->label,"Pre-Capture Duration") && opt->choice_count==4) text.choices=duration;
     }
     return text;
 }

@@ -16,6 +16,11 @@ int main(void) {
         PilotUiOption sdb={.kind=PILOT_UI_OPT_ENUM,.label="WiFi 配置",.choices=wifi,.choice_count=3};
         assert(!strcmp(fx30_menu_text("pilot_checks.so","Live View Temperature",zh),
                        zh?"实时取景温度":"Live View Temperature"));
+        static const char *const scopes[]={"Off","Luma","RGB Parade","RGB Wave","RGB Hist"};
+        PilotUiOption meter={.kind=PILOT_UI_OPT_ENUM,.label="OPD Scope",.choices=scopes,.choice_count=5};
+        PilotOptionText scope=fx30_option_text("pilot_monitor.so",&meter);
+        assert(!strcmp(scope.choices[3],zh?"RGB 叠加波形":"RGB Wave"));
+        assert(!strcmp(fx30_menu_text("pilot_monitor.so","No OPD source",zh),zh?"无 OPD 数据源":"No OPD source"));
         PilotOptionText w=fx30_option_text("pilot_sdb.so",&sdb);
         assert(!strcmp(w.label,zh?"WiFi 配置":"WiFi Configuration"));
         assert(!strcmp(w.choices[2],zh?"仅使用系统 Wi-Fi":"System Wi-Fi only"));

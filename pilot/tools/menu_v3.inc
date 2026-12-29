@@ -1,5 +1,5 @@
 /* FX30: the view never changes manifest order or copies registered options. */
-enum { FX_SETTINGS=8, FX_MANAGE=9, FX_GROUPS=9, FX_ROWS=14 };
+enum { FX_SETTINGS=8, FX_MANAGE=9, FX_GROUPS=9, FX_ROWS=16 };
 _Static_assert(PILOT_LIST_ITEMS_MAX >= FX_GROUPS,"Pilot list too small");
 typedef struct { const char *en,*zh,*module,*key; } FxRow;
 typedef struct { const char *en,*zh; FxRow rows[FX_ROWS]; } FxGroup;
@@ -10,18 +10,28 @@ static const FxGroup fx_groups[FX_GROUPS]={
         FX_OPT("Video Mode","视频模式",videomodel,"Video Mode"),
         FX_OPT("Remember Video Mode","记住视频模式",videomodel,"Remember Video Mode"),
         FX_OPT("Auto Restore","自动恢复",videomodel,"Auto Restore"),
-        FX_OPT("Reset Video Mode","重置视频模式",videomodel,"Video Mode")}},
+        FX_OPT("Reset Video Mode","重置视频模式",videomodel,"Video Mode"),
+        FX_OPT("SSD Recording Status","SSD 外录状态",usbssd,"USB SSD Record"),
+        FX_OPT("USB Role and Disk","USB 角色与磁盘",usbssd,"USB SSD Status"),
+        FX_OPT("SSD Details","SSD 设备信息",usbssd,"USB SSD Disk"),
+        FX_OPT("SSD Transport","SSD 传输链路",usbssd,"USB SSD Transport"),
+        FX_OPT("SSD Host Preference","SSD 主机偏好",usbssd,"USB SSD Host Mode"),
+        FX_OPT("Request Role Once (LAB)","单次请求角色（实验）",usbssd,"USB SSD Apply LAB"),
+        FX_OPT("USB VBUS Status","USB 供电状态",usbssd,"USB SSD VBUS"),
+        FX_OPT("USB Bus Enumeration","USB 总线枚举",usbssd,"USB SSD Bus"),
+        FX_OPT("SSD Preflight","外录预检",usbssd,"USB SSD Preflight")}},
     {"02  Creative Looks","02  创意外观",{
         FX_OPT("Creative Look","创意外观",looks,"Creative Look"),
         FX_OPT("Check Look State","检查外观状态",looks,"Check Look State"),
         FX_OPT("Restore Original","恢复原厂",looks,"Restore Original Look")}},
     {"03  Monitoring","03  监看工具",{
-        FX_WAIT("Waveform","波形图"), FX_WAIT("RGB Parade","RGB 分量波形"),
-        FX_WAIT("Histogram","直方图"), FX_WAIT("False Color","伪色"),
-        FX_WAIT("Frame Guides","构图参考线"), FX_WAIT("LCD Calibration","液晶屏校色"),
+        FX_OPT("OPD Scope","测光示波器",monitor,"OPD Scope"),
+        FX_OPT("OPD Curve","测光曲线",monitor,"OPD Curve"),
+        FX_OPT("OPD Source","OPD 数据源",monitor,"OPD Source"),
         FX_OPT("Temperature Display","温度显示",checks,"Temperature Display")}},
     {"04  Photography","04  照片功能",{
-        FX_WAIT("Pre-Capture","预拍摄"), FX_WAIT("Pre-Capture Duration","预拍摄时长"),
+        FX_OPT("Pre-Capture","预拍摄",precapture,"Pre-Capture"), FX_OPT("Pre-Capture Duration","预拍摄时长",precapture,"Pre-Capture Duration"),
+        FX_OPT("Pre-Capture Status","预拍摄状态",precapture,"Pre-Capture Status"),
         FX_OPT("ADC14 Status","ADC14 状态",checks,"ADC14 Selector Status")}},
     {"05  Playback and Display","05  回放与显示",{
         FX_OPT("3:2 Playback","3:2 回放",playback,"3:2 Playback"),
@@ -51,7 +61,9 @@ static const FxGroup fx_groups[FX_GROUPS]={
         FX_OPT("Highest Thermal Zone","最高温区",checks,"Temperature (Highest Zone)"),
         FX_OPT("Next Thermal Zone","下一温区",checks,"Next Thermal Zone"),
         FX_OPT("Sampled Peak","采样峰值",checks,"Sampled Peak"),
-        FX_OPT("Export Logs","导出日志",menu_ui,"Export Logs")}},
+        FX_OPT("Export Logs","导出日志",menu_ui,"Export Logs"),
+        FX_OPT("USB Host Status","USB 主机状态",usb_storage,"USB Host Status"),
+        FX_OPT("USB Disk Status","USB 硬盘状态",usb_storage,"USB Disk Status")}},
     {"09  Pilot Settings","09  Pilot 设置",{
         FX_OPT("Language","语言",menu_ui,"Language"), FX_OPT("Startup Notification","启动通知",menu_ui,"Startup Notification"),
         FX_OPT("OSD Notification","屏幕通知",menu_ui,"OSD Notification"), FX_WAIT("Module Management","模块管理"),
@@ -89,6 +101,14 @@ static PilotUiOption *fx_find(const FxRow *row,size_t owner)
     }
     return NULL;
 }
+/* Skip both LAB controls together on normal builds. Rendering and dispatch
+ * must agree even when an older SSD module lacks the new diagnostic tail. */
+static const FxRow *fx_visible_row(size_t group,size_t n)
+{
+    const FxRow *rows=fx_groups[group].rows;
+    if(group==0 && n>=8 && n<FX_ROWS-2 && !fx_find(&rows[8],fx_owner(rows[8].module))) n+=2;
+    return &rows[n];
+}
 /* Match primary categories, leaving auxiliary modules in manifest order.
  * A visible position is never a module index, including on Back. */
 static size_t fx_manage_row[PILOT_LIST_ITEMS_MAX];
@@ -96,7 +116,9 @@ static size_t fx_manage_rank(const char *name)
 {
     static const char *const order[]={
         "pilot_videomodel.so","pilot_looks.so","pilot_playback.so","pilot_fan.so",
-        "pilot_sdb.so","pilot_checks.so","pilot_raw.so","pilot_burst.so","pilot_menu_ui.so"
+        "pilot_sdb.so","pilot_checks.so","pilot_raw.so","pilot_burst.so",
+        "pilot_cardspeed.so","pilot_monitor.so","pilot_precapture.so","pilot_usb_storage.so",
+        "pilot_usbssd.so","pilot_menu_ui.so","pilot_fwverify.so"
     };
     size_t rank=0;
     while(rank<sizeof order/sizeof *order && strcmp(name,order[rank])) ++rank;
@@ -133,7 +155,8 @@ static const PilotUiPage *fx_build(void *user)
         const FxGroup *group=&fx_groups[id];
         page->title=zh?group->zh:group->en;
         for(;n<FX_ROWS && group->rows[n].en;n++) {
-            const FxRow *r=&group->rows[n];
+            const FxRow *r=fx_visible_row(id,n);
+            if(!r->en) break;
             size_t owner=fx_owner(r->module);
             PilotUiComponent *c=&fx_rows[id][n];
             *c=(PilotUiComponent){.kind=PILOT_UI_COMP_TEXT,.label=zh?r->zh:r->en,.value=zh?"不可用":"N/A"};
@@ -146,6 +169,9 @@ static const PilotUiPage *fx_build(void *user)
                 continue;
             }
             PilotUiOption *opt=fx_find(r,owner);
+            /* Optional tails never shift existing row IDs or picker callbacks. */
+            if(!opt && r->module && (!strcmp(r->module,"pilot_usb_storage.so") ||
+               !strcmp(r->module,"pilot_usbssd.so"))) break;
             if(!opt) continue;
             c->kind=PILOT_UI_COMP_TOGGLE;
             if(id==0 && n==3) { c->value=zh?"标准模式":"Standard"; continue; }

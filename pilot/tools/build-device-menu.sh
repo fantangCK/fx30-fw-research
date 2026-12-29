@@ -32,6 +32,12 @@ s=s.replace(anchor,'''    static const struct { const char *name, *en, *zh; } la
         {"pilot_playback.so","Playback and Display","回放与显示"},
         {"pilot_looks.so","Creative Looks","创意外观"},
         {"pilot_burst.so","Continuous Shooting","连拍"},
+        {"pilot_cardspeed.so","Media Rate Guard","卡速保护"},
+        {"pilot_fwverify.so","Firmware Verify","固件校验"},
+        {"pilot_usbssd.so","USB SSD","USB SSD"},
+        {"pilot_usb_storage.so","USB Storage","USB 存储"},
+        {"pilot_monitor.so","Monitoring Tools","监看工具"},
+        {"pilot_precapture.so","Pre-Capture","预拍摄"},
     };
     if (!strcmp(g_mod_names[i],"pilot_sdb.so"))
         snprintf(g_mod_titles[i],sizeof g_mod_titles[i],"%s",

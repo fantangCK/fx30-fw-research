@@ -34,7 +34,7 @@ edit(s[start:end], """    size_t mod_idx = (size_t)(uintptr_t)g_active_page->use
         const PilotUiComponent *row=&g_active_page->components[row_idx];
         if (row->target_page) return 0;
         if (row->kind!=PILOT_UI_COMP_TOGGLE || mod_idx>=FX_GROUPS || row_idx>=FX_ROWS) return 1;
-        const FxRow *r=&fx_groups[mod_idx].rows[row_idx];
+        const FxRow *r=fx_visible_row(mod_idx,row_idx);
         size_t owner=fx_owner(r->module);
         PilotUiOption *source=fx_find(r,owner);
         if (!source) return 1;
@@ -60,7 +60,7 @@ for ret in ('return;', 'return 1;'):
     if (fx_category(g_active_page)) {
         size_t group=(uintptr_t)g_active_page->user_data;
         if(group<FX_GROUPS && row_idx<FX_ROWS && row_idx<g_active_page->component_count) {
-            const FxRow *r=&fx_groups[group].rows[row_idx];
+            const FxRow *r=fx_visible_row(group,row_idx);
             if(fx_owner(r->module)==mod_idx) opt=fx_find(r,mod_idx);
         }
     } else if(active_opt_array(mod_idx,&opts,&opt_cnt) && row_idx<opt_cnt) opt=&opts[row_idx];
@@ -135,6 +135,10 @@ v=lv.read_text()
 for a,b in [('    lv_load_config();','''    lv_load_config();
     if(!fx_has_settings) fx_boot=g_lv_cfg_boot_toast;
     fx_sync_prefs();'''),('|| !g_lv_cfg_boot_toast)','|| !fx_boot)'),('    lv_set_banner_internal(msg, duration_ms);','''    if(!fx_osd) return PILOT_STATUS_DISABLED;
+    /* FX30 LiveView lacks CJK glyphs. Keep menu localization off the OSD. */
+    for(const unsigned char *c=(const unsigned char *)msg; *c; ++c) {
+        if(*c>=0x80) { msg="Check Pilot menu"; break; }
+    }
     lv_set_banner_internal(msg, duration_ms);''')]:
     if v.count(a)!=1: raise SystemExit('unexpected SDK toast: '+a)
     v=v.replace(a,b)
