@@ -12,7 +12,7 @@
 | [`menu_layout/`](menu_layout/README.md) | `PILOT_MENU_LAYOUT_LAB=1`，只读 `layout.json` 调整菜单显示顺序；不调整加载顺序 |
 | `pilot_canvas/` | FX30 LCD 双槽画布、Monitor 专属反馈、共享绘图与重绑；按消费者自动加入 |
 | `grid/`、`sigma_ui/` | 构图和快捷页实验模块，默认不打包；未接真实图像视口与输入 |
-| [`lcdcal/`](lcdcal/README.md)、`nonvideo/` | `PILOT_LCDCAL_EMBED=1` 复用 Canvas 槽，或 `PILOT_LCDCAL_LAB=1` 独立加载。8 位 Canvas 参考色卡、三预设和离线模拟事务；无后屏写入。Himpq / Pilot contributors 的许可和署名见 [非视频核对表](../docs/nonvideo-matrix.md) |
+| [`lcdcal/`](lcdcal/README.md)、`nonvideo/` | `PILOT_LCDCAL_EMBED=1` 复用 Canvas 槽，或 `PILOT_LCDCAL_LAB=1` 独立加载。8 位 Canvas 居中/全屏色卡、图层状态、三预设和 CP 源表只读试算；无后屏写入。Himpq / Pilot contributors 的许可和署名见 [非视频核对表](../docs/nonvideo-matrix.md) |
 | `monitor/` | 44×30 OPD 测光和示波面板，只提交给配套 Canvas，非 LCD 像素源 |
 | [`rawvideo/`](rawvideo/README.md) | `PILOT_RAWVIDEO_LAB=1` 独立 12-bit Bayer → DNG 序列写入端；只读视频模式，未接入机身 RAW 源和 REC |
 | `precapture/` | 照片预拍（RAW/JPEG）；视频预录列入后续计划，不随当前模块发布 |

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+python3 -B ../../tools/check_local_layout.py --strict
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cc -std=c11 -Wall -Wextra -Werror ../experimental/{test_features,features}.c -o "$tmp/features"
 "$tmp/features"
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -DPILOT_MODEL_FX30 -I../../upstream/patch -I../../upstream/modules/menu_ui)
-for name in opd_scope canvas_fx30 canvas_input menu_layout grid grid_module lcdcal lcdcal_recovery lcdcal_module sigma_pages usbssd monitor monitor_live menu_opd monitor_canvas precapture photo still_capacity still_raw still_native still_owner still_shift still_input still_event movie_input rawvideo raw raw_selectors raw_syncwrite looks recording og_cp video_menu guard57 checks lv_temp fan probes; do
+for name in opd_scope canvas_fx30 canvas_input menu_layout grid grid_module lcdcal lcdcal_source lcdcal_output lcdcal_recovery lcdcal_module sigma_pages usbssd usb_port_trace usb_lan_session monitor monitor_live menu_opd monitor_canvas precapture photo still_capacity still_raw still_native still_owner still_shift still_input still_event movie_input rawvideo raw raw_selectors raw_syncwrite looks recording og_cp video_menu guard57 checks lv_temp fan probes; do
     cc "${flags[@]}" "test_$name.c" -rdynamic -pthread -ldl -lm -o "$tmp/$name"
     "$tmp/$name"
 done
+cc "${flags[@]}" -DPILOT_LCDCAL_LIVE_LAB=1 test_lcdcal_source.c -rdynamic -pthread -ldl -lm -o "$tmp/lcd-live"
+"$tmp/lcd-live"
 if [[ ${PILOT_TEST_JPEG:-0} == 1 ]]; then python3 test_photo_interop.py "$tmp/photo"; fi
 cc "${flags[@]}" -shared -fPIC -fvisibility=hidden ../lcdcal/pilot_lcdcal.c -ldl -lm -o "$tmp/lcdcal.so"
 cc "${flags[@]}" test_lcdcal_canvas.c -rdynamic -pthread -ldl -lm -o "$tmp/lcdcal-canvas"
@@ -23,7 +26,7 @@ for name in usbssd_daemon usbssd_exfat usbssd_port_cache; do
     "$tmp/$name"
 done
 # Offline observations and FX30 volume fixtures, no camera or SDB credentials.
-for name in usb_role_probe usb_fsys_volume usb_host_timeline cp_rec_probe photo_read_sdb photo_ap_static lcd_read_sdb; do
+for name in local_paths local_snapshot usb_role_probe usb_fsys_volume usb_host_timeline cp_rec_probe photo_read_sdb photo_ap_static lcd_read_sdb; do
     (cd ../../tools && python3 -B -m unittest "tests.test_$name")
 done
 cc "${flags[@]}" -shared -fPIC -fvisibility=hidden ../monitor/pilot_monitor.c -pthread -ldl -o "$tmp/monitor.so"
