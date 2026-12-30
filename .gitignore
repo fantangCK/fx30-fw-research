@@ -58,3 +58,6 @@ dist/
 # Local investigation scratch files; keep module sources visible.
 /_tmp_read.sh
 /work/usbssd-deploy/*.bin
+
+# Generated symbol-export dumps from tools/cp_symbols.py; regenerable.
+tools/out/

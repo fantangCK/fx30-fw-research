@@ -5,7 +5,7 @@
 | 入口 | 功能 | 恢复边界 |
 |---|---|---|
 | `fx30.py` → 6 → 3 → 1 | Pilot 首次完整安装，AP 和常驻 DSO 复核后再进入 CP | 持久修改。AP 和 CP 分别还原；卸载 AP 不会还原 CP。 |
-| 6 → 3 → 2 | Pilot 单项检查、维护和恢复 | 只走 `pilot/pilot_flash.py`；保留 `pilot/local/flash/` 计划、`device-state/` 备份及 `flash-logs/` 日志。 |
+| 6 → 3 → 2 | Pilot 单项检查、维护和恢复 | 只走 `pilot/pilot_flash.py`；保留 `pilot/local/device/flash/` 计划、`device/state/` 备份及 `logs/flash/` 日志。 |
 | 6 → 2 | Pilot SD 模块管理 | SD 卡操作不是框架安装。 |
 | 8 → 1 / 2 / 3 | RAMFX 离线校验 / 真机导入 / 清理同包残留 | 临时写入服务文件，读回后清理，不固化 Pilot 或 AP/CP 固件。清残留不卸载运行中的菜单，原厂设置可能持久化。 |
 
@@ -25,7 +25,7 @@ python pilot/pilot_flash.py dso-check
 python pilot/pilot_flash.py doctor
 ```
 
-`dso-build` 在 Windows 调用 WSL Ubuntu。其他 sysroot 可在 WSL 中用 `PILOT_SYSROOT=/path/to/fx30-root bash pilot/tools/build-fx30-framework.sh`。默认只读 `/root/fx30/fx30-qemu/runtime/analysis/menu-root/lib/` 的相机库。新产物为 `pilot/local/flash/pilot_ap_flash.so` 和 `pilot/local/flash/upstream/pilot_fx30.so`。`dso-use-local PATH` 只接受同一哈希。升级上游或更换编译器时须重新审查构建差异，不要仅替换哈希放行。
+`dso-build` 在 Windows 调用 WSL Ubuntu。其他 sysroot 可在 WSL 中用 `PILOT_SYSROOT=/path/to/fx30-root bash pilot/tools/build-fx30-framework.sh`。默认只读 `/root/fx30/fx30-qemu/runtime/analysis/menu-root/lib/` 的相机库。新产物为 `pilot/local/device/flash/pilot_ap_flash.so` 和 `pilot/local/device/flash/upstream/pilot_fx30.so`。`dso-use-local PATH` 只接受同一哈希。升级上游或更换编译器时须重新审查构建差异，不要仅替换哈希放行。
 
 | 构件 / 读回 | SHA-256 |
 |---|---|

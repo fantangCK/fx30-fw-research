@@ -27,4 +27,4 @@ PILOT_RAWVIDEO_LAB=1 PILOT_SD_OUT="$out" bash modules/build-sync.sh
 
 默认不开启，单独启用时标准包从 10 增到 11 个模块。加载器上限 16 个，不能直接叠加到已经满员的配置。不要将实验包覆盖在用卡。
 
-主机测试：[test_rawvideo.c](../tests/test_rawvideo.c)，已加入 `modules/tests/run.sh`。从 Windows 仓库根可执行 `python -B pilot/local/test.py host`。导航回归使用仓库 `upstream` 对应的测试和菜单源码，不能用打包专用的冻结 SDK 替代。测试使用合成数据和模拟视频状态，不是真机验收。单测程序可接收一个空目录参数保留输出供检查，含故意制造的碰撞文件；只使用 `C0000001` 的两帧做解码对照。
+主机测试：[test_rawvideo.c](../tests/test_rawvideo.c)，已加入 `modules/tests/run.sh`。从 Windows 仓库根可执行 `python -B pilot/local/tools/tests/test.py host`。导航回归使用仓库 `upstream` 对应的测试和菜单源码，不能用打包专用的冻结 SDK 替代。测试使用合成数据和模拟视频状态，不是真机验收。单测程序可接收一个空目录参数保留输出供检查，含故意制造的碰撞文件；只使用 `C0000001` 的两帧做解码对照。

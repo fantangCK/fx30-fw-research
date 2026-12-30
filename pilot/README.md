@@ -8,10 +8,12 @@ Pilot 相关内容是独立子项目，根 README 不覆盖本文档。
 不再保存 OG 工具。交叉引用只允许作为已冻结证据，不构成任务所有权转移。
 
 **日志分离**：pilot 线所有主机侧状态都在 `pilot/local/` 下
-（`device-state/` 备份、`flash/` 计划与 DSO、`flash-logs/` 操作日志、`sd-logs/`、
-`sd-backups/`），不写 ramfx 会话目录、`dumps/` 或 `reference/`。
+（`device/state/` 备份、`device/flash/` 计划与 DSO、`logs/flash/` 操作日志、`logs/sd/`、
+`device/backups/sd/`），不写 ramfx 会话目录、`dumps/` 或 `reference/`。
 
 ## 文档
+
+- [本地工作区与离线校验](docs/local-workspace.md)：新实验先分配独立 run，结束前执行 `python -B pilot/tools/check_local_layout.py --strict`。
 
 - **[HANDOFF.md — 项目移交提示词（先读这个）](HANDOFF.md)**
 - [主机工具索引、旧命令迁移与测试](tools/README.md)
@@ -22,7 +24,7 @@ Pilot 相关内容是独立子项目，根 README 不覆盖本文档。
 
 - FX30 6.01 QEMU 中已验证：框架加载、Pilot 菜单入口、子菜单、模块详情和返回导航。
 - `pilot/pilot_flash.py` 是**真机框架注入/还原工具**（AP/CP/WBI，写固件，
-  自动备份到 `pilot/local/device-state/`）；`fx30.py` 主菜单第 6 项第 3 个子菜单
+  自动备份到 `pilot/local/device/state/`）；`fx30.py` 主菜单第 6 项第 3 个子菜单
   接入。AP、CP、DSO 均以 `pilot/upstream` 锁定的 Himpq/Pilot 为准，见[完整性检查](../docs/15-install-integrity.md)。
 - `pilot/modules/` 下的本地模块与官方菜单宿主组成十模块包，详见下表。
 - `burst` 模块的 QEMU 运行时内存补丁已确认；`raw` 模块使用同一机制，其 15 字节目标与已验证的 v2 RAW 菜单补丁一致。
@@ -95,7 +97,7 @@ HD OS 应在原厂传感器窗口下测试。2K OS、其他 OG 分辨率和 CL �
 
 ## FX30 6.01 Pilot 分模块测试包
 
-在 WSL 的仓库根目录运行 `bash pilot/modules/tests/run.sh`，再设置 `PILOT_A6700_SYSROOT` 为 FX30 解包根目录、`PILOT_SDK` 为冻结的 FX30 菜单 SDK 绝对路径（菜单基线哈希由 `tools/build-device-menu.sh` 校验），运行 `bash pilot/modules/build-sync.sh`。输出在 `pilot/local/sync/device/`，只包含模块、加载清单和校验文件，不含 Pilot 主程序。需先加载 `pilot_menu_ui.so`，其余按 `modules.json` 选择，不与旧 raw/burst/oversample 模块重复加载。
+在 WSL 的仓库根目录运行 `bash pilot/modules/tests/run.sh`，再设置 `PILOT_A6700_SYSROOT` 为 FX30 解包根目录、`PILOT_SDK` 为冻结的 FX30 菜单 SDK 绝对路径（菜单基线哈希由 `tools/build-device-menu.sh` 校验），运行 `bash pilot/modules/build-sync.sh`。输出在 `pilot/local/device/sync/device/`，只包含模块、加载清单和校验文件，不含 Pilot 主程序。需先加载 `pilot_menu_ui.so`，其余按 `modules.json` 选择，不与旧 raw/burst/oversample 模块重复加载。
 
 | Pilot 模块 | 菜单与边界 |
 |---|---|

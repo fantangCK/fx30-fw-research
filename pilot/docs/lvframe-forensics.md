@@ -8,7 +8,7 @@ LiveView/LCD 真实帧描述符（格式、宽高、stride、有效区、缓冲�
 
 ## 2026-12-29 真机回读（FX30 6.01）
 
-卡包 `38BB8E765C3A7F7A`：15/15 初始化成功，`observer=registered`，启动约 20 秒记录 `see kind=LCD seq=1`，384 条映射、44 条 wvt。用户三次查询均为通知阶段，并非连续像素证据。中文 OSD 缺字。菜单候选 `4b26476f…` 保留中文菜单，LiveView 提示使用英文，非 ASCII 输入回退 `Check Pilot menu`；Host 通过，已写卡，待冷启动验收。私有日志 `pilot/local/capture-lab-WqFifN/lcd-test-dkbokcho/latest.log`。
+卡包 `38BB8E765C3A7F7A`：15/15 初始化成功，`observer=registered`，启动约 20 秒记录 `see kind=LCD seq=1`，384 条映射、44 条 wvt。用户三次查询均为通知阶段，并非连续像素证据。中文 OSD 缺字。菜单候选 `4b26476f…` 保留中文菜单，LiveView 提示使用英文，非 ASCII 输入回退 `Check Pilot menu`；Host 通过，已写卡，待冷启动验收。私有日志 `pilot/local/modules/precapture/lab/lcd_test/run_001/latest.log`。
 
 ## LCD 控件复核与按需采样（2026-12-29）
 
@@ -18,17 +18,17 @@ LiveView/LCD 真实帧描述符（格式、宽高、stride、有效区、缓冲�
 
 ### 第四阶段首次采样
 
-本次启动日志中 `LCD Frame Source val=1` 后约 2 秒收到 `seq=98 matched=3/3`。控件 34、35、36 均为 `param_delta=440`（0x1b8），`baseline=1 changed=0000`。这是同一回调内三个控件的首样，不是三组明暗对照；不足以判断场景响应或像素可用性。私有证据 `pilot/local/capture-lab-WqFifN/hist-live-d8a64z1g/latest.log`。后续逐次确认日志有新增序号，再改变一个条件。
+本次启动日志中 `LCD Frame Source val=1` 后约 2 秒收到 `seq=98 matched=3/3`。控件 34、35、36 均为 `param_delta=440`（0x1b8），`baseline=1 changed=0000`。这是同一回调内三个控件的首样，不是三组明暗对照；不足以判断场景响应或像素可用性。私有证据 `pilot/local/modules/precapture/lab/hist_live/run_010/latest.log`。后续逐次确认日志有新增序号，再改变一个条件。
 
 ### 亮场与自动采样候选
 
 亮场 `seq=1223` 控件 34 的 `changed=0800` 仅表示 +0x1e4 所在 4 字节改变，35/36 未变。暗场未见新增菜单动作或采样，不作对照。`SDB_PS_OFF` 是无线省电设置，不能作为 LCD 休眠证据。
 
-`PILOT_LV_HIST_SERIES=1` 仅诊断构建开启；首次 LCD 回调起 65 秒内，间隔至少 5 秒、最多 12 组，不补采，无后台线程。核对 `param == widget + 440`，自动日志 `idx:变化掩码:+0x1e4低字节`，星号为新基线。无像素，不直接读取帧缓冲。候选 0a750095 已写卡 19/19，已远程重启验证；回退 `pilot/local/capture-lab-WqFifN/series-update-ox2ud1je/before`。
+`PILOT_LV_HIST_SERIES=1` 仅诊断构建开启；首次 LCD 回调起 65 秒内，间隔至少 5 秒、最多 12 组，不补采，无后台线程。核对 `param == widget + 440`，自动日志 `idx:变化掩码:+0x1e4低字节`，星号为新基线。无像素，不直接读取帧缓冲。候选 0a750095 已写卡 19/19，已远程重启验证；回退 `pilot/local/modules/precapture/lab/series-update-ox2ud1je/before`。
 
 ### 自动采样实测（FX30 6.01，包 6BC878975076D04E）
 
-SDB 重启后约 26 秒重连，15/15 初始化成功。首次 LCD 回调在启动后 11 秒，16–72 秒共 12 组，序号 17→415，每组 3/3。三个控件 +0x1E4 低字节始终为 01/00/00，首组之后全部变化掩码为零。用户确认已按暗→亮→暗切换镜头盖，实际切换时点未独立记录。三个控件的 +0x1B8..+0x1EB 在采样点均未随明暗变化，停止用该范围判断亮度；不能推断原厂直方图本身不变。下一步区分 view_histogram_data 绘制对象与 ds_histogram_data_yrgb_t 统计来源，二者均不能直接当作 RGB 帧。私有日志 `pilot/local/capture-lab-WqFifN/series-boot-tshu8ozk/latest.log`。
+SDB 重启后约 26 秒重连，15/15 初始化成功。首次 LCD 回调在启动后 11 秒，16–72 秒共 12 组，序号 17→415，每组 3/3。三个控件 +0x1E4 低字节始终为 01/00/00，首组之后全部变化掩码为零。用户确认已按暗→亮→暗切换镜头盖，实际切换时点未独立记录。三个控件的 +0x1B8..+0x1EB 在采样点均未随明暗变化，停止用该范围判断亮度；不能推断原厂直方图本身不变。下一步区分 view_histogram_data 绘制对象与 ds_histogram_data_yrgb_t 统计来源，二者均不能直接当作 RGB 帧。私有日志 `pilot/local/modules/precapture/lab/series_boot/run_001/latest.log`。
 
 ## 链路
 

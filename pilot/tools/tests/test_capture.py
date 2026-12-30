@@ -2,10 +2,36 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from PIL import Image
-from usb_capture import Photos, ThermalLog, prune, temperature
+from types import SimpleNamespace
+from unittest.mock import patch
+import local_paths
+from usb_capture import Photos, Session, ThermalLog, prune, temperature
 from monitor_preview import flash_report, load_lut
 
 class Tests(unittest.TestCase):
+    def test_workspace(self):
+        with local_paths.temporary_dir('precapture', 'capture_test') as root, \
+                patch.object(local_paths, 'LOCAL_ROOT', root):
+            args = SimpleNamespace(record=False, topic='usb_capture')
+            first, second = Session(args), Session(args)
+            self.assertEqual(first.folder, root/'modules'/'precapture'/'results'/'usb_capture'/'run_001')
+            self.assertEqual(second.folder.name, 'run_002')
+            self.assertEqual(first.photo_folder().name, 'run_001')
+            self.assertEqual(first.photo_folder().name, 'run_002')
+            args.topic = '../unsafe'
+            with self.assertRaises(ValueError):
+                Session(args)
+            def interrupted():
+                (first.spool/'00000000.ts').write_bytes(b'original')
+                raise RuntimeError('interrupted')
+            with patch.object(first, 'capture', interrupted), self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                first.run()
+            self.assertEqual((first.folder/'recovery'/'00000000.ts').read_bytes(), b'original')
+            self.assertFalse(first.spool.exists())
+            with patch.object(second, 'capture', lambda: (second.spool/'00000000.ts').touch()):
+                second.run()
+            self.assertFalse(second.spool.exists())
+
     def test_shutter(self):
         p = Photos(seconds=1, limit=6)
         im = Image.new('RGB', (1,1), 'red')

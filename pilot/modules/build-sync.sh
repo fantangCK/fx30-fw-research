@@ -2,12 +2,16 @@
 # Build the complete FX30 Pilot SD package. Never mount or write a card.
 # The output is flat because the camera loader resolves /pilot/*.so only.
 set -euo pipefail
+if [[ ${PILOT_LCDCAL_LIVE_LAB:-0} != 0 ]]; then
+    echo 'LCD live trials require an isolated module build, not build-sync.sh' >&2
+    exit 2
+fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 : "${PILOT_SDK:?set PILOT_SDK to the frozen FX30 menu SDK (absolute path)}"
 sdk=$(realpath "$PILOT_SDK")
 export PILOT_SDK="$sdk"
 if [[ ${PILOT_LOOK_TONE:-0} == 1 ]]; then
-    export PILOT_TONE_DIR=$(realpath "${PILOT_TONE_DIR:-$root/local/tone}")
+    export PILOT_TONE_DIR=$(realpath "${PILOT_TONE_DIR:-$root/local/modules/looks/dependencies/tone}")
 fi
 cd "$root"
 : "${PILOT_A6700_SYSROOT:?set PILOT_A6700_SYSROOT to the FX30 sysroot}"
@@ -19,7 +23,7 @@ case "$PILOT_OG_PROXY_TEST:$PILOT_OG57_MOVIE_LAB" in
   0:0|1:0|0:1) ;;
   *) echo 'Choose either 4K Proxy or 5.7K Movie, not both' >&2; exit 2;;
 esac
-out=${PILOT_SD_OUT:-local/sync/device}
+out=${PILOT_SD_OUT:-local/device/sync/device}
 mkdir -p "$out"
 out=$(realpath "$out")
 # One SDK for both the menu and module structs. Never edit the submodule.

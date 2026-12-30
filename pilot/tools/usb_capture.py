@@ -7,11 +7,11 @@ import queue
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 from PIL import Image
 from monitor_preview import load_lut, render
+import local_paths
 
 
 def temperature(line):
@@ -151,7 +151,7 @@ def finish(spool, output):
             with part.open('rb') as stream:
                 shutil.copyfileobj(stream, mux.stdin)
     if mux.returncode:
-        raise RuntimeError(f'Remux failed; parts preserved in {spool}')
+        raise RuntimeError('Remux failed; original segments retained')
 
 
 class Session:
@@ -162,9 +162,10 @@ class Session:
         self.latest = queue.Queue(maxsize=1)
         self.stop = threading.Event()
         self.error = None
-        self.folder = args.out.resolve()
-        self.folder.mkdir(parents=True,exist_ok=False)
-        self.spool = Path(tempfile.mkdtemp(dir=self.folder, prefix='buffer-'))
+        self.folder = local_paths.experiment_dir('precapture', args.topic)
+
+    def photo_folder(self):
+        return local_paths.allocate_run(self.folder / 'photos')
 
     def receive(self, proc):
         try:
@@ -181,6 +182,26 @@ class Session:
             self.stop.set()
 
     def run(self):
+        # Reserve a scratch run separately. Never auto-delete the only copy
+        # of recorded footage if recovery itself fails (e.g. file locked).
+        self.spool = local_paths.allocate_run(local_paths.checked('temp', 'tests', 'precapture', 'usb_capture'))
+        try:
+            self.capture()
+        except BaseException:
+            if any(self.spool.iterdir()):
+                dest = self.folder / 'recovery'
+                if dest.exists() or local_paths.is_link(dest):
+                    raise FileExistsError(f'Recovery occupied; segments remain in {self.spool}')
+                self.spool.rename(dest)
+                print(f'Capture interrupted; segments preserved in {dest}')
+            else:
+                self.spool.rmdir()
+            raise
+        for part in self.spool.glob('[0-9]*.ts'):
+            part.unlink()
+        self.spool.rmdir()
+
+    def capture(self):
         with subprocess.Popen(command(self.args,self.spool),stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE) as proc:
             reader = threading.Thread(target=self.receive,args=(proc,))
@@ -205,12 +226,9 @@ class Session:
                         proc.kill(); proc.wait()
                 reader.join()
         if self.error or proc.returncode:
-            raise RuntimeError(f'Capture stopped ({proc.returncode}); inspect {self.spool}') from self.error
+            raise RuntimeError(f'Capture stopped ({proc.returncode})') from self.error
         if self.record:
             finish(self.spool, self.folder/'recording.mkv')
-        for part in self.spool.glob('[0-9]*.ts'):
-            part.unlink()
-        self.spool.rmdir()
 
 
 def monitor(session,proc):
@@ -231,9 +249,9 @@ def monitor(session,proc):
         if not batch:
             result.config(text='No armed frames'); return
         try:
-            folder = Path(tempfile.mkdtemp(dir=session.folder,prefix='photos-'))
+            folder = session.photo_folder()
             for i,(stamp,frame) in enumerate(batch):
-                frame.save(folder/f'{i:03}-{int(1000*(stamp-batch[0][0]))}ms.png')
+                frame.save(folder/f'frame_{i:03}_{int(1000*(stamp-batch[0][0]))}ms.png')
             result.config(text=f'{len(batch)} frames: {folder.name}')
         except OSError as exc:
             result.config(text=f'Incomplete photo set: {exc}')
@@ -294,13 +312,16 @@ def main():
     parser.add_argument('--headless',action='store_true')
     parser.add_argument('--primary',default='16:9'); parser.add_argument('--secondary',default='9:16')
     parser.add_argument('--log',type=Path); parser.add_argument('--lut',type=Path)
-    parser.add_argument('out',type=Path,help='New session folder')
+    parser.add_argument('topic', nargs='?', type=local_paths.component, default='usb_capture',
+                        help='snake_case topic under precapture/results (not a path)')
     args = parser.parse_args()
     if args.audio and not args.device:
         parser.error('--audio requires --device')
     if args.headless and not args.record:
         parser.error('--headless requires --record')
-    Session(args).run()
+    session = Session(args)
+    print(f'Session: {session.folder}')
+    session.run()
 
 
 if __name__ == '__main__':

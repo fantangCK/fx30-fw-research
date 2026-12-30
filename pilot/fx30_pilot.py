@@ -8,12 +8,13 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 PILOT_DIR = Path(__file__).resolve().parent
 ROOT = PILOT_DIR.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(PILOT_DIR / "tools"))
+import local_paths as paths
 
 from fx30_burst_write import EXT, EXT_OFFSET, INT, INT_OFFSET, PRESETS, decode  # noqa: E402
 from pdt_common import EXPECTED_PDT_LEN, validate_blob  # noqa: E402
@@ -22,7 +23,7 @@ from pdt_lossless_raw import SINGLETON_TARGET_OFFSET, decode_raw_type  # noqa: E
 UPSTREAM = PILOT_DIR / "upstream"
 PILOT = UPSTREAM / "tools" / "pilot.py"
 TARGET = UPSTREAM / "targets" / "fx30" / "patch.json"
-STATE = PILOT_DIR / "local"
+STATE = paths.LOCAL_ROOT
 INIT = "git submodule update --init --recursive pilot/upstream"
 
 
@@ -113,7 +114,7 @@ def main():
             mode = cmd.add_mutually_exclusive_group(required=True)
             mode.add_argument("--dry-run", action="store_true")
             mode.add_argument("--yes", action="store_true", help="write to the selected SD card")
-            cmd.add_argument("--backup-dir", type=host_path, default=STATE / "sd-backups")
+            cmd.add_argument("--backup-dir", type=host_path, default=paths.checked("device", "backups", "sd"))
         elif name == "sd-logs":
             cmd.add_argument("--out", type=host_path, help="new local output directory")
     cmd = commands.add_parser("fw-check", help="compare a local appFw.so against the reference")
@@ -145,8 +146,7 @@ def main():
         if args.command == "sd-list":
             return run_pilot("modules", "list", "--card", card)
         if args.command == "sd-logs":
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            out = args.out or STATE / "sd-logs" / stamp
+            out = args.out or paths.allocate_run(paths.log_dir("sd")) / "files"
             if out.exists() or out.is_symlink():
                 raise ValueError(f"choose a new log output directory: {out}")
             return run_pilot("logs", "--card", card, "--out", out)

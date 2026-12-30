@@ -4,7 +4,7 @@
 
 边界：**本工具不安装 Pilot 框架**，不连接相机，不写 AP、CP、固件或 WBI。相机必须已经装有兼容的 Pilot 框架；只把模块拷到 SD 卡不会让原厂固件加载它。
 
-真机框架的安装/还原（AP/CP/WBI 固件写入）由独立工具 `pilot/pilot_flash.py` 负责，经 `fx30.py` 主菜单第 6 项第 3 个子菜单进入。两者完全分开：SD 工具无 USB 写入能力，注入工具不做 SD 卡模块管理；日志分别在 `pilot/local/sd-logs/` 与 `pilot/local/flash-logs/`。
+真机框架的安装/还原（AP/CP/WBI 固件写入）由独立工具 `pilot/pilot_flash.py` 负责，经 `fx30.py` 主菜单第 6 项第 3 个子菜单进入。两者完全分开：SD 工具无 USB 写入能力，注入工具不做 SD 卡模块管理；日志分别在 `pilot/local/logs/sd/` 与 `pilot/local/logs/flash/`。
 
 ## 准备
 
@@ -35,7 +35,7 @@ python pilot/fx30_pilot.py sd-list --card F:/
 `--dry-run` 校验模块大小、ELF 架构、哈希和目标路径，不创建文件。正式部署会：
 
 - 保留其他模块及顺序。
-- 备份现有清单和同名模块到 `pilot/local/sd-backups/`。
+- 备份现有清单和同名模块到 `pilot/local/device/backups/sd/`。
 - 写入后回读核对模块哈希。
 
 部署后安全弹出 SD 卡，再插到已关机的相机。
@@ -46,7 +46,7 @@ python pilot/fx30_pilot.py sd-list --card F:/
 python pilot/fx30_pilot.py sd-logs --card F:/
 ```
 
-日志默认保存到 `pilot/local/sd-logs/`。如果没有日志，检查：
+日志默认保存到 `pilot/local/logs/sd/`。如果没有日志，检查：
 
 - 卡根路径是否正确。
 - 相机是否已安装兼容框架。

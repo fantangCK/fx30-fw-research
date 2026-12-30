@@ -18,13 +18,13 @@
 
 ## FX30 6.01 LOOK_TONE（2026-12-28，实验构建）
 
-`pilot_looks.so` 默认仍为矩阵版。启用 `PILOT_LOOK_TONE=1` 后改用 `modules/looks/look_tone.inc`，不增加模块，不依赖 RAMFX 构建。冻结的 Test 5 私有表在 `pilot/local/tone/look-engine-data.h`（不入库，SHA-256 由 common/build.sh 固定）；可用 `PILOT_TONE_DIR` 指定目录。缺失或校验失败不能构建实验版。
+`pilot_looks.so` 默认仍为矩阵版。启用 `PILOT_LOOK_TONE=1` 后改用 `modules/looks/look_tone.inc`，不增加模块，不依赖 RAMFX 构建。冻结的 Test 5 私有表在 `pilot/local/modules/looks/dependencies/tone/look-engine-data.h`（不入库，SHA-256 由 common/build.sh 固定）；可用 `PILOT_TONE_DIR` 指定目录。缺失或校验失败不能构建实验版。
 
 在仓库根目录设置好 `PILOT_SDK` 和 `PILOT_A6700_SYSROOT` 后：
 
 ```bash
-PILOT_LOOK_TONE=1 bash pilot/modules/looks/build.sh pilot/local/tone/pilot_looks.so
-cc -std=c11 -O2 -DPILOT_MODEL_FX30 -I"$PILOT_SDK/patch" -I"$PILOT_SDK/modules/menu_ui" -Ipilot/local/tone -fsanitize=undefined,bounds -fno-sanitize-recover=all pilot/modules/tests/test_looks_tone.c -ldl -o /tmp/pilot-tone-test
+PILOT_LOOK_TONE=1 bash pilot/modules/looks/build.sh pilot/local/modules/looks/dependencies/tone/pilot_looks.so
+cc -std=c11 -O2 -DPILOT_MODEL_FX30 -I"$PILOT_SDK/patch" -I"$PILOT_SDK/modules/menu_ui" -Ipilot/local/modules/looks/dependencies/tone -fsanitize=undefined,bounds -fno-sanitize-recover=all pilot/modules/tests/test_looks_tone.c -ldl -o /tmp/pilot-tone-test
 /tmp/pilot-tone-test
 ```
 
@@ -59,7 +59,7 @@ bash pilot/modules/build-sync.sh     # 全量 10 模块 SD 包
 
 保持官方 upstream 不变；导航测试直接编译同版本官方 fixture。
 
-输出只写入 `pilot/local/sync/device/`，不会自动写卡。验证要求：
+输出只写入 `pilot/local/device/sync/device/`，不会自动写卡。验证要求：
 
 - 所有模块为 FX30 model；
 - GLIBC 最高版本为 `GLIBC_2.17`；

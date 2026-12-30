@@ -8,6 +8,10 @@ from pathlib import Path
 import secrets
 import subprocess
 import time
+if __package__:
+    from . import local_paths as paths
+else:
+    import local_paths as paths
 
 FILES = {'Pilot': 'log.txt', 'Fuse': 'fuse.log'}
 for name in ('raw','looks','videomodel','opengate','burst','fan','cardspeed','checks','playback','menu_ui','fwverify'):
@@ -112,13 +116,14 @@ def main():
         srv.root=args.root;srv.snapshot=card;srv.online=True;srv.next_read=0
         srv.allowed=allowed;srv.auth=('Bearer '+token).encode();srv.timeout=1
         end=time.monotonic()+7200
-        ticket=Path(__file__).resolve().parents[1]/'local'/'log-access.txt'
-        ticket.parent.mkdir(exist_ok=True)
+        ticket=paths.allocate_run(paths.log_dir('viewer'))/'log_access.txt'
         expires=(datetime.datetime.now().astimezone()+datetime.timedelta(hours=2)).isoformat(timespec='seconds')
         ticket.write_text(f'http://{address}:8766/\nAccess code: {token}\nExpires: {expires}\n',encoding='utf-8')
+        print(f'Access ticket: {ticket}', flush=True)
         try:
             while time.monotonic()<end:srv.handle_request()
         finally:
             ticket.unlink(missing_ok=True)
+            ticket.parent.rmdir()
 
 if __name__=='__main__':main()

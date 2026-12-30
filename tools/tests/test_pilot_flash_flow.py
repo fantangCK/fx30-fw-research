@@ -20,6 +20,25 @@ import fx30
 
 
 class MenuWorkflowTests(unittest.TestCase):
+    def test_plan_runs_keep_upstream_output_absent_and_resolve_after_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'local'
+            work = root / 'device/flash'
+            with (patch.object(pf.paths, 'LOCAL_ROOT', root), patch.object(pf, 'WORK', work),
+                  patch.object(pf, 'ACTIVE_PLAN', work / 'active-plan.json')):
+                first, second = pf.new_plan_dir(), pf.new_plan_dir()
+                self.assertNotEqual(first.name, second.name)
+                self.assertFalse(first.exists())
+                self.assertFalse(second.exists())
+                first.mkdir()
+                for name in ('patch.json', 'pilot.so', 'pilot_ap_flash.so'):
+                    (first / name).touch()
+                pf.set_active_plan(first)
+                self.assertEqual(pf.active_plan(), first.resolve())
+                with self.assertRaises(ValueError):
+                    pf.set_active_plan(root / 'outside')
+                self.assertEqual(pf.active_plan(), first.resolve())
+
     def test_menu_exposes_upstream_phases_and_local_checks(self):
         steps = fx30.PILOT_FLASH_STEPS
         self.assertEqual({k for k,v in steps.items() if v['write']}, pf.WRITE_ACTIONS - {'ap-purge'})

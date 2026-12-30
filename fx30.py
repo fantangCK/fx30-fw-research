@@ -568,7 +568,7 @@ PILOT_FLASH_ITEMS = [
         "group": 'AP 首次安装',
         "command": "AP: install",
         "description": '注入框架：appFw.so 四窗口补丁 + /usr/lib/pilot_fx30.so + 清 WBI2。',
-        "notice": '写固件。自动备份原文件到 pilot/local/device-state/backups/。中断后重跑 install/restore 即可续作。成功后必须关机拔电池 ≥5 秒再开机（upstream AP 要求）。',
+        "notice": '写固件。自动备份原文件到 pilot/local/device/state/backups/。中断后重跑 install/restore 即可续作。成功后必须关机拔电池 ≥5 秒再开机（upstream AP 要求）。',
         "sub": "ap-install", "camera": True, "write": True,
     },
     {
@@ -589,7 +589,7 @@ PILOT_FLASH_ITEMS = [
         "group": 'CP 安装（高风险）',
         "command": "CP: install",
         "description": '写入 CP UIPC v4 hook + handler（opengate/adc14/looks 的 cp_mem 依赖）。',
-        "notice": '高风险写固件：直改 cpapp-b.bin。仅在 cp-check=baseline 且重新上电后的 cp-writer-check 全部合格后执行。自动保存整镜像备份到 pilot/local/device-state/cp-backups/。写入与读回约 2 分钟内绝不断电、拔线或操作相机。成功后拔 USB、关机、拔电池 ≥10 秒，再无卡冷启动并用 cp-check 验证 patched/0x3/目标哈希。',
+        "notice": '高风险写固件：直改 cpapp-b.bin。仅在 cp-check=baseline 且重新上电后的 cp-writer-check 全部合格后执行。自动保存整镜像备份到 pilot/local/device/state/cp-backups/。写入与读回约 2 分钟内绝不断电、拔线或操作相机。成功后拔 USB、关机、拔电池 ≥10 秒，再无卡冷启动并用 cp-check 验证 patched/0x3/目标哈希。',
         "sub": "cp-install", "camera": True, "write": True,
     },
     {
@@ -741,7 +741,7 @@ def pilot_flash_menu():
     while True:
         clear_screen()
         print(title(translate('Pilot 框架安装与维护｜FX30 6.01')))
-        print(warning(translate('固件写入不会随断电恢复。请保留 pilot/local/device-state/ 下的备份。')))
+        print(warning(translate('固件写入不会随断电恢复。请保留 pilot/local/device/state/ 下的备份。')))
         print(option(translate('  1. 完整安装（AP → CP）')))
         print(option(translate('  2. 其他工具（驱动、单项检查、更新、还原与修复）')))
         print(option(translate('  0. 返回')))

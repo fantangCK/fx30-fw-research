@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 : "${PILOT_SDK:?path to matching FX30 SDK checkout}"
 : "${PILOT_SYSROOT:?path to extracted root}"
 : "${CURL_HEADERS:?include directory containing curl/curl.h}"
-out=pilot/local/build/loglink
+out=pilot/local/build/current/loglink
 mkdir -p "$out"
 cc=${AARCH64_CC:-aarch64-linux-gnu-gcc}
 "$cc" -std=c11 -O2 -march=armv8-a -mno-outline-atomics -fno-stack-protector -fPIC -fvisibility=hidden -Wall -Wextra -Werror \

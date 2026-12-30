@@ -44,7 +44,7 @@ pilot_ap=7bc8582f98c06554c2e8a84e59a60c61f4bd6501b03c099bc4355d34b02f6ce5
 fw_release=9785c8de0d84a4d3787835ea924079d1d80857441d6d57f688f772dfeabcc92f
 
 sha_check "$stock_ap" "$analysis/ui-originals/appFw.so"
-sha_check "$fw_release" "$repo/pilot/local/flash/pilot_fx30.so"
+sha_check "$fw_release" "$repo/pilot/local/device/flash/pilot_fx30.so"
 echo "[OK] pristine appFw + pinned pre-release framework verified"
 
 cd "$analysis"
@@ -62,21 +62,21 @@ trap cleanup EXIT
 mkdir -p "$run/build"
 
 # --- phase 1: QEMU filename adaptation of the real artifacts (byte-level, asserted) ---
-ui="$repo/pilot/local/sync/device/pilot_menu_ui.so"
+ui="$repo/pilot/local/device/sync/device/pilot_menu_ui.so"
 if (( menu_test )); then
     ui="$scratch/menu.so"
     PILOT_SYSROOT="$source_root" bash "$here/build-clean-menu.sh" /root/pilot-build/upstream "$ui"
 fi
-og="$repo/pilot/local/sync/device/pilot_videomodel.so"
+og="$repo/pilot/local/device/sync/device/pilot_videomodel.so"
 if (( menu_test )); then og=${PILOT_MENU_OG_SO:-$og}; fi
-raw="$repo/pilot/local/sync/device/pilot_raw.so"
+raw="$repo/pilot/local/device/sync/device/pilot_raw.so"
 if (( menu_test )); then raw=${PILOT_MENU_RAW_SO:-$raw}; fi
 readelf -Ws "$raw" | grep -w pilot_adc14_probe >/dev/null || die "Rebuild RAW with integrated ADC14"
-pb="$repo/pilot/local/sync/device/pilot_playback.so"
+pb="$repo/pilot/local/device/sync/device/pilot_playback.so"
 if (( menu_test )); then pb=${PILOT_MENU_PB_SO:-$pb}; fi
-fan="$repo/pilot/local/sync/device/pilot_fan.so"
+fan="$repo/pilot/local/device/sync/device/pilot_fan.so"
 if (( menu_test )); then fan=${PILOT_MENU_FAN_SO:-$fan}; fi
-checks="$repo/pilot/local/sync/device/pilot_checks.so"
+checks="$repo/pilot/local/device/sync/device/pilot_checks.so"
 if (( menu_test )); then checks=${PILOT_MENU_CHECKS_SO:-$checks}; fi
 python3 - "$repo" "$run/build" "$ui" "$og" "$raw" "$pb" "$fan" "$checks" <<'PY'
 import hashlib
@@ -108,7 +108,7 @@ def jsn_form(long_bytes):
     return body + b"\x00" * (len(long_bytes) - len(body))
 
 # framework: only the path template is functional; log strings keep their text.
-fw = (repo / "pilot/local/flash/pilot_fx30.so").read_bytes()
+fw = (repo / "pilot/local/device/flash/pilot_fx30.so").read_bytes()
 rule_fw = [(b"%c:/pilot/modules.json\x00", jsn_form(b"%c:/pilot/modules.json\x00"), 1)]
 fw_q = patch_strings(fw, rule_fw, "framework")
 if fw_q.find(b"%c:/pilot/modules.jsn\x00") < 0:
@@ -144,7 +144,7 @@ for mod, short_name in [
     ("pilot_checks.so", "CHECKS.SO"),
     ("pilot_fwverify.so", "FWVERIFY.SO"),
 ]:
-    source = Path(sys.argv[4]) if mod == "pilot_videomodel.so" else repo / "pilot/local/sync/device" / mod
+    source = Path(sys.argv[4]) if mod == "pilot_videomodel.so" else repo / "pilot/local/device/sync/device" / mod
     if mod == "pilot_playback.so": source = Path(sys.argv[6])
     if mod == "pilot_checks.so": source = Path(sys.argv[8])
     if mod == "pilot_fan.so": source = Path(sys.argv[7])

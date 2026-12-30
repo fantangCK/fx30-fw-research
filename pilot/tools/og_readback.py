@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 import struct
 import sys
-import tempfile
+if __package__:
+    from . import local_paths as paths
+else:
+    import local_paths as paths
 from types import SimpleNamespace
 
 PILOT = Path(__file__).resolve().parents[1]
@@ -25,9 +28,7 @@ def main():
     key = os.getenv('SDB_TOKEN') or getpass.getpass('SDB token (hidden): ')
     args = SimpleNamespace(host=host, port=5555, token=key)
     sdb.cmd_ping(args)
-    root = PILOT / 'local'
-    root.mkdir(exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix='og-readback-', dir=root))
+    out = paths.experiment_dir('videomodel', 'readback')
     print(out)
     for name in ('log.txt','pilot_videomodel.so'):
         args.remote = 'sd:/pilot/' + name

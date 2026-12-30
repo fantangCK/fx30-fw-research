@@ -2,6 +2,10 @@
 import argparse
 import json
 from pathlib import Path
+if __package__:
+    from . import local_paths
+else:
+    import local_paths
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
@@ -36,10 +40,15 @@ def calibrate(args, parser):
         if stream.readline().strip() != 'code,R,G,B':
             parser.error('expected code,R,G,B')
         lut = fit(np.loadtxt(stream, delimiter=','))
-    args.out.mkdir(parents=True, exist_ok=False)
+    if args.out is None:
+        args.out = local_paths.experiment_dir('lcdcal', 'tone_preview')
+        print(args.out)
+    else:
+        args.out.mkdir(parents=True, exist_ok=False)
     profile = {'target':'sRGB transfer', 'preview_only':True, 'channels':'RGB', 'lut':lut.tolist()}
-    (args.out/'tone-preview.json').write_text(json.dumps(profile), encoding='utf8')
-    (args.out/'lcd-rgb8.bin').write_bytes(lut.tobytes())
+    managed = args.out.absolute().is_relative_to(local_paths.LOCAL_ROOT)
+    (args.out/('tone_preview.json' if managed else 'tone-preview.json')).write_text(json.dumps(profile), encoding='utf8')
+    (args.out/('lcd_rgb8.bin' if managed else 'lcd-rgb8.bin')).write_bytes(lut.tobytes())
     if args.preview:
         with Image.open(args.preview) as image:
             image.convert('RGB').point(lut.flatten().tolist()).save(args.out/'corrected.png')
@@ -152,10 +161,10 @@ def main(argv=None):
         if args.out:
             parser.error('--exif does not write an output file')
         return report_exif(args.source)
-    if not args.out:
-        parser.error('an output path is required')
     if args.calibrate:
         return calibrate(args, parser)
+    if not args.out:
+        parser.error('an output path is required')
     with Image.open(args.source) as src:
         sheet = render(src, args.primary or '16:9', args.secondary or '9:16',
                        35 if args.mask is None else args.mask)

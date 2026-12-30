@@ -237,3 +237,14 @@ RAMFX RAW/Burst 持久补丁、未知非窗口修改、已有 Pilot 和重复 in
 - **卡镜像簇大小必须用 32KB**（`mkfs.vfat -F 32 -s 64`）：默认 512 字节簇
   产生 26 万簇，相机 GetFreeSpace 扫 FAT 巨慢，数据库初始化死循环卡死
   （"管理ファイル準備中" 进度条满但过不去）。真 SD 卡标准就是 32KB 簇
+
+## Pilot local 工作区强制规范
+
+以下长期约束适用于以后所有 AI 对话、自动化任务和脚本，不改变上面的分线和真机纪律。详见 [工作区维护说明](pilot/docs/local-workspace.md)。
+
+- `pilot/local/` 是 Git 忽略的受管理私有工作区。根目录只允许 `firmware`、`analysis`、`modules`、`build`、`device`、`evidence`、`logs`、`tools`、`archive`、`temp`、`README.md` 和明确批准的管理文件。不得随手创建其他根目录或文件，不得用快捷方式、符号链接、Junction 或隐藏属性规避规范。
+- 创建前先检查同类数据、目录和正在使用它们的进程及会话；复用模块，不按对话复制工作区。新增永久目录与自有文件使用简短英文小写 snake_case，不用随机后缀、无意义时间戳、中文名或散落的二进制和压缩包。原厂、系统、第三方和协议内部命名按原样保留。
+- 正式源码只维护在 `pilot/modules/`、`pilot/tools/`。原厂与机身固件分放 `firmware/{stock,device}/fx30_601/`，索引进 `analysis/{ap,cp}/fx30_601/`；模块实验进 `modules/<module>/results/<topic>/run_NNN/`，构建进 `build/`，日志进 `logs/<category>/`，备份与部署进 `device/{backups,deployment}/<module>/vX_Y_Z/run_NNN/`（数字版本，如 `v0_5_7`）。
+- 新 Python 工具必须使用 `pilot/tools/local_paths.py`。在仓库根用 `python -B pilot/tools/local_paths.py modules precapture results exposure --run` 原子分配；换模块名和主题即可。并行任务不得共用可写结果，不覆盖历史记录。随机工作目录只放 `temp/`，任务结束清理自己创建的临时产物。
+- 不得删除、移动、覆盖其他活动对话使用的数据；有冲突先登记 `archive/migration/pending_migrations.json`。不得擅改设备备份、原始校准、状态和刷机恢复材料。迁移前后核对 SHA-256，清理前列清单并核对来源；回收站不是备份。
+- 所有新增输出路径须通过 `python -B pilot/tools/check_local_layout.py --strict`；不得要求干净检出有私有数据。任务结束须汇报新增文件的用途、路径、验证及未完成项。

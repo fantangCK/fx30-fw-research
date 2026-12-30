@@ -1,5 +1,8 @@
 # Pilot FX30 菜单 V3（设备构建）
 
+> 历史记录。现行入口见[工作区说明](local-workspace.md)。旧路径按私有迁移表追溯，历史备份可能已不在本机，未经复核不可用于部署或恢复。
+
+
 当前开发入口：设置 → 操作自定义 → Pilot（组内第 13 项）。默认模块列表和可选 JSON 菜单共用此入口。独立分组迁移见 [Pilot TODO](../TODO.md)。
 
 `tools/build-device-menu.sh` 对冻结 SDK 临时副本应用 `menu_v3.py` 和 `menu_v3.inc`。功能和回调仍由代码定义。可选 [Menu Layout](../modules/menu_layout/README.md) 只读 JSON 调整显示顺序、隐藏未接入项，不改变启动清单；OPD-only 清单移除旧帧探针。旧 V2 评审稿不参与构建。
@@ -25,7 +28,7 @@ Host 检查：语言切换、排序、子页目标、状态刷新、重复构建
 ## 2026-12-29 · 卡 A 菜单精简 839E4D3FCAACF1C9
 
 - ILME-FX30 6.01，SDB，原包 `A021B824F2FADA7A`。两次检查 STBY 及媒体空闲，仅更新 `pilot_menu_ui.so`（SHA-256 前缀 `1d6873da4a13724f`）和 `SHA256SUMS`，不修改模块清单、布局、USBSSD 或固件。重启一次，新包 16/16 `status=0`、`COMPLETE`，USBSSD 仍注册 9 项。重启后 21 项文件、校验表和布局回读一致。待机身目视确认，未测试录制。
-- 此实机包只精简了视频页，**仍有照片页 ADC14，无照片外存**。后续本地版需配套 MenuUI、USBSSD 和 Menu Layout。私有证据 `pilot/local/sdb-ssd-ui-o5ojy0ir/{pre,final,live}`。回退仅针对该实机包：关机后用读卡器恢复 `pre` 的菜单和校验表，核对原包 21 项，不覆盖个人配置。
+- 此实机包只精简了视频页，**仍有照片页 ADC14，无照片外存**。后续本地版需配套 MenuUI、USBSSD 和 Menu Layout。私有证据 `pilot/local/archive/modules/menu/ssd_ui/run_001/{pre,final,live}`。回退仅针对该实机包：关机后用读卡器恢复 `pre` 的菜单和校验表，核对原包 21 项，不覆盖个人配置。
 
 ## 2026-12-29 · SDB 实机增量更新 A021B824F2FADA7A
 
@@ -33,7 +36,7 @@ Host 检查：语言切换、排序、子页目标、状态刷新、重复构建
 - 冻结加载器支持 16 个模块，旧菜单曾给版本项留一行。V3 的「关于」已放进设置，去掉临时首页的重复占位后，管理页可以显示 16 个模块；未扩容数组或修改加载器。Host 覆盖第 16 个模块的详情、快照、语言、布局重载和排序；构建拒绝 17 个模块。
 - 清单最后写入。SDB 重启一次后，按清单顺序 16/16 初始化 `status=0`，`PILOT_FUSE state=COMPLETE package=A021B824F2FADA7A`；Grid 注册 13 项，布局注册 2 项，重启后 21 项回读通过。框架首次创建模块目录后，另写三个新模块的 `config.json` 和布局 `layout.json`，逐件回读 4/4。可编辑配置与原卡一样独立于顶层文件校验清单。布局 SHA-256 前缀 `9cb0dcfc633be00b`。
 - **首次应用**：Pilot 设置 → 重载菜单布局，返回首页确认「01 监看工具 → 构图辅助」；也可等下次初始化。未将模块加载当作 UI 验收。待确认重载提示、温度实际读值、示波持续刷新、休眠及冷启动。Grid 尚未接入经验证的图像视口，未确认取景叠加。
-- 私有证据 `pilot/local/sdb-layout-hs9s1b2w/{pre,final,live}`。回退时先停拍，关闭示波，关机后用读卡器按 `pre` 恢复 `pilot_menu_ui.so`、`pilot_checks.so`、`pilot_monitor.so`、`pilot_usbssd.so`、README、元数据、校验表和原 `modules.json`，确认原 USB Storage 及 18 项校验一致。将新增三模块及各自配置移出加载目录另存，不覆盖个人配置。不要把通用包的清单直接覆盖本机清单。
+- 私有证据 `pilot/local/archive/modules/menu/layout/run_001/{pre,final,live}`。回退时先停拍，关闭示波，关机后用读卡器按 `pre` 恢复 `pilot_menu_ui.so`、`pilot_checks.so`、`pilot_monitor.so`、`pilot_usbssd.so`、README、元数据、校验表和原 `modules.json`，确认原 USB Storage 及 18 项校验一致。将新增三模块及各自配置移出加载目录另存，不覆盖个人配置。不要把通用包的清单直接覆盖本机清单。
 
 ## 2026-12-29 机身温度（已加载，待读值验证）
 

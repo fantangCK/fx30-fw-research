@@ -9,7 +9,7 @@ with FX30 6.01 specifics baked in:
   to the legacy a6700 identity and stage the DSO at the wrong path);
 - builds the FX30 AP writer and framework DSO from the pinned upstream source;
   uses the CP writer shipped in that same submodule;
-- fixes all host-side state under pilot/local/ (device-state, backups, plan
+- fixes all host-side state under pilot/local/ (device/state, backups, plan
   dirs, operation logs). Nothing writes to ramfx session directories, dumps/,
   or reference/ — pilot and ramfx tooling logs stay fully separate.
 
@@ -32,6 +32,8 @@ from pathlib import Path
 PILOT_DIR = Path(__file__).resolve().parent
 ROOT = PILOT_DIR.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(PILOT_DIR / "tools"))
+import local_paths as paths
 
 UPSTREAM = PILOT_DIR / "upstream"
 PILOT_PY = UPSTREAM / "tools" / "pilot.py"
@@ -40,15 +42,15 @@ MAP_SRC = UPSTREAM / "targets" / "fx30" / "patch.json"
 CP_WRITER = TRANSPORT / "pilot_cp_flash.so"
 INIT = "git submodule update --init --recursive pilot/upstream"
 
-WORK = PILOT_DIR / "local" / "flash"
+WORK = paths.checked("device", "flash")
 WRITER = WORK / "pilot_ap_flash.so"
 # FX30 6.01, upstream 827b900; review all three identities on upstream upgrades.
 AP_WRITER_SHA256 = "7c388eb2eb26e6f5d810d5fa252492e5eec0e242d8600ddc4798deafeb169530"
 CP_WRITER_SHA256 = "10147e91eab2c25e59b849e8fd425ead53c94a33d7c269f2a1aa7f1aafbb6f9a"
 MAP_SHA256 = "210b58cbb055ab13087b5fb9ef2f8dcb3fd0bdc4330427b62d3f6c5a4a69de9e"
 CP_CHECK_LIFETIME = timedelta(minutes=30)
-LOGS = PILOT_DIR / "local" / "flash-logs"
-STATE = PILOT_DIR / "local" / "device-state"
+LOGS = paths.checked("logs", "flash")
+STATE = paths.checked("device", "state")
 MAP_OUT = WORK / "fx30-patch-runtime.json"
 DSO_DEST = WORK / "upstream" / "pilot_fx30.so"
 CP_PREFLIGHT = WORK / "cp-preflight.json"
@@ -415,13 +417,15 @@ def cmd_dso_check():
 # --- plan tracking ---
 
 def new_plan_dir():
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
-    return WORK / f"ap-plan-{stamp}"
+    # Upstream requires an absent output path. Reserve its parent atomically;
+    # the leaf must also be unique for the last-prepare identity comparison.
+    run = paths.allocate_run(WORK / "ap_plans")
+    return run / ("ap_plan_" + run.name[4:])
 
 
 def set_active_plan(plan_dir):
     atomic_write(ACTIVE_PLAN, (json.dumps({
-        "plan_dir": plan_dir.name,
+        "plan_dir": plan_dir.relative_to(WORK).as_posix(),
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }, indent=2) + "\n").encode())
 
@@ -526,8 +530,7 @@ def precheck(action):
 
 def run_logged(cmd, action):
     LOGS.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-    log_path = LOGS / f"{stamp}-{action}.log"
+    log_path = paths.allocate_run(LOGS) / (action.replace("-", "_") + ".log")
     printable = " ".join(str(x) for x in cmd)
     with log_path.open("w", encoding="utf-8") as logf:
         logf.write(f"action: {action}\nutc: {stamp}\ncmd: {printable}\n---\n")
