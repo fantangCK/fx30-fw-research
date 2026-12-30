@@ -1,1 +1,0 @@
-{"name":"lcdcal","version":"0.5.0","abi":2,"devices":["fx30"],"modules":["pilot_lcdcal.so"],"requires":["pilot_menu_ui.so","pilot_canvas.so"],"description":"LCDCal: Read-only source simulation, full screen Canvas tests and Sprite status, native parameter pickers, compare/cancel and three presets. No panel writes."}

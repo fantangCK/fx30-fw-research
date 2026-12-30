@@ -9,13 +9,14 @@
 | 6 → 2 | Pilot SD 模块管理 | SD 卡操作不是框架安装。 |
 | 8 → 1 / 2 / 3 | RAMFX 离线校验 / 真机导入 / 清理同包残留 | 临时写入服务文件，读回后清理，不固化 Pilot 或 AP/CP 固件。清残留不卸载运行中的菜单，原厂设置可能持久化。 |
 
-## Pilot 三项均以同一 upstream 为准
+## Pilot 三项均以同一 fx30-targets 源码锁为准
 
-来源为 `pilot/upstream`（Himpq/Pilot，`827b900199ba74097aa2d82a7f40c52d79c9abd2`）。使用 `targets/fx30/patch.json` 的 AP 与 CP 表，`models.json` 提供 FX30 runtime。**原厂 AP/CP 镜像来自相机，不是从 GitHub 下载的整镜像。**
+来源为 `pilot`（fantangCK/Pilot `fx30-targets`，基于 Himpq/Pilot `a8a3a76`，主仓 Gitlink 锁定具体版本）。使用 `targets/fx30/patch.json` 的 AP 与 CP 表，`models.json` 提供 FX30 runtime。**原厂 AP/CP 镜像来自相机，不是从 GitHub 下载的整镜像。**
 
 - AP：上游 `patch/build_pilot_ap_flash.sh` 和原始 C 源码。通用预编译 writer 指向 `/usr/lib/pilot.so`，不能直接用；本仓仅在编译时传入上游 FX30 的 `/usr/lib/pilot_fx30.so` 及对应临时路径。`ap-prepare` 显式传入经校验的 writer。
 - CP：使用该提交自带的 `patch/pilot_cp_flash.so`，哈希与 `patch/cp_flash.py` 一致。
-- DSO：调用上游 `patch/build_pilot_dso.sh`，`PILOT_MODEL=fx30`。本机 GCC 13.3 默认 64 KiB 段对齐产物 76,456 字节，超过上游传输限制。仅将链接页对齐设为 4 KiB，成品 51,880 字节，AArch64、GLIBC_2.17。没有改上游源码或取消机型检查。旧 fork 下载入口已移除。
+- DSO：默认构建为 FX30 轮询版，GCC 13.3、55,536 字节、AArch64、GLIBC_2.17。增强版的两个实验钩子不在安装白名单。`bash pilot/tools/build-fx30-framework.sh --verify-only` 只核对构建，不覆盖已暂存的 DSO、writer 或设备计划。
+- `pilot_flash.py` 核对 `patch`、`sdk`、`models.json`、`targets/fx30` 和 `tools` 的 Git 树摘要及工作区，另校验 AP/CP writer、DSO 和 map。原有计划中的旧 DSO 只作为历史证据；升级前必须走原有 wrapper 和 WBI 流程。
 
 ```sh
 python pilot/pilot_flash.py plan
@@ -25,7 +26,7 @@ python pilot/pilot_flash.py dso-check
 python pilot/pilot_flash.py doctor
 ```
 
-`dso-build` 在 Windows 调用 WSL Ubuntu。其他 sysroot 可在 WSL 中用 `PILOT_SYSROOT=/path/to/fx30-root bash pilot/tools/build-fx30-framework.sh`。默认只读 `/root/fx30/fx30-qemu/runtime/analysis/menu-root/lib/` 的相机库。新产物为 `pilot/local/device/flash/pilot_ap_flash.so` 和 `pilot/local/device/flash/upstream/pilot_fx30.so`。`dso-use-local PATH` 只接受同一哈希。升级上游或更换编译器时须重新审查构建差异，不要仅替换哈希放行。
+`dso-build` 在 Windows 调用 WSL Ubuntu。其他 sysroot 可在 WSL 中用 `PILOT_SYSROOT=/path/to/fx30-root bash pilot/tools/build-fx30-framework.sh`。默认只读 `/root/fx30/fx30-qemu/runtime/analysis/menu-root/lib/` 的相机库。新产物为 `pilot/local/device/flash/pilot_ap_flash.so` 和 `pilot/local/build/current/pilot_core/pilot_fx30.so`。`dso-use-local PATH` 只接受同一哈希。升级上游或更换编译器时须重新审查构建差异，不要仅替换哈希放行。
 
 | 构件 / 读回 | SHA-256 |
 |---|---|
@@ -35,7 +36,7 @@ python pilot/pilot_flash.py doctor
 | CP 目标，mask 0x3 | `fc4cda0ea998e3f8a11563198415e8a20884edebf12ad052b408be8d2ea48226` |
 | FX30 AP writer | `7c388eb2eb26e6f5d810d5fa252492e5eec0e242d8600ddc4798deafeb169530` |
 | CP writer | `10147e91eab2c25e59b849e8fd425ead53c94a33d7c269f2a1aa7f1aafbb6f9a` |
-| FX30 上游源码构建 DSO | `362ea43a1e51816560bbedf89441d96504efe51a430230c1609f03c8e244f1aa` |
+| FX30 默认轮询版 DSO | `9319cfd889c10ceb5b00b26af54ea60ef2c9dbbcfce898f7231f39625ec3e0de` |
 
 ### 判定与恢复
 

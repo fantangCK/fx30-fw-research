@@ -248,3 +248,9 @@ RAMFX RAW/Burst 持久补丁、未知非窗口修改、已有 Pilot 和重复 in
 - 新 Python 工具必须使用 `pilot/tools/local_paths.py`。在仓库根用 `python -B pilot/tools/local_paths.py modules precapture results exposure --run` 原子分配；换模块名和主题即可。并行任务不得共用可写结果，不覆盖历史记录。随机工作目录只放 `temp/`，任务结束清理自己创建的临时产物。
 - 不得删除、移动、覆盖其他活动对话使用的数据；有冲突先登记 `archive/migration/pending_migrations.json`。不得擅改设备备份、原始校准、状态和刷机恢复材料。迁移前后核对 SHA-256，清理前列清单并核对来源；回收站不是备份。
 - 所有新增输出路径须通过 `python -B pilot/tools/check_local_layout.py --strict`；不得要求干净检出有私有数据。任务结束须汇报新增文件的用途、路径、验证及未完成项。
+
+## Pilot 唯一开发入口
+
+`pilot/` 是 `fantangCK/Pilot` 的子模块。只在 `fx30-targets` 开发；`main` 保持官方镜像。初始化：`git submodule update --init pilot`，开发前检查 `git -C pilot status -sb`，确认工作区和主仓指针后再切 `fx30-targets`。新检出可在子模块添加 `upstream` 指向 `https://github.com/Himpq/Pilot.git`。
+
+不再维护独立 Pilot 克隆或嵌套 upstream。复用子模块自身 `sdk/`、`patch/`、`modules/`、`tools/`，遵守 `pilot/AGENTS.md` 和前述私有数据纪律。先提交并推送子模块，验证远端提交存在后再更新主仓 Gitlink。历史记录里的旧 SDK 位置不作为现役依赖。安装保护见 `docs/15-install-integrity.md`。

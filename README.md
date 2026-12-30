@@ -40,10 +40,10 @@ dumps/        本机固件 dump 与快照（不入库）
 
 Pilot 是索尼相机的模块化运行时补丁框架（AP/CP 内存读写 + SD 卡模块加载）。本仓库的 pilot 线在上游基础上完成了 FX30 6.01 适配：
 
-- **上游框架**：`pilot/upstream`（[Himpq/Pilot](https://github.com/Himpq/Pilot)，GPL-3.0 submodule）。FX30 的 AP 四窗口补丁图与 CP UIPC v4 补丁图已并入上游 `targets/fx30/`。
-- **AP / CP / 框架 DSO**：统一以 `pilot/upstream` 锁定的 Himpq/Pilot 为准。AP writer 与 `pilot_fx30.so` 调用其构建脚本生成，CP writer 使用该提交自带的二进制。旧 fork 发布件仅供历史对照。见 [安装与完整性检查](docs/15-install-integrity.md)。
+- **上游框架**：`pilot`（[fantangCK/Pilot:fx30-targets](https://github.com/fantangCK/Pilot/tree/fx30-targets)（上游 [Himpq/Pilot](https://github.com/Himpq/Pilot)），GPL-3.0 submodule）。FX30 的 AP 四窗口补丁图与 CP UIPC v4 补丁图已并入上游 `targets/fx30/`。
+- **AP / CP / 框架 DSO**：统一以 `pilot` 锁定的 fantangCK/Pilot:fx30-targets 为准。AP writer 与 `pilot_fx30.so` 调用其构建脚本生成，CP writer 使用该提交自带的二进制。旧 fork 发布件仅供历史对照。见 [安装与完整性检查](docs/15-install-integrity.md)。
 - **真机注入/还原**：`python pilot/pilot_flash.py`（也可从 `python fx30.py` 主菜单第 6 项进入向导）。AP 侧向 appFw.so 打四窗口 DT_INIT 挂钩、写入 `/usr/lib/pilot_fx30.so` 并清 WBI2；CP 侧按需直改 `cpapp-b.bin` 的 UIPC v4 hook。wrapper 在上游 flasher 之上增加了 FX30 身份核对、RAMFX/第三方字节检测、CP 写入顺序证据链和自动备份（状态都在 `pilot/local/`）。
-- **SD 卡模块**：`pilot/modules/` 下的 FX30 模块包——raw（RAW↔ADC14）、burst、cardspeed、videomodel（Open Gate + 超采，含 5.7K 编码实验）、playback（OG 回放修复）、looks（Creative Look 引擎）、fan、checks、fwverify、menu_ui；另有默认关闭的 LAB 可选模块 monitor（OPD 监看）、precapture（预拍摄）、usb_storage / usbssd（USB-C 只读诊断）。构建与部署见 [pilot/README.md](pilot/README.md) 和 [sd.md](pilot/sd.md)。
+- **SD 卡模块**：`pilot/modules/` 下的 FX30 模块包——raw（RAW↔ADC14）、burst、cardspeed、videomodel（Open Gate + 超采，含 5.7K 编码实验）、playback（OG 回放修复）、looks（Creative Look 引擎）、fan、checks、fwverify、menu_ui；另有默认关闭的 LAB 可选模块 monitor（OPD 监看）、precapture（预拍摄）、usb_storage / usbssd（USB-C 只读诊断）。构建与部署见 [pilot/FX30.md](pilot/FX30.md) 和 [sd.md](pilot/sd.md)。
 
 完整移交状态、证据分级和红线见 [pilot/HANDOFF.md](pilot/HANDOFF.md)。
 
@@ -178,7 +178,7 @@ python pilot/pilot_flash.py doctor      # 离线自检（不连相机）
 
 - `qemu/kit/astra_web_ui.html` 移植自 [ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public)（GPL-3.0），许可文本见 `qemu/kit/ASTRA-COPYING`。
 - `qemu/cpemu/` 与 Open Gate 相关实现基于 Arcane Lantern 的 [fx30-open-gate-test](https://github.com/ArcaneLantern/fx30-open-gate-test)（GPL-3.0-only + NOTICE 附加条款），见 `qemu/cpemu/README.md`。
-- `pilot/upstream/` 为 [Himpq/Pilot](https://github.com/Himpq/Pilot)（GPL-3.0）submodule。
+- `pilot/` 为 [fantangCK/Pilot:fx30-targets](https://github.com/fantangCK/Pilot/tree/fx30-targets)（上游 [Himpq/Pilot](https://github.com/Himpq/Pilot)）（GPL-3.0）submodule。
 
 请自行准备合法取得的索尼固件。仓库不分发固件镜像、解包后的完整分区、机身专属数据或可直接刷写的修改版固件。个人快照请保存在本地 `dumps/` 目录。
 
@@ -190,7 +190,7 @@ python pilot/pilot_flash.py doctor      # 离线自检（不连相机）
 |---|---|---|
 | [chocotan/fx30-qemu](https://github.com/chocotan/fx30-qemu) | QEMU 全系统模拟上游基础 | MIT |
 | [ArcaneLantern/fx30-open-gate-test](https://github.com/ArcaneLantern/fx30-open-gate-test) | Open Gate RAM patch kit；本项目 OG 实现与 `qemu/cpemu` 基于其工作 | GPL-3.0-only（附加条款见其 NOTICE） |
-| [Himpq/Pilot](https://github.com/Himpq/Pilot) | Pilot 运行时框架、FX30 AP/CP 表、writer 与 DSO 源码 | GPL-3.0 |
+| [fantangCK/Pilot:fx30-targets](https://github.com/fantangCK/Pilot/tree/fx30-targets)（上游 [Himpq/Pilot](https://github.com/Himpq/Pilot)） | Pilot 运行时框架、FX30 AP/CP 表、writer 与 DSO 源码 | GPL-3.0 |
 | [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) | Senser 认证、USB/Jiritsu 协议与 backup 结构 | MIT |
 | [t2r05/fx30-senser-map](https://github.com/t2r05/fx30-senser-map) | FX30 服务通道、PDT、连拍与 Open Gate 实测资料 | 文档 CC BY-NC-SA 4.0，工具 MIT |
 | [OlliV/fx30_fw](https://github.com/OlliV/fx30_fw) | FX30 6.01 固件解包与静态功能普查（仅作参考） | CC BY-NC-SA 4.0 |

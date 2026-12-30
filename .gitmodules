@@ -12,10 +12,6 @@
 	path = reference/fx30-open-gate-test
 	url = https://github.com/ArcaneLantern/fx30-open-gate-test.git
 	branch = main
-[submodule "reference/pilot-fx30"]
-	path = pilot/upstream
-	url = https://github.com/Himpq/Pilot
-	branch = main
 [submodule "reference/wildcard"]
 	path = reference/wildcard
 	url = https://github.com/Mehanna98/Project-Wildcard-a6700
@@ -34,3 +30,7 @@
 [submodule "reference/sony-a7m4-custom-firmware"]
 	path = reference/sony-a7m4-custom-firmware
 	url = https://github.com/Erlla/sony-a7m4-custom-firmware.git
+[submodule "pilot"]
+	path = pilot
+	url = https://github.com/fantangCK/Pilot.git
+	branch = fx30-targets

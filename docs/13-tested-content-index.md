@@ -52,4 +52,4 @@ Experimental source, generated headers, prebuilt binaries, and local captures st
 
 ### 2026-12-29 · Pilot 非视频本地实现
 
-[核对表](../pilot/docs/nonvideo-matrix.md)：Canvas/Monitor 主机回归、Grid 构图和 SigmaUI 页面实验构建，LCDCal 与 JPEG 合成仅离线。安装锁 `827b900`，非真机支持清单。
+[核对表](../pilot/docs/nonvideo-matrix.md)：Canvas/Monitor 主机回归、Grid 构图和 SigmaUI 页面实验构建，LCDCal 与 JPEG 合成仅离线。历史验证基线 `827b900`，当前安装锁见 [完整性说明](15-install-integrity.md)，非真机支持清单。
