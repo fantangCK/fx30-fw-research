@@ -47,6 +47,11 @@ static void photo_toggle(PilotUiOption *o, void *unused)
     /* Switching off stops subsequent files; let an in-flight file finish. */
     if (atomic_exchange(&photo_enabled, 0)) { o->action_text = "Photo copy off"; return; }
     if (atomic_flag_test_and_set(&g_busy)) { o->action_text = "Busy"; return; }
+#if PILOT_USBSSD_LAN_RO
+    atomic_flag_clear(&g_busy);
+    o->action_text="RO test only";
+    return;
+#endif
     if (photo.dir < 0) o->action_text = "No photo source";
     else if (photo.failure && photo.failure != USBSSD_TARGET) o->action_text = "Check SSD files";
     else {

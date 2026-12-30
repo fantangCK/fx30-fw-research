@@ -259,3 +259,109 @@
 | sda2 | 8:2 | 32768 | 2000375808 | 1024192413696 |
 
 三个 `ro` 都为 0。几何与小保留分区加数据分区的布局相容，但**未读分区类型、GPT 表、文件系统或原厂挂载回执**，不指定可录目标。PORT1 双高先于 Host，不能从中得出 PD 合约、Source 身份、CC 方向或可恢复的策略前像。原始记录只在 `pilot/local/usb-cp-20261229-205756/lan-capture-v2/result-2088.78/`；`verify-lan2.py` 验证同启动、顺序、双读、几何与时间线。
+
+<a id="ps1008-gpt"></a>
+### PS1008 转接 Windows：分区与只读 exFAT 候选实测
+
+同一用户确认的 Fanxiang PS1008，电脑侧 USB、非系统盘、非启动盘，整盘 1,024,209,543,168 字节、逻辑 512 / 物理 4096 字节。Windows `Get-Disk / Get-Partition / Get-Volume` 与机身两分区起点、长度完全一致。`G:` 是此时这块 SSD 的数据卷，**不是相机卡，不能用作 Pilot 部署盘**。盘号和盘符均非长期身份。
+
+- GPT 主备头 CRC、主备分区项数组 CRC 和数组逐字节核验一致。保护 MBR 的长度是 `0xffffffff`。第 1 项为 Microsoft Reserved（34..32767），第 2 项为 Basic Data（32768..2000408575），均无属性标志，卷后剩 688 扇区含备份 GPT。无其他分区。
+- 第 2 项 Windows 报告 exFAT；实盘主备引导区检查均通过，二者仅使用比例字段不同，双方 VolumeFlags 为 0，扇区/簇移位 9/9，簇大小 256 KiB，卷长 2,000,375,808 扇区。未执行修复、文件枚举、格式化、写速测试或真实录制。
+- 只读打开通过身份复核的物理盘，WSL 用本仓库 `usbssd_exfat.h` 编译，测试桥仅替代 `pread`，Windows 侧按预先核对的 GPT、引导、FAT、根目录和卷末扇区范围限读。两轮各请求 104 个 512 字节扇区，均得到 `first=32768 sectors=2000375808`；前后再次核对分区表和引导区。未将原始扇区保存到文件。私有入口 `pilot/local/usb-cp-20261229-205756/checkedro.ps1`，不复用盘符作为唯一依据。
+- 不等价于机身 PrFILE2 读写挂载，不证明全盘健康或带宽。仅主机模拟验证拒绝错误回执及保护卷外区域。真实供电、原厂挂载及安全卸载仍需分别验收。
+
+<a id="sink-054"></a>
+### 0.5.4 候选：已知充电器对照，未接 SSD
+
+- 用户确认处于充电状态。PID 519、包 `632E7DF7CEEE961B`。首次待机检查发现机内卡写计数变化，未运行探针。另一次稳定窗口 uptime 3596.12–3609.20：UDC `not attached`、PM 双休眠、PORT1 双高，Host=0，无总线盘。原厂缓存 `vbus=0:0/2:1 type=6 data=1 power=1 mv=9000 ma=3000`，被动观察的控制和等待计数均为 0。此为受电合约，不是实测电流、电池电量，也不是 Source。
+- uptime 3928.01–3947.38：SDB RUNSO 在 tmpfs 单次执行候选模块的 `USB Host Status` 回调副本，不注册菜单。实测 `host=Sink 9000mV 3000mA; preflight=External power; record=OFF: No SSD daemon; elapsed_us=34393`。前后 AP 待机、CP 两次空闲、媒体写计数稳定；USB、IRQ 未变。非重启验收，未测 SSD。私有记录 `pilot/local/usb-cp-20261229-205756/port-cache/{stage1-mggz2oex,menu054-6w_lnxkg}/`。
+- 本地原版 ELF 复核：`libSysDef` f904：`0x11a → mgr 0x99`，占 1；`libUsbBusPower` 50b0 建容量 2 的管理器，5158、532c 为申请和释放。7d70、7de8、7e0c、7e28 是 `IsSinkReady` → 申请 → 提高限流 → 启用充电，7e48–7e64 为反向流程。`libBusPower` 75e4、76d4 的 Start/Stop 对应 Gadget；`appFw` 2d9efb0 的供电设置最终走 Infra 编号 6 而非角色请求 10。均不能证明 Source 独占或原策略恢复，不调用这些接口。
+
+<a id="ssd-054"></a>
+### 0.5.4 写卡前后：用户确认已接 SSD，未枚举
+
+新启动 PID 520，运行包 `632E7DF7CEEE961B`。uptime 39.43–57.45 s 同一 RUNSO 菜单回调返回 `host=Dev S/S Auto P1:0; preflight=No port lease; record=OFF: No SSD daemon; elapsed_us=39301`。Host=0、USB=1，UDC 未附着，PORT1 两段均 0，Beets/vbus1/vbus0 为 4/0/0，未看到总线设备或磁盘。`No port lease` 表示没有获得端口控制权，不是判定未插线，也不能凭此识别 SSD 型号。
+
+卡上 22 项重新备份。首次写前检查遇 mmcb 写计数变化，未发送 PUT；重新检查 AP 待机、CP 两次空闲和媒体稳定后写入新 USB 客户端和校验表。22 项回读一致，包 `A61F152C36AFD648`。uptime 214.39–219.61 s 仍为原启动，端口读数不变，待机与写计数复核通过。私有证据 `pilot/local/usb-cp-20261229-205756/port-cache/ssd054-17d9oqlf/` 和 `pilot/local/sdb-usbssd-054-20261230-030254-ynzxsv07/`。未切换角色或重启。
+
+<a id="trace-054"></a>
+### 0.5.4 重启：双卡复位与供电观察器短测
+
+- 新 boot ID、PID 520，包 `A61F152C36AFD648` 已启动。用户手动取出两卡后，同一启动再次可见 `mmcb1`、`nvme0n1p1`。`sd:` 别名未恢复；`init_fsys` 缓存盘符，不能据此判定卡丢失。临时 [routes](../../tools/usbssd_port_cache.c) 双读 Fsys 表，`ID 1 /nondev/rm2 → D:`、`ID 2 /nondev/rm3 → C:`；此映射只对当次读数有效。按当前 `C:/pilot` 核对 22/22、包完成标志、USB 12 项、七行绘制日志，未更新卡。卡上 USB SHA-256 `e8a1df55d4d00202384f2956b6dc127631391569982aa6133fcb08ed582705c3`，不是本地提取共享 Fsys 表代码后的重构产物。
+- [usb_port_trace.c](../../tools/usb_port_trace.c) 仅限 SDB `MOD LOAD`（`trial` 或 `observe`）、`MOD CALL … read`、`MOD UNLOAD` 指定实例。**禁止 RUNSO、开机加载或用结果授权写入**。AArch64、GLIBC_2.17，链接 `-Wl,-z,nodelete`，避免异常 join 失败时 SDB 无条件 dlclose 释放执行代码；正常卸载先停止并 join、移除槽位，少量代码映射与 tmpfs 暂存可能留至进程退出或关机。无 USB 命令、网卡操作、挂载、读取 SSD 或采集器写盘。
+- `trial` 真机：uptime 1069.412、1070.043 s，两条 `H=0/0`，缓存、仲裁、等待计数均 0，`done=1`，卸载返回 `stopped` 且槽位消失。前后 AP STBY、CP 两次空闲，媒体写计数稳定、USB 和中断未变。私有记录 `pilot/local/sdb-usbssd-054-20261230-030254-ynzxsv07/reboot-ib2izyig/trace-trial-b6shg6v7/`。
+- `observe` 仅轮询 `soc:fusb_otg` 的 extcon，变化及其后约 0.5/3/8 秒核对 Host 前后值并双读事件缓存、UsbControl 和 MWF。最多 16 行，最长 480 秒、首次 Host 后 90 秒、退回后约 8.2 秒或连续三次不可读即停。时间为 BOOTTIME 毫秒，不能与内核日志直接相减。无 Host 边沿不代表没有短脉冲，缓存一致也不代表策略前像、租约或独立供电通过。
+
+<a id="lan-source-055"></a>
+### 原厂 USB-LAN 与 PS1008 第三次对照：Host 退出与 Source 缓存清零分离
+
+机身 `A61F152C36AFD648`（0.5.4），用户手动启动和取消 USB-LAN。`observe` 返回 `done=1 rows=12`，已 `stopped` 并定向移除调试槽。H 为每次双读前后的 Host 位，BOOTTIME 毫秒，不和 printk 时钟相减：
+
+| 采样时间 | H | VBUS 缓存 | type/data/power | mV/mA | UsbControl host / mgr96 used |
+|---|---|---|---|---|---|
+| 1168519、1169158、1171707、1176560 | 0/0 | `0:0/0:0` | 0/0/0 | 0/0 | 0/0 |
+| 1195719、1196351、1198787、1203774 | 1/1 | `1:1/0:0` | 7/2/2 | 5000/900 | 2/1 |
+| 1214376 | 0/0 | `1:1/0:0` | 7/2/2 | 5000/900 | 0/0 |
+| 1215038、1217473、1222412 | 0/0 | `0:0/0:0` | 0/0/0 | 0/0 | 0/0 |
+
+- accessor、cfg、start、pending、pause、suspend、FIFO、LIFO 始终为 0。缓存符合 DFP/Source，5000 mV / 900 mA 是参数而非负载测量，未取得 CC 方向。`host=2` 与网络请求位相符，不能复制为存储申请。Host 归零后仍有 Source 缓存，**相隔 662 ms 的下一条样本**已清；不是固定恢复时间，也不能据此判断物理 VBUS 仍高。
+- 内核 `f10c0000.usb` Host 持续 18.653998 s。自 host init 起 359.027 ms 见 `2-1` SuperSpeedPlus，390.477 ms 见 MSC，471.991 ms 见 `Fanxiang PS1008 0214`，2.535062 s 见 `sda1 sda2`，2.536787 s 整盘附着（2,000,409,264 × 512 字节）。host exit 后 0.935 ms 设备 disconnect，4.534 ms 报 `Synchronize Cache(10) failed`。本次未主动挂载、未试写或录像，不能由此推断文件损坏。
+- uptime 1226.17–1239.39 s，PID 520，Host=0、UDC 未附着、PORT1 双低、双级休眠，无总线盘；Beets/vbus1/vbus0 从 4/0/0 到 13/2/0。AP STBY、CP 两次空闲，机内卡写计数稳定，包与七行日志复核通过。
+- 私有记录 `pilot/local/sdb-usbssd-054-20261230-030254-ynzxsv07/reboot-ib2izyig/trace-observe-14necp1a/read-y8vqx2x7/`。原始 trace SHA-256 `a6bde4f1fedd53099a1d97c5342731ee690d6babd90aad17e69f96b6f03d663b`。离线重算内核时间线与存档一致；`pilot/local/usb-cp-20261229-205756/replay055.c` 用实测缓存和**模拟** PORT1、UDC 与 Host 判定回放 0.5.5：7 条静默、4 条 Source、1 条缓存待清。可公开的等价场景见 [test_usbssd.c](../tests/test_usbssd.c) 与 [test_usbssd_daemon.c](../tests/test_usbssd_daemon.c)。
+
+<a id="power-limits"></a>
+### PS1008 主动测试：独立限时请求和回读边界
+
+- 本地 `menu-root/system/vmlinux.bin`（SHA-256 `6c47049aff99bac2fcab2f43566a5ea26321b153d7e123bdc414e43a773d184c`）的 `strings -t x` 可见 `0x552941` 的 `drd_flip, typec_flip, ss_op`、`0x552b10` 的方向、`0x552b90` 的 SS 和 `0x556090` 的 `dr_mode`。未命中 `dual_role|usb_role|power_role|role_switch|port_role`。对 `qemu/output/dbg15/kmod/*.ko` 121 个文件的字符串核对中，`typec_register_port|dual_role_instance_register|usb_role_switch|power_role|port_role|pd_set_role` 只命中 `usb_beets.ko` 和 `usb_buspwr.ko` 的 `usb_buspw_ic_set_port_role`。字符串查找只能缩小范围，不能排除机身动态节点或证明具备端口控制权。
+- [原厂观察](#lan-source-055)的 5000 mV / 900 mA 是单一 PS1008 测试目标，不是已测电压、电流或其他设备的通用配置。监督核心将目标和 1000 ms 上限随单次请求交给适配器。适配器须在修改前确保独占、现场恢复和独立到期保护；无法执行就拒绝。回读必须和同一次策略采样关联，不能用请求值回填。上次角色请求的默认恢复路径没有提供这些保证。
+- 未发现可直接使用的 FX30 限时供电服务。[空口待机实测](#ap-idle-057)已通过无线 SDB 核查已注册的端口服务、可读属性和占用方；属性存在不意味着允许写入。不以原厂网络报错页保电，不要求重复既有 USB-LAN 对照。
+
+<a id="ap-host"></a>
+### 0.5.7：AP 原厂网络功能与端口供电不是同一个状态
+
+依据 [FX30 6.01 总库](../../docs/ap-symbols-fx30.md) 的 `model_settings`、`calls_xrefs`、`string_evidence`、`virtual_methods`、`kernel_symbols`、`symbol_references`，再核对原始 `appFw.so`（`72d9136f…afb24883`）、`usb_portMonitor.ko` 和内核指令。下表 appFw 数字为十六进制相对 VA；数据段文件偏移减 `0x10000`，不是运行地址。未调用原厂函数。
+
+| 原厂字段 | ID / 宽度（字节） | 描述符 / 单元 | getter / 停网路径调用点 |
+|---|---|---|---|
+| usb_host_running | 247 / 4 | 4a4d038 / 8230768 | 2931e80 / 27f1508 |
+| usb_host_function | 1380 / 4 | 4a69d00 / 8761908 | 294eb30 / 27f1510 |
+| usb_lan_function_internal_state | ba1 / 4 | 4a5b818 / 8345434 | 2940658 / 27f15b0 |
+| usb_tethering_function_internal_state | ba2 / 4 | 4a5b840 / 8345448 | 2940680 / 27f1650 |
+| is_usb_lan_function_stopping | 1384 / 1 | 4a69da0 / 876193a | 294ebd0 / 27f160c |
+| is_usb_tethering_function_stopping | 1385 / 1 | 4a69dc8 / 8761940 | 294ebf8 / 27f16ac |
+
+1. `scr7236_0016` 在 2650728、2650730 取值，265079c–2650824 和 2650828、26508bc、26508cc 的分支分别指向 `395b47b` / `3b15dfe` 和 `39d893c` / `39d896e` / `3ae1933`。**AP 运行枚举 0=运行、1=未运行，与 extcon Host 位语义相反**；功能 0=USB Ethernet、1=USB Tethering、2=INVALID。`stop_network_by_usb_host_function` 在 27f1568 比较运行枚举，27f15a8 分流。两套网络状态的原厂 `(编号,含终止符长度,名称指针)` 表在文件偏移 `41a4808` 和 `41adb48`，0/1/2/3 是 OFF、STARTING、CONNECTING、CONNECTED。单独的功能选择不证明网络已运行。
+2. `model::sequence_start_bus_power` 虚表槽 2 → 2da1adc。先排除 JACK_OFF、micro，再在 2da1b48 调 Host getter，运行时进 2da1b5c 日志退出，**不是可复用的 Host 上电入口**。另一路 2da1bb4 → 2dd3b64 → 2e0b708，构造类别 6107、命令 81002，有 `send_and_wait_cmp` 字符串；不能仅按末尾命令号等同 Hotplug。`libBusPower` 793c → `UsbCtrl_StartBusPowerFunction`，763c → `UsbCtrl_StartGadgetBusPower`。未把此链当作 SSD Source 接口。
+3. `usb_portMonitor.ko` 节内 2848、29ac 导入 `usb_otgcore_set_vbus`；内核文件偏移 2e4948 将 2/1 映为 0/3 并调用 2d2678 `usb_otg_set_vbus`。后者成功分支 2d2698–2d26ac 将布尔量写到内核对象 +72（十进制）后返回，外层还会按变化通知。这里没有看到 Beets 策略申请、供电合约或独占回执，不能用函数名推断是物理 5V 开关。
+4. [AP 读取](usbssd_ap.inc)只经 Pilot `memory_read`，核对原厂或 Pilot 扩展的首段尺寸、第二段、六个 getter 的完整短指令、描述符及正反双读。只有 `1,2,0,0,0,0` 不触发本层否决，**不代表物理空口或端口授权**。不阻断停用和弹出。SDB [一次性探针](../../tools/usbssd_port_cache.c) 可选 `ap` 参数，在端口缓存前后各做一轮 AP 核对；失败或变化不报告一致值。旧的 12 条记录没有这些字段，不补造。
+
+复核：在仓库根目录将 `FX30_STOCK_DB` 指向私有 `symbols.sqlite3`，运行 `python -B -m unittest pilot.tools.tests.test_usb_ap_symbols`。给模块回归传入 `PILOT_TEST_USB_APPFW`（原版 appFw.so 绝对路径）可额外校验指令、两组枚举和表项。
+
+<a id="ap-idle-057"></a>
+### 0.5.7 一次性探针：FX30 6.01 无连接状态基线
+
+机身启动日志 `B595FB4583B23024`，16 个模块，USB 第 14、12 项，七行布局。卡上 `pilot_usbssd.so` 仍是 0.5.4（`e8a1df55…582705c3`）。本次只通过无线 SDB 运行 `usbssd_port_cache.so ap`（`1fa3e915…9a162d2c`），没有替换启动模块。开机后 323.73–342.50 s 的两次探针结果逐字一致，前后核对同一 boot、im.elf、AP STBY、CP 两次空闲、介质写计数稳定；没有请求 Host 或 Source。
+
+```text
+cache_only fd=4 accessor=0 vbus=0:0/0:0 type=0 data=0 power=0 mv=0 ma=0 cfg=0 start=0 host=0 pending=0 pause=0 suspend=0 mgr96=0 fifo=0 lifo=0 ap_run=1 func=2 lan=0 tether=0 stop=0/0 ap_veto=0
+```
+
+- `USB_HOST=0 USB=1`，UDC `not attached`，两处 PORT1 都为 0，父控制器和 DWC3 为 `auto/auto`、`suspended/suspended`，无 USB 总线和磁盘。AP 读数与原厂网络未运行相符，不能仅凭这些字段判断是否插着未供电的 SSD。
+- 同一启动下 `im.elf` 的 fd 4 指向 `/dev/usb/buspwr`，另持有 `otgcore`、`event`、`usbcore`、`kikilog`。`/dev/usb/portmon` 和 `buspwric` 存在，不等于可独占。`/sys/class` 未见 `typec`、`dual_role_usb`、`usb_role`，`power_supply` 目录为空。`usb_portMonitor` 参数 `buspw_ic_enable=1`、`circuit_type=255`、`need_dpdm_flip=0`，仅为读回的配置，不是 VBUS 实测值。没有写参数或对设备节点发控制请求。
+- 更换 0.5.7 并进入新启动 `05182C9EC0952EB6` 后，无连接状态再次通过两次 `ap` 探针和前后 AP/CP 待机核对。与上段相比仅 `fd` 从 4 变成 7，复核仍指向 `/dev/usb/buspwr`，不能跨启动硬编码文件描述符。两次启动不合并计算 IRQ 增量。
+- 用户确认 PS1008 直连、灯灭后，无线 SDB 读到另一启动 `5CA050CD8B6FBC3E`（22 项复核，较上包只有 canvas、menu_ui 两个二进制变化及相应清单变化，USB 仍为 0.5.7）。开机后 139.32–174.05 s，AP 待机、CP 空闲，`ap` 两次均与上次无连接读数相同，`ap_veto=0`、`host=0`、`mv=0 ma=0`，PORT1 双低、双级休眠、无磁盘。仅证明采样时未见 Host 或供电合约；不能推断电缆未接、插入时没有中断或端口物理电压。没有启动 USB-LAN、申请供电或写盘。
+
+
+<a id="lan-session-058b"></a>
+### 0.5.8b：连接失败画面的 AP 语义复核
+
+2026-12-30 的一次完整原厂 USB-LAN 窗口中，盘出现时 AP 六元组为 `0/0/0/0/0/0`，同时 Host manager=2、PORT1=1、双级 PM=`AA`、Source cache=`type=7 data=2 power=2 mv=5000 ma=900`。这不是“没有 USB-LAN 资源”，而是网络连接未成功时 AP 网络状态为空闲；旧只读门控把 `a[2]` 必须为 1..3，导致 `not_lan`，未发出磁盘请求。
+
+修正后的门控仍不调用原厂网络/供电入口。全零表示原厂 Host 正在运行、选中 Ethernet、网络 OFF，**不是 AP 空闲**。`1/2/0/0/0/0` 才是进入观察前的空闲基线。候选仍要求 Host/Source、端口缓存、唯一 PS1008、几何、未挂载、无 Fsys/native owner 以及前后快照一致。
+
+<a id="host-storage-059"></a>
+### 0.5.9：机身快照的原厂存储占用检查（仅离线）
+
+机身 `libInfraUsbHostStorage.so` 的 `GetInstance` 在 `0x48fc..0x4938` 引用初始化标志 `0x17368` 和对象指针 `0x17370`。`0x47fc`、`0x3918`、`0x3924` 定位对象内 `+0x88` 的 HostStorageInfo，构造代码 `0x4d44..0x4d4c` 设置虚表地址 `base+0x16b98`。`0x4ea0/0x4ea8` 分别读子对象 `+0x30/+0x31`，删除路径 `0x4f1c` 只清后者。不能用 valid 清零代替 opened 清零。地址均为此映像的 ELF VA。
+
+[只读检查](usbssd_host_storage.inc)使用当前进程已映射对象，验证唯一库路径、程序头、19 个指令字、初始化标志、指针和虚表；双读并比较。没有创建对象、调用原厂方法或查询其他进程。这不是排他锁，瞬时竞争仍有可能，故保留独占打开、Fsys、句柄、服务和读前后状态检查，不用于授权写入。`libUsbBusPower.so` 的 `0x6d48/0x6d60` 证实 `+148/+149` 是状态字段，两个字节均在已有的 34 字节读取范围内。

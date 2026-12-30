@@ -1,7 +1,7 @@
 {
   "name": "usbssd",
   "description": "FX30 USB SSD slot client and diagnostics; requires independent Host and native media proxy",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "abi": 2,
   "devices": ["fx30"],
   "modules": ["pilot_usbssd.so"],

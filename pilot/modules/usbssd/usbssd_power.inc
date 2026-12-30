@@ -199,7 +199,7 @@ static char usbssd_pm_letter(enum usbssd_pm_state pm)
 }
 
 /* Diagnostic only. Even an active pair and PORT1 low cannot authorize a role change. */
-static const char *usbssd_power_blocker(const UsbSsdStatus *s)
+static inline const char *usbssd_power_blocker(const UsbSsdStatus *s)
 {
     if (s->changed) return "Changed; rescan";
     if (s->host_state == USBSSD_HOST_OBSERVED) return "Host in use";

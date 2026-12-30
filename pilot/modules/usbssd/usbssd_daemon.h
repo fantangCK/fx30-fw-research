@@ -20,13 +20,34 @@ typedef struct {
     uint64_t epoch, generation, id, sequence;
 } SsdPolicy;
 
+/* Power-only diagnostics: a live contract read together with the named
+ * policy receipt, not a measured load or a copy of the requested limits.
+ * All zero means no contract. This data never traverses the menu IPC. */
+typedef struct {
+    SsdPolicy policy;
+    uint32_t mv,ma;
+} SsdSupply;
+typedef struct { uint32_t mv,ma,timeout_ms; } SsdPowerLimit;
+
+/* Local adapter receipt after UNBIND, not an IPC or CP recording flag.
+ * SYNCED: native I/O drained, flush and close confirmed on this medium.
+ * LOST: old handles revoked without syncing a missing/replaced medium. */
+enum SsdDetach { SSD_DETACH_PENDING, SSD_DETACH_SYNCED, SSD_DETACH_LOST };
+
 typedef struct {
     /* Unknown is not idle. While online, native_valid is for the exact
      * generation and slot, not just any drive that has mounted. */
     int known, standby, recording, peer_idle, port_owned, source_confirmed;
     int cc, exclusive, native_valid, lost;
+    /* Fresh, independently double-read native power cache: 1 only when
+     * clear. Zero/unknown veto acquisition and final release, never the
+     * restore request itself. Neither a lease nor a policy receipt. */
+    int power_cache_clear;
     SsdPolicy policy;
+    SsdSupply supply;
     SsdMedia native; /* verified mount receipt, not the requested candidate */
+    enum SsdDetach detach; /* PENDING until UNBIND for the current generation */
+    SsdMedia detached; /* exact old binding, only after its UNBIND */
     unsigned open_count;
     /* Always sample both runtime_status fields, even when already Host.
      * WAKE_PM acquires ownership; the next sample must confirm it. */
@@ -60,20 +81,28 @@ typedef struct {
     int (*read_policy)(void *ctx,const SsdMedia *,SsdPolicy *live,uint64_t *source_id);
     /* Atomically validate lease, safety gates and expected snapshot before
      * changing policy. Bounded, one shot; even errors may have effects.
-     * A driver's unconditional scalar ioctl cannot implement this contract. */
-    int (*exchange)(void *ctx,const SsdPolicy *expected,uint64_t target_id);
+     * A non-NULL limit is mandatory for the power test only. Before arming,
+     * the owner must enforce that profile and independent expiry (including
+     * worker stalls or suspend), or refuse without changing the port. A
+     * driver's unconditional scalar ioctl cannot implement this contract. */
+    int (*exchange)(void *ctx,const SsdPolicy *expected,uint64_t target_id,
+                    const SsdPowerLimit *limit);
     enum SsdPmProfile pm_profile;
 } SsdAdapter;
 
+/* Local only; OBSERVED is provisional until both policy and PM are back. */
+enum SsdPowerTest { SSD_POWER_NONE, SSD_POWER_IDLE, SSD_POWER_OBSERVED, SSD_POWER_PASSED };
+
 typedef struct {
     SsdAdapter hw;
+    enum SsdPowerTest power_test;
     SsdReply state;
     SsdMedia media;
     /* File identity is distinct from the sysfs block inode. */
     uint64_t view_dev, view_ino, view_rdev;
     SsdPolicy preimage;
     uint64_t source_id, last_policy;
-    int previous_role, pm_check, role_confirmed;
+    int previous_role, pm_check, role_confirmed, await_detach;
     unsigned applied, cc, drain_to;
     int lost;
     uint64_t since, now;
@@ -81,6 +110,14 @@ typedef struct {
 
 /* No real FX30 adapter is installed until the power and slot ABI are verified. */
 int ssd_init(SsdDaemon *,uint64_t epoch,const SsdAdapter *);
+/* Dedicated worker, not an IPC operation. Requires apply/read_policy/exchange,
+ * never disk views. Start with a monotonic timestamp and keep feeding fresh
+ * ssd_tick samples through DRAIN. Each forward stage has a 1 s budget; the
+ * first live Source + CC + VBUS + 5V/900mA receipt starts immediate teardown.
+ * SSD_DISABLE cancels. Only PASSED after verified restore means success;
+ * it is a historical test result, never authorization for a later operation. */
+int ssd_init_power_only(SsdDaemon *,uint64_t epoch,const SsdAdapter *);
+int ssd_power_start(SsdDaemon *,uint64_t now_ms,const SsdInputs *);
 SsdReply ssd_command(SsdDaemon *,const SsdRequest *,const SsdInputs *);
 void ssd_tick(SsdDaemon *,uint64_t now_ms,const SsdInputs *);
 int ssd_suspend(SsdDaemon *,const SsdInputs *);

@@ -29,6 +29,9 @@ static int usbex_zero(const unsigned char *p, unsigned n)
 
 /* All reads, including the MBR, are relative to a checked extent. Never
  * change the caller's file position or try to repair a short sector. */
+#ifndef USBSSD_EXFAT_PREAD
+#define USBSSD_EXFAT_PREAD pread
+#endif
 static int usbex_read(int fd, const UsbSsdVolume *v, uint64_t sector, unsigned char *buf)
 {
     if (sector >= v->sectors) return 0;
@@ -36,11 +39,77 @@ static int usbex_read(int fd, const UsbSsdVolume *v, uint64_t sector, unsigned c
     off_t offset = (off_t)pos;
     if (offset < 0 || (uint64_t)offset != pos) return 0;
     ssize_t n;
-    do { n = pread(fd, buf, 512, offset); } while (n < 0 && errno == EINTR);
+    do { n = USBSSD_EXFAT_PREAD(fd, buf, 512, offset); } while (n < 0 && errno == EINTR);
     return n == 512;
 }
 
-static int usbex_layout(const unsigned char *b, UsbSsdVolume *v)
+/* Fixed 512-byte GPT profile. No recovery from a single copy and no
+ * geometry supplied by an unchecked header is ever used to form an I/O. */
+static uint32_t usbex_crc(uint32_t c, const unsigned char *p, unsigned n)
+{
+    while (n--) {
+        c ^= *p++;
+        for (unsigned i=0; i<8; ++i) c=(c>>1)^((c&1) ? 0xedb88320u : 0);
+    }
+    return c;
+}
+
+static int usbex_header(unsigned char *h, uint64_t n, int backup)
+{
+    if (memcmp(h,"EFI PART",8) || usbex_u32(h+8)!=0x10000 || usbex_u32(h+12)!=92 ||
+        usbex_u32(h+20) || usbex_u64(h+24)!=(backup ? n-1 : 1) ||
+        usbex_u64(h+32)!=(backup ? 1 : n-1) || usbex_u64(h+40)!=34 ||
+        usbex_u64(h+48)!=n-34 || usbex_zero(h+56,16) ||
+        usbex_u64(h+72)!=(backup ? n-33 : 2) || usbex_u32(h+80)!=128 ||
+        usbex_u32(h+84)!=128 || !usbex_zero(h+92,420)) return 0;
+    uint32_t expected=usbex_u32(h+16);
+    memset(h+16,0,4); /* scratch copy of the header, never written back */
+    return ~usbex_crc(UINT32_MAX,h,92)==expected;
+}
+
+static int usbex_gpt(int fd, const unsigned char *mbr, UsbSsdVolume *v)
+{
+    /* Only the measured Windows layout: Microsoft Reserved, then Basic Data.
+     * No ESP, hybrid MBR, additional volumes, attributes or heuristic choice. */
+    static const unsigned char msr[16]={0x16,0xe3,0xc9,0xe3,0x5c,0x0b,0xb8,0x4d,
+                                       0x81,0x7d,0xf9,0x2d,0xf0,0x02,0x15,0xae};
+    static const unsigned char basic[16]={0xa2,0xa0,0xd0,0xeb,0xe5,0xb9,0x33,0x44,
+                                         0x87,0xc0,0x68,0xb6,0xb7,0x26,0x99,0xc7};
+    uint64_t n=v->sectors;
+    uint32_t cover=usbex_u32(mbr+458);
+    /* PS1008 reports a saturated protective length even below 2 TiB. */
+    if (mbr[446] || usbex_u32(mbr+454)!=1 || (cover!=UINT32_MAX && cover!=n-1) ||
+        !usbex_zero(mbr+462,48)) return 0;
+    unsigned char a[512], b[512], disk_id[16];
+    if (!usbex_read(fd,v,1,a) || !usbex_read(fd,v,n-1,b) || !usbex_header(a,n,0) ||
+        !usbex_header(b,n,1) || memcmp(a+56,b+56,16) || usbex_u32(a+88)!=usbex_u32(b+88))
+        return 0;
+    memcpy(disk_id,a+56,16);
+    uint32_t expected=usbex_u32(a+88), crc=UINT32_MAX;
+    uint64_t first=0, last=0;
+    for (unsigned i=0; i<32; ++i) {
+        if (!usbex_read(fd,v,2+i,a) || !usbex_read(fd,v,n-33+i,b) || memcmp(a,b,512))
+            return 0;
+        crc=usbex_crc(crc,a,512);
+        if (i) {
+            if (!usbex_zero(a,512)) return 0;
+            continue;
+        }
+        if (memcmp(a,msr,16) || memcmp(a+128,basic,16) || !usbex_zero(a+256,256) ||
+            usbex_zero(a+16,16) || usbex_zero(a+144,16) || !memcmp(a+16,a+144,16) ||
+            !memcmp(a+16,disk_id,16) || !memcmp(a+144,disk_id,16) ||
+            usbex_u64(a+48) || usbex_u64(a+176)) return 0;
+        first=usbex_u64(a+160); last=usbex_u64(a+168);
+        if (usbex_u64(a+32)!=34 || first<=34 || usbex_u64(a+40)!=first-1 ||
+            first>last || last>n-34) return 0;
+    }
+    if (~crc!=expected) return 0;
+    v->first=first;
+    v->sectors=last-first+1;
+    return 1; /* still subject to all exFAT checks and the native receipt */
+}
+
+static int usbex_layout(int fd, const unsigned char *b, UsbSsdVolume *v)
 {
     if (b[510] != 0x55 || b[511] != 0xaa) return 0;
     /* Don't reinterpret a damaged VBR as partition metadata. Require the
@@ -50,6 +119,7 @@ static int usbex_layout(const unsigned char *b, UsbSsdVolume *v)
             if (b[i] && b[i] != 0xf4) return 0;
         return 1;
     }
+    if (b[450] == 0xee) return usbex_gpt(fd, b, v);
     uint64_t disk = v->sectors;
     for (unsigned i = 446; i < 510; i += 16) {
         const unsigned char *p = b + i;
@@ -158,15 +228,20 @@ static int usbex_root(int fd, const UsbSsdVolume *v, uint32_t fat, uint32_t heap
 
 /* 1 = read-only candidate, 0 = unsupported, ambiguous or unreadable (out
  * cleared). The caller owns fd and supplies the whole disk's sector count. */
-static int usbssd_exfat_probe(int fd, uint64_t disk_sectors, UsbSsdVolume *out)
+static int usbssd_exfat_checked(int fd, uint64_t disk_sectors, UsbSsdVolume *out,
+                                uint64_t first, uint64_t length, int *partition_ok)
 {
+    if (partition_ok) *partition_ok=0;
     if (!out) return 0;
     *out = (UsbSsdVolume){0};
     UsbSsdVolume v = { 0, disk_sectors, 0 };
     unsigned char b[512];
     if (fd < 0 || disk_sectors < 2048 || disk_sectors > INT64_MAX / 512 ||
-        !usbex_read(fd, &v, 0, b) || !usbex_layout(b, &v) || v.sectors < 2048 ||
-        !usbex_boot(fd, &v, b)) return 0;
+        !usbex_read(fd, &v, 0, b) || !usbex_layout(fd, b, &v) || v.sectors < 2048) return 0;
+    /* Reject unexpected extents before following any partition-relative LBA. */
+    if (length && (v.first!=first || v.sectors!=length)) return 0;
+    if (partition_ok) *partition_ok=1;
+    if (!usbex_boot(fd, &v, b)) return 0;
 
     /* exFAT 1.00, 512 bytes/sector, one FAT, exact container geometry. */
     if (memcmp(b, "\xeb\x76\x90" "EXFAT   ", 11) || !usbex_zero(b + 11, 53) ||
@@ -184,6 +259,11 @@ static int usbssd_exfat_probe(int fd, uint64_t disk_sectors, UsbSsdVolume *out)
         !usbex_read(fd, &v, v.sectors - 1, b)) return 0;
     *out = v;
     return 1;
+}
+
+static inline int usbssd_exfat_probe(int fd, uint64_t disk_sectors, UsbSsdVolume *out)
+{
+    return usbssd_exfat_checked(fd,disk_sectors,out,0,0,NULL);
 }
 
 #endif

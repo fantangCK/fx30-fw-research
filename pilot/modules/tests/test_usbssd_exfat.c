@@ -10,6 +10,7 @@
 #include "../usbssd/usbssd_exfat.h"
 
 #include "test_usbssd_exfat_image.inc"
+#include "test_usbssd_gpt_image.inc"
 static unsigned checks;
 
 typedef struct { int off, width; uint64_t value; } Field;
@@ -72,6 +73,38 @@ static void layouts(void)
     seal();
     pair(PART);
     reject(disk);
+}
+
+static void gpt_checks(void)
+{
+    assert(fixture_crc((const unsigned char *)"123456789",9)==0xcbf43926);
+    gpt_image(); expect(DISK,1,DATA,LEN);
+    put(mbr+458,DISK-1,4); seal_gpt(); expect(DISK,1,DATA,LEN);
+    reject(DISK-1); reject(DISK+1);
+#define BAD_GPT(edit) do { gpt_image(); edit; seal_gpt(); reject(DISK); } while (0)
+    /* Re-seal bad metadata to test semantics, not just the checksum. */
+    BAD_GPT(mbr[446]=0x80); BAD_GPT(mbr[454]=2); BAD_GPT(mbr[458]=1);
+    BAD_GPT(mbr[466]=7); BAD_GPT(headers[0][0]=0); BAD_GPT(headers[1][32]=2);
+    BAD_GPT(headers[0][12]=96); BAD_GPT(headers[0][20]=1); BAD_GPT(headers[1][56]++);
+    BAD_GPT(headers[0][56]=headers[1][56]=0); BAD_GPT(headers[1][72]=2);
+    BAD_GPT(headers[0][80]=129); BAD_GPT(headers[1][84]=64); BAD_GPT(headers[0][92]=1);
+    BAD_GPT(headers[1][40]=33); BAD_GPT(put(headers[0]+48,DISK-33,8));
+    BAD_GPT(entries[0]=0); BAD_GPT(entries[128]=0); BAD_GPT(entries[16]=0);
+    BAD_GPT(entries[144]=entries[16]); BAD_GPT(entries[144]=headers[0][56]);
+    BAD_GPT(entries[48]=1); BAD_GPT(entries[183]=0x10); BAD_GPT(entries[256]=1);
+    BAD_GPT(entries[sizeof entries-1]=1); BAD_GPT(put(entries+32,33,8));
+    BAD_GPT(put(entries+40,DATA,8)); BAD_GPT(put(entries+160,DATA-1,8));
+    BAD_GPT(put(entries+168,DISK-33,8)); BAD_GPT(put(entries+168,UINT64_MAX,8));
+    BAD_GPT(put(entries+168,DATA-1,8)); BAD_GPT(put(entries+168,DATA+LEN-2,8));
+    BAD_GPT(memcpy(entries,entries+128,16));
+#undef BAD_GPT
+    gpt_image(); headers[1][16]^=1; store(DISK-1,headers[1],S); reject(DISK);
+    gpt_image(); headers[0][16]^=1; store(1,headers[0],S); reject(DISK);
+    gpt_image(); entries[56]^=1; store(DISK-33,entries,S); reject(DISK);
+    store(2,entries,S); reject(DISK); /* identical arrays, stale array CRC */
+    gpt_image(); boot[106]=2; pair(DATA); reject(DISK);
+    gpt_image(); put(boot+64,0,8); seal(); pair(DATA); reject(DISK);
+    gpt_image(); assert(!ftruncate(writer,(off_t)DISK*S-1)); reject(DISK);
 }
 
 static void boot_regions(void)
@@ -221,6 +254,7 @@ int main(void)
     assert(reader >= 0 && !unlink(name));
     assert(lseek(reader, 17, SEEK_SET) == 17);
     layouts();
+    gpt_checks();
     boot_regions();
     directories();
     fragmented_root();

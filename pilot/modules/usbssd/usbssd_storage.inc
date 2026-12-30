@@ -240,7 +240,7 @@ static int usbssd_raw_node(const char *disk)
 }
 
 /* Storage candidate only: the provider must still hold and verify a directory. */
-static int usbssd_storage_candidate(const UsbSsdStatus *s)
+static inline int usbssd_storage_candidate(const UsbSsdStatus *s)
 {
     return !s->fsys_letter && !s->raw_veto && !s->changed && s->host_state == USBSSD_HOST_ON && usbssd_host_udc_ok(s->udc) &&
            s->vbus == 1 && s->bus_ok && s->roots && s->devices && s->storage_if && s->path_ok &&

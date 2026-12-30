@@ -1,5 +1,70 @@
 # FX30 USB-C 外录（USB SSD）移植状态
 
+## 0.6.0｜原厂 USB-LAN 供电窗口 + 菜单只读诊断，未部署
+
+[机身操作及结果表](../modules/usbssd/README.md) · [独立菜单动作](../modules/usbssd/usbssd_lan_menu.inc)。普通版默认关闭；在已设置机身 sysroot 的 WSL 环境用 `PILOT_USBSSD_LAN_RO=1 bash pilot/modules/usbssd/build.sh "$OUT/pilot_usbssd.so"` 构建，OUT 必须是新分配的目录。测试件 `pilot/local/modules/usbssd/results/lan_ro_v0_6_0/run_001/`。不得将临时 MOD 放入启动包。部署前需另核对当前卡包、备份并按实际内容重建总清单，回退用原包和配套清单。
+
+核对 `firmware/device/fx30_601/files.tsv`：`/bin/busybox` 与 `/usr/bin/usb_insmod.sh` 哈希与 stock 一致。该脚本只加载 8 个内核模块，快照的 `/bin` 未见独立供电命令。未把驱动重载、挂载或 PORT1 高作为上电控制。`python3 -B pilot/tools/usb_offline.py --snapshot` 在 Linux/WSL 只读校验两份工具及五份 ELF，运行七组 ASan/UBSan 测试，不执行机身工具。
+
+先前 `modules/usbssd/research/usb_lan/v0_5_8/run_001/session/run_003/result/trace.txt` 显示原厂 LAN 无网络链路时 AP 六元组全零且 Host 和磁盘已出现，旧门控报 `not_lan`，实际读取 0 扇区。本版接受这一观测组合，但仍要求电源、仲裁、磁盘、待机和占用检查全部通过。机身读取、独立供电和外录均待验证，不能把该记录或模拟通过视为真机成功。
+
+## 0.5.9｜离线候选，未部署
+
+新增[原厂存储占用检查](../modules/usbssd/role-evidence.md#host-storage-059)和[快照回归入口](../tools/usb_offline.py)。菜单不把 PORT1 高电平当作可用供电，不把相互矛盾的角色报成 Sink。编译结果在 `pilot/local/modules/usbssd/results/offline_v0_5_9/run_001/`；`pilot_usbssd.so` 是菜单，另两份为独立诊断件，不入启动包。未进行新实机操作，仍未证实 Pilot 已成功读盘、独立供电或可外录。
+
+下文的旧路径按采集时原文保留。查找历史文件请使用 `pilot/local/archive/migration/usbssd_mapping.tsv`，机身快照现位于 `pilot/local/firmware/device/fx30_601/`。新研究数据用 `local_paths.experiment_dir('usbssd', 'host_detection')` 分配，不复用旧采集脚本。
+
+## 0.5.8.1｜2026-12-30 连接失败窗口复核
+
+用户完成一次完整的原厂 USB-LAN 操作：Host/Source 已启动，Fanxiang PS1008 被内核识别为 `sda`，容量为 2,000,409,264 个 512-byte sector，`sda1/sda2` 均出现；取消后 Host 退出、设备断开，随后仍出现 `Synchronize Cache(10) failed`。因此确认 **USB-LAN 上电与枚举成立**，但仍不能把取消动作当安全弹出。
+
+临时只读探针回收结果：6 条状态记录中，Source/Host/双级 `A/A`/设备几何在盘出现时成立；但原厂“连接失败”画面对应 AP 六元组为 `0/0/0/0/0/0`，旧门控误把该“无网络链接但 USB-LAN 资源仍在”的状态判成 `not_lan`，所以本次没有发起任何扇区读取，不能报告 exFAT 成功或失败。探针已定向卸载，退出后 AP/CP 回到待机、PORT1 双低、`auto/auto`、无磁盘。
+
+已修正：全零六元组表示 **原厂 Host 正在运行、Ethernet 已选、网络 OFF**，而非 AP 空闲。只接受该实测窗口，且继续要求 Host/Source、PS1008 身份、独占、未挂载、文件系统无绑定和稳定窗口；网络启动、连接、停止或 tether 状态仍拒绝。历史 0.5.8c 候选 `usb_lan_session.so` 的 SHA-256 为 `47cd1d3fb8c29218632c75a0328a93b577d823f4cfb17ce7a2de88b634b4c76e`。该版本未完成真机读盘验证。
+
+## 0.5.8｜原厂 USB-LAN 上电、PS1008 只读元数据测试（非外录）
+
+[原厂网络启停](../modules/usbssd/lan-entry-evidence.md)和[驱动策略](../modules/usbssd/port-policy-evidence.md)分开核查。FX30 的上电路径包含原厂网络资源、Hotplug 端口策略和 UsbControl Host，不是单独唤醒 DWC3。Type 7 下 5000/900 可由驱动直接构造，不是实测负载或 PD 限流回执。仅原厂菜单发起和结束会话；不复制角色命令，不改 AP/CP，不写 SSD。
+
+[临时调试模块](../tools/usb_lan_session.c)和[测试说明](../modules/usbssd/README.md)：AArch64、GLIBC_2.17、NODELETE，43,504 B，SHA-256 `ea219053521e4bba18598a5dc6564e1520826d42a135544607762c02c9a9634b`。本地 ASan/UBSan 下 LAN、exFAT（136 项）、端口缓存、监听线程、菜单与照片回归通过。启动包 `5CA050CD8B6FBC3E` 仍使用 0.5.7；SDB `trial` 通过并卸载，两条空闲样本，无磁盘 I/O。正式读盘须另外核对同一启动的结果、返回的 `read` 状态和退出后内核日志。菜单候选 0.5.8 未替换，不依赖其部署即可做临时短测。
+
+## 0.5.7｜SDB 已更新，重启加载通过
+
+[AP 六字段与内核证据](../modules/usbssd/role-evidence.md#ap-host)确认原厂 `usb_host_running=0` 表示正在运行。菜单增加原厂 LAN、共享网络和停止中的检查，独立诊断探针可同时核对 AP 和原厂端口缓存。`sequence_start_bus_power` 与 `usb_otgcore_set_vbus` 均不能当作已验证的 SSD 供电开关。[真机基线](../modules/usbssd/role-evidence.md#ap-idle-057)已完成：更新前机身为 0.5.4，独立探针两次读到 `1,2,0,0,0,0`，Host 关闭、无供电合约或 USB 磁盘。更新后用户确认 PS1008 直连、灯灭，另一次开机的两次采样仍未见 Host 或供电合约。`USB Disk Status` 仅观察，不启动供电。主动 Source、原生卡槽接管及录像仍未完成。
+
+无线 SDB 先备份当前 `B595FB4583B23024` 的 22 项，按这份实机清单只更换 `pilot_usbssd.so` 和 `SHA256SUMS` 中对应的一行。全包回读后，读启动日志时连接超时；重新连接时 boot ID 已变化，原因未确定，部署脚本没有发送重启命令。新一轮启动 `05182C9EC0952EB6` 已 `COMPLETE`，16 项均初始化成功，USB 为 14/16、12 个菜单项。重启后再核 22 项均一致，AP 待机、CP 空闲，未见 USB 磁盘。恢复须使用此次备份的 0.5.4 模块与配套清单，先核对其他文件未变化，不使用早期 G 盘整包覆盖。
+
+## 0.5.6｜只读诊断候选，未部署
+
+G 盘原版 0.5.4 的 22 项已备份并回读一致。新候选复用 `System Diagnostics → USB Disk Status`，按当前状态进行最多 60 秒的被动观察，或对已有独立 Linux 挂载校验指定文件。见[结果含义、测试文件与恢复](../modules/usbssd/README.md)。原厂供电记录、内核累计读数和实际读取文件是三个不同结果。**不主动供电，不自动挂载，不开放外录。** 尚缺 FX30 独占端口及恢复后端、原厂媒体槽代理及安全弹出验证。
+
+## 0.5.5｜PS1008 原厂供电对照完成，本地候选未部署
+
+[第三次对照](../modules/usbssd/role-evidence.md#lan-source-055)在机身 0.5.4 取得 12 条读数：原厂 USB-LAN 期间四个采样点均为 DFP/Source、5000 mV / 900 mA；Host 退出后仍有一条 Source 缓存。内核识别 PS1008 和两个分区，但断开后报缓存同步失败。**不能将 USB-LAN 取消当安全弹出。** [0.5.5 本地代码](../modules/usbssd/README.md)增加英文诊断、恢复复核和停止 Host 前的同步关闭回执；[CP 索引](../modules/usbssd/rec-evidence.md)显示两组录像帧计数是副本，并不证明落盘。未实现独立供电或外录。
+
+下一轮仅在用户通知开机后重新确认启动、机型、卡包、AP/CP 待机及端口基线。无需重复原厂 LAN 对照。未取得可恢复的现场策略与独占前，不申请角色、挂载或写盘。
+
+## 0.5.4｜重启验收：启动与整包通过，未观察到 Host
+
+机身启动 ID 已变化（PID 仍为 520）。运行 `A61F152C36AFD648`，16/16 初始化成功，USB 模块第 14、12 项注册，22 项卡包回读一致。首次检查尚未绘制；同一启动稍后已读到 `FX30_LIST_7 rows=7`。AP 待机、CP 两次空闲，`USB_HOST=0 USB=1`、双级休眠、PORT1 双低；内核只见 `usb-storage` 驱动注册，未见 Host 初始化或磁盘枚举。
+
+用户确认取出了两张机内卡；该时段 `nvme0n1` 容量从 256060514304 变 0，`mmcb`、`nvme0n1` 均不再列出。这不是外接 SSD 的容量变化，也不能当作节能故障。同一启动两卡恢复后，SDB `sd:/pilot` 仍返回空，但 Fsys 当前映射为槽 1 `C:`、槽 2 `D:`，`C:/pilot` 22 项全部回读一致。不可跨热插拔沿用盘符。见[读数与临时观察器](../modules/usbssd/role-evidence.md#trace-054)。私有记录 `pilot/local/sdb-usbssd-054-20261230-030254-ynzxsv07/reboot-ib2izyig/`。
+
+## 0.5.4｜SSD 直连接口对照与 SDB 更新，待重启
+
+用户确认充电完成并将 SSD 接回机身。新启动 PID 520，[候选回调实测](../modules/usbssd/role-evidence.md#ssd-054) `Dev S/S Auto P1:0`，无 Host、无枚举。重新备份并检查 22 个文件后仅替换 `pilot_usbssd.so` 和 `SHA256SUMS`，逐个回读及 22 项整包复核通过。卡上包 `A61F152C36AFD648`，运行仍为 `632E7DF7CEEE961B`；未重启。下一次需核对新包完成标志、16 个模块初始化、USB 的 12 个选项和七行菜单。未安装供电监督进程，未启动 USB-LAN、挂载或写 SSD。
+
+## 0.5.4｜充电状态通过 SDB 单次验证，未替换机身启动包
+
+- [真机充电对照](../modules/usbssd/role-evidence.md#sink-054)：未接 SSD。候选菜单回调在相机 RAM 中返回 `Sink 9000mV 3000mA`、`External power` 和 `OFF: No SSD daemon`。机身低电，仅读回备份并校验 22 项。原包 `632E7DF7CEEE961B`，本地候选 `A61F152C36AFD648` 仅变更 USB 客户端和校验表。后续替换前必须重新核对机身运行包、卡上文件、电量及待机，不能以备份时状态授权写入。
+- [独立供电测试](../modules/usbssd/README.md)仅在监督核心，不随菜单启动。申请、等待、取消、撤销及最终状态检查使用模拟端口；尚无实机独立 Source 或恢复结果。AArch64 / GLIBC 2.17，客户端 SHA-256 `e8a1df55d4d00202384f2956b6dc127631391569982aa6133fcb08ed582705c3`；静态库 `5043c40017b50104e1440fe6049cc8bac59341fe3529220e6b230b506016d94e`。外录仍 OFF。
+
+## 0.5.3｜PS1008 电脑端实盘验证通过，外录仍 OFF
+
+[只读核验](../modules/usbssd/role-evidence.md#ps1008-gpt)确认 GPT：第一分区为微软保留区，第二分区为 exFAT（LBA 32768 起，2,000,375,808 扇区，256 KiB 簇）。Windows 上的 `G:` 是 SSD，不是部署卡。新[受限 GPT 检查](../modules/usbssd/usbssd_exfat.h)已用相同 C 探卷逻辑在实盘只读验证两次，每次 104 个扇区。未改盘，未部署或重启相机。无需为此重分区。
+
+监督核心新增 GPT 分支，更新后 AArch64 / GLIBC 2.17 静态库 SHA-256 `6bc19f877197a4bb810a68a670c27d5207ec6b4133b04b446632e746df8fcf9c`，此变更不在客户端 `.so`。136 项探卷检查、定向 ASan/UBSan、模拟回执与越界写拒绝通过。独立 Type-C 申请、恢复、机身原厂同卷挂载及录制仍未验收。下文按历次测试记录保留当时结论。
+
 ## 0.5.3｜本地修正 Host 判断；机身仍为 0.5.2
 
 [第二次 USB-LAN 对照](../modules/usbssd/role-evidence.md#ps1008-lan2)：用户确认取消前灯持续亮，取消后灭。Host 持续 **72.231699 秒**，8 组磁盘快照均为 `152d:0583` 所在总线与相同双分区。PORT1 先高再出现 Host，取消后 Host 先退出、PORT1 后低、控制器稍后休眠。机身回到待机。两次窗口不支持固定 30 秒超时。SSD 报告的容量及分区大小不能证明 exFAT；第二分区从 LBA 32768 开始，不可假定第一分区就是录像卷。

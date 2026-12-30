@@ -39,7 +39,20 @@ static int fixture_fs(int fd, struct statfs *fs)
 #define USBSSD_FSTATFS fixture_fs
 #define USBSSD_WRITE fixture_write
 #define USBSSD_SYNC fixture_sync
+#include "../usbssd/usbssd_port_cache.inc"
+static Cache fixture_port;
+static Arbitration fixture_arb;
+static int fixture_port_rc=-2;
+static int fixture_port_read(Cache *a,Arbitration *x)
+{
+    (void)usbssd_port_read;
+    *a=fixture_port;
+    *x=fixture_arb;
+    return fixture_port_rc;
+}
+#define usbssd_port_read fixture_port_read
 #include "../usbssd/pilot_usbssd.c"
+#undef usbssd_port_read
 #include "../../tools/usbssd_power_probe.c"
 #include <assert.h>
 #include <fcntl.h>
@@ -154,6 +167,7 @@ static void test_photo(int dir, const UsbSsdTarget *target)
     }
     fault=0;
 }
+static uint32_t ap_values[6]={1,2,0,0,0,0};
 static void test_writer(void)
 {
     /* Bind a real temporary directory fd to a simulated USB partition. */
@@ -177,6 +191,43 @@ static void test_writer(void)
     linkto("/dev/sda1", "proc/self/fd/1");
     linkto("/dev/sdaab", "proc/self/fd/2");
     linkto("/dev/nflasha2", "proc/self/fd/3");
+    /* Read test: one fixed, non-user file only on an already mounted
+     * USB directory. No synthetic result from mountinfo or the block stat. */
+    UsbSsdStatus probe;
+    usbssd_sample(&probe);
+    unsigned char marker[4096];
+    for (unsigned i=0;i<sizeof marker;i++) marker[i]=(unsigned char)(i*17+31);
+    int testfd=openat(dir,"PILOTRD.BIN",O_CREAT|O_EXCL|O_WRONLY,0600);
+    assert(testfd>=0 && write(testfd,marker,sizeof marker)==sizeof marker);
+    assert(!close(testfd));
+    assert(probe.devices>1 && usbssd_marker_read(&probe)==SSD_TEST_BUSY);
+    /* Simulate a single device. A click starts one worker, never a read
+     * on the UI thread. Consume the result exactly once. */
+    assert(!unlink("sys/bus/usb/devices/2-1"));
+    usbssd_sample(&probe); assert(probe.devices==1);
+    ap_values[5]=1; assert(usbssd_marker_read(&probe)==SSD_TEST_BUSY); ap_values[5]=0;
+    assert(usbssd_marker_read(&probe)==SSD_TEST_FILE);
+    probe.raw_veto=-1; assert(!usbssd_test_click(&probe,1,1)); probe.raw_veto=0;
+    assert(!usbssd_test_click(&probe,0,1));
+    assert(!strcmp(usbssd_test_click(&probe,1,1),"Reading test file"));
+    for (int i=0;i<200 && atomic_load(&test_state)==SSD_TEST_RUNNING;i++) usleep(10000);
+    assert(atomic_load(&test_state)==SSD_TEST_FILE);
+    assert(!strcmp(usbssd_test_click(&probe,1,1),"Last: File OK 4096 B"));
+    assert(atomic_load(&test_state)==SSD_TEST_IDLE);
+    ++probe.mount_id; assert(usbssd_marker_read(&probe)==SSD_TEST_CHANGED); --probe.mount_id;
+    probe.fsys_letter='A'; assert(usbssd_marker_read(&probe)==SSD_TEST_BUSY); probe.fsys_letter=0;
+    probe.host_state=USBSSD_HOST_OBSERVED; assert(usbssd_marker_read(&probe)==SSD_TEST_BUSY);
+    probe.host_state=USBSSD_HOST_ON;
+    testfd=openat(dir,"PILOTRD.BIN",O_WRONLY); assert(testfd>=0);
+    assert(pwrite(testfd,"!",1,4095)==1 && !close(testfd));
+    assert(usbssd_marker_read(&probe)==SSD_TEST_BAD_FILE);
+    assert(!unlinkat(dir,"PILOTRD.BIN",0));
+    assert(usbssd_marker_read(&probe)==SSD_TEST_NO_FILE);
+    assert(!symlinkat("/dev/null",dir,"PILOTRD.BIN"));
+    assert(usbssd_marker_read(&probe)==SSD_TEST_BAD_FILE);
+    assert(!unlinkat(dir,"PILOTRD.BIN",0));
+    linkto("../../../devices/platform/usb2/2-1", "sys/bus/usb/devices/2-1");
+    usbssd_sample(&probe);
     assert(pilot_usbssd_target_v1(dir, &target));
     for (int busy=-1;busy<=1;busy+=2) {
         fixture_fsys=busy<0?-1:'W';
@@ -251,6 +302,103 @@ static void test_writer(void)
     close(other);
 }
 
+/* SDK fixture: exercise the real descriptor, instruction and width checks. */
+static int ap_fault,ap_samples;
+static PilotStatus ap_fixture_read(uintptr_t addr,void *out,size_t n)
+{
+    assert(addr>=0x10000000);
+    uintptr_t off=addr-0x10000000;
+    for (unsigned i=0;i<6;i++) {
+        const UsbApField *f=&usb_ap_fields[i];
+        if (off==f->getter) {
+            assert(n==20); memcpy(out,f->words,n);
+            if (ap_fault==1 && i==1) ((unsigned char *)out)[2]^=1;
+            return PILOT_STATUS_OK;
+        }
+        if (off==f->desc) {
+            uint64_t desc[]={f->id | ((uint64_t)(f->width==1?2:0)<<32),1,0,f->cell-0x8220540,f->width};
+            if (ap_fault==2 && i==5) desc[4]=4;
+            if (ap_fault==3 && i==0) desc[3]++;
+            assert(n==sizeof desc); memcpy(out,desc,n); return PILOT_STATUS_OK;
+        }
+        if (off==f->cell) {
+            if (ap_fault==4 && i==4) return PILOT_STATUS_DISABLED;
+            assert(n==f->width);
+            memcpy(out,ap_values+i,n);
+            if (i==0 && ++ap_samples%2==0 && ap_fault==5) *(uint32_t *)out=0;
+            return PILOT_STATUS_OK;
+        }
+    }
+    assert(0); return PILOT_STATUS_DISABLED;
+}
+static void test_ap_image(void)
+{
+    ElfW(Phdr) ph[6]={
+        {.p_type=PT_LOAD,.p_flags=PF_R|PF_X,.p_filesz=0x3d1392d,.p_memsz=0x3d1392d},
+        {.p_type=PT_LOAD,.p_flags=PF_R|PF_W,.p_vaddr=0x3d23d38,.p_offset=0x3d13d38,
+         .p_filesz=0xe4aa00,.p_memsz=0x60a5cc0}};
+    const char *file=getenv("PILOT_TEST_USB_APPFW");
+    if (file) {
+        int fd=open(file,O_RDONLY); assert(fd>=0);
+        assert(pread(fd,ph,sizeof ph,64)==sizeof ph);
+        for (unsigned i=0;i<USB_AP_FIELDS;i++) {
+            const UsbApField *f=&usb_ap_fields[i];
+            uint32_t code[5]; uint64_t desc[5];
+            assert(pread(fd,code,sizeof code,f->getter)==sizeof code && !memcmp(code,f->words,sizeof code));
+            assert(pread(fd,desc,sizeof desc,f->desc-0x10000)==sizeof desc);
+            assert(desc[0]==(f->id | ((uint64_t)(f->width==1?2:0)<<32)) &&
+                   desc[3]+0x8220540==f->cell && desc[4]==f->width);
+        }
+        /* Stock enum records contain numeric value, NUL-inclusive length and string pointer. */
+        const char *state[]={"OFF","STARTING","CONNECTING","CONNECTED"};
+        for (int net=0;net<2;net++) for (unsigned i=0;i<4;i++) {
+            uint32_t row[4]; char want[72],got[72];
+            int n=snprintf(want,sizeof want,"USB_%s_FUNCTION_INTERNAL_STATE_%s",
+                           net ? "TETHERING" : "LAN",state[i]);
+            assert(n>0 && n<(int)sizeof want);
+            assert(pread(fd,row,16,(net ? 0x41adb48 : 0x41a4808)+16*i)==16);
+            assert(row[0]==i && row[1]==(unsigned)n+1 && !row[3]);
+            assert(pread(fd,got,row[1],row[2])==n+1 && !memcmp(got,want,row[1]));
+        }
+        close(fd);
+    }
+    struct dl_phdr_info info={.dlpi_addr=0x10000000,.dlpi_name="/usr/lib/appFw.so",.dlpi_phdr=ph,.dlpi_phnum=6};
+    uintptr_t base=0;
+    assert(!usb_ap_image(&info,sizeof info,&base) && base==info.dlpi_addr);
+    assert(usb_ap_image(&info,sizeof info,&base) && !base); /* duplicate mapping */
+    /* A device snapshot can already have the extended Pilot load segment. */
+    ph[0].p_memsz=0x3d1392d;
+    ph[0].p_filesz=0x3d13cb0;
+    assert(usb_ap_image(&info,sizeof info,&base) && !base); /* mixed Pilot header */
+    ph[0].p_memsz=ph[0].p_filesz;
+    assert(!usb_ap_image(&info,sizeof info,&base) && base==info.dlpi_addr);
+    base=0; ph[1].p_memsz--;
+    assert(usb_ap_image(&info,sizeof info,&base) && !base);
+}
+static void test_ap(void)
+{
+    test_ap_image();
+    assert(usbssd_ap_veto());
+    usb_ap_reader=ap_fixture_read;
+    assert(!usbssd_ap_veto());
+    for (ap_fault=1;ap_fault<=5;ap_fault++) assert(!strcmp(usbssd_ap_veto(),"AP USB unknown"));
+    ap_fault=0;
+    for (int i=0;i<6;i++) {
+        unsigned save=ap_values[i]; ap_values[i]=255; assert(usbssd_ap_veto()); ap_values[i]=save;
+    }
+    ap_values[2]=1; assert(!strcmp(usbssd_ap_veto(),"AP LAN starting"));
+    ap_values[2]=2; assert(!strcmp(usbssd_ap_veto(),"AP LAN connecting"));
+    ap_values[2]=3; assert(!strcmp(usbssd_ap_veto(),"AP LAN connected"));
+    ap_values[2]=0; ap_values[3]=2; assert(!strcmp(usbssd_ap_veto(),"AP tether connecting"));
+    ap_values[3]=0; ap_values[1]=0; assert(!strcmp(usbssd_ap_veto(),"AP USB selected"));
+    ap_values[0]=0; ap_values[1]=0; assert(!strcmp(usbssd_ap_veto(),"AP USB-LAN active"));
+    ap_values[1]=1; assert(!strcmp(usbssd_ap_veto(),"AP tether active"));
+    ap_values[0]=1; ap_values[1]=2; ap_values[4]=1;
+    assert(!strcmp(usbssd_ap_veto(),"AP LAN stopping")); ap_values[4]=0;
+    ap_values[5]=1; assert(!strcmp(usbssd_ap_veto(),"AP tether stopping")); ap_values[5]=0;
+    assert(!usbssd_ap_veto());
+}
+
 static SsdReply fake_reply;
 static int commands;
 static int fake_daemon(const SsdRequest *q,SsdReply *r)
@@ -279,6 +427,13 @@ static void test_slot_client(void)
     fake_reply=(SsdReply){.protocol=SSD_PROTOCOL,.epoch=9,.generation=1,.slot=1};
     slot.on_change(&slot,NULL);
     assert(!strcmp(slot.action_text,"Slot 2") && commands==1);
+    ap_values[0]=0; ap_values[1]=0;
+    rec.on_change(&rec,NULL);
+    assert(!strcmp(rec.action_text,"AP USB-LAN active") && commands==1);
+    ap_values[0]=1; ap_values[1]=2; ap_fault=2;
+    rec.on_change(&rec,NULL);
+    assert(!strcmp(rec.action_text,"AP USB unknown") && commands==1);
+    ap_fault=0;
     rec.on_change(&rec,NULL);
     assert(!strcmp(rec.action_text,"Waiting for SSD") && commands==2 && usbssd_slot_reserved());
     slot.on_change(&slot,NULL);
@@ -290,14 +445,15 @@ static void test_slot_client(void)
     fake_reply.disk=(SsdIdentity){1,2,3,4096};
     eject.on_change(&eject,NULL);
     assert(!strcmp(eject.action_text,"Busy") && commands==2);
-    fake_reply.recording_busy=0;
-    eject.on_change(&eject,NULL);
+    fake_reply.recording_busy=0; ap_fault=2; /* AP uncertainty must never block teardown. */
+    eject.on_change(&eject,NULL); ap_fault=0;
     assert(!strcmp(eject.action_text,"Ejecting") && commands==3);
     fixture_exchange=NULL;
 }
 
 int main(void)
 {
+    test_ap();
     char tmp[] = "/tmp/pilot-usbssd.XXXXXX";
     int cwd = open(".", O_RDONLY | O_DIRECTORY);
     assert(cwd >= 0 && mkdtemp(tmp) && !chdir(tmp));
@@ -629,6 +785,58 @@ int main(void)
     assert(!strcmp(usbssd_options[base+2].action_text,"PORT1 high"));
     assert(!sdb_probe_main(NULL,NULL,report,sizeof report));
     assert(strstr(report,"block=PORT1 high") && !strstr(report,"READY"));
+    /* A live FX30 on external power can have idle UDC and sleeping PM.
+     * Refresh the visible menu copy, never reuse an earlier contract. */
+    PilotUiOption host_copy=*host;
+    fixture_port=(Cache){.valid={0,1},.bus={0,2},.type=6,.power=1,.data=1,.mv=9000,.ma=3000};
+    fixture_port_rc=0;
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Sink 9000mV 3000mA"));
+    assert(!strcmp(usbssd_options[base+2].action_text,"External power"));
+    assert(!strcmp(usbssd_options[0].action_text,"OFF: No SSD daemon"));
+    fixture_port.data=2;
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Power unclear P1:1"));
+    fixture_port.data=1;
+    fixture_port_rc=-4;
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Dev S/S Auto P1:1"));
+    fixture_port_rc=0;
+    fixture_port.valid[1]=0;
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Power unclear P1:1"));
+    fixture_port.valid[1]=1;
+    fixture_port.power=2;
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Power unclear P1:1"));
+    fixture_port=(Cache){0};
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"P1 high: no role"));
+    assert(!strcmp(usbssd_options[base+2].action_text,"Check USB cable"));
+    fixture_port=(Cache){.valid={0,1},.bus={0,2},.type=6,.power=1,.data=1,.mv=9000,.ma=3000};
+    put(FUSB,"vbus[USB_OTG_VBUS_PORT1]=0\n");
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Power unclear P1:0"));
+    /* FX30: the Host request and mgr96 clear before the Source event. */
+    const Cache ps1008={.valid={1,0},.bus={1,0},.type=7,.data=2,.power=2,.mv=5000,.ma=900};
+    fixture_port=ps1008;
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Source cache P1:0"));
+    assert(!strcmp(usbssd_options[base+2].action_text,"Power not cleared"));
+    assert(!strcmp(usbssd_options[0].action_text,"OFF: No SSD daemon"));
+    fixture_port=(Cache){0};
+    fixture_arb.count[0]=1;
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"USB busy P1:0"));
+    fixture_arb=(Arbitration){0};
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Dev S/S Auto P1:0"));
+    assert(!strcmp(usbssd_options[base+2].action_text,"No port lease"));
+    ap_values[4]=1; host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"AP LAN stopping"));
+    ap_values[4]=0;
+    fixture_port_rc=-2;
+
     put(PM_PARENT "/power/runtime_status", "active\n");
     put(PM_CHILD "/power/runtime_status", "active\n");
     put(FUSB,"vbus[USB_OTG_VBUS_PORT1]=0\n");
@@ -658,6 +866,62 @@ int main(void)
     assert(!strcmp(host->action_text,"Host A/A Auto/On P1:1"));
     assert(!strcmp(usbssd_options[base+2].action_text,"Host in use"));
     assert(!strcmp(usbssd_options[0].action_text,"OFF: No SSD daemon"));
+    /* Reconnect the synthetic disk, still on the stock Host path. */
+    linkto("../../devices/platform/usb2/2-1/2-1.3/2-1.3:1.0/host0/target0:0:0/0:0:0:0/block/sdaa", CLASS);
+    put(DISK "/size", "2000409264\n");
+    put(MI, "1 2 8:170 / / rw - ext4 /dev/sdaa1 rw\n");
+    put(DISK "/stat", "   4 0 512 0 0 0 0 0 0 0 0\n");
+    usbssd_sample(&st);
+    assert(usbssd_test_blocks(&st)==SSD_TEST_KERNEL);
+    ++st.block_ino; assert(usbssd_test_blocks(&st)!=SSD_TEST_KERNEL); --st.block_ino;
+    put(DISK "/stat", "0 0 0 0 0 0 0 0 0 0 0\n");
+    assert(usbssd_test_blocks(&st)==SSD_TEST_DISK);
+    put(DISK "/stat", "1 0 400 junk\n");
+    assert(usbssd_test_blocks(&st)!=SSD_TEST_KERNEL);
+    put(DISK "/stat", "4 0 512 0 0 0 0 0 0 0 0\n");
+    fixture_port_rc=0;
+    fixture_port=ps1008;
+    fixture_arb=(Arbitration){.host=2,.used=1,.count={0,0,1}};
+    host_copy.on_change(&host_copy,NULL);
+    assert(!strcmp(host_copy.action_text,"Source (non-PD)"));
+    assert(!strcmp(usbssd_options[base+2].action_text,"Host in use"));
+    assert(!strcmp(usbssd_options[0].action_text,"OFF: No SSD daemon"));
+    assert(usbssd_test_capture()==SSD_TEST_KERNEL);
+    /* Idle click, followed immediately by the captured dual-role state. */
+    UsbSsdStatus idle_port={.host_state=USBSSD_HOST_GADGET,.udc=UDC_IDLE,.bus_ok=1,
+        .parent_control=USB_CTRL_AUTO,.controller_control=USB_CTRL_AUTO};
+    assert(!usbssd_test_click(&idle_port,1,0));
+    assert(!strcmp(usbssd_test_click(&idle_port,1,1),"Watch USB 60s"));
+    assert(!strcmp(usbssd_test_click(&idle_port,1,1),"Test running"));
+    for (int i=0;i<350 && atomic_load(&test_state)==SSD_TEST_RUNNING;i++) usleep(10000);
+    assert(atomic_load(&test_state)==SSD_TEST_KERNEL);
+    assert(!strcmp(usbssd_test_click(&st,1,0),"Last: Kernel reads"));
+    assert(atomic_load(&test_state)==SSD_TEST_IDLE);
+    fixture_port.power=1;
+    assert(usbssd_test_capture()!=SSD_TEST_KERNEL);
+    fixture_port=ps1008;
+    assert(!unlink(CLASS)); usbssd_sample(&st);
+    assert(usbssd_test_capture()==SSD_TEST_SOURCE);
+    for (int i=0;i<10;i++) {
+        fixture_port=ps1008;
+        fixture_arb=(Arbitration){.host=2,.used=1,.count={0,0,1}};
+        switch (i) {
+        case 0: fixture_port.data=1; break;
+        case 1: fixture_port.power=1; break;
+        case 2: fixture_port.valid[0]=0; break;
+        case 3: fixture_port.valid[1]=1; break;
+        case 4: fixture_arb.used=0; break;
+        case 5: fixture_arb.host=0; break;
+        case 6: fixture_arb.pending=1; break;
+        case 7: fixture_arb.count[1]=1; break;
+        case 8: fixture_port.ma=0; break;
+        case 9: fixture_port_rc=-4; break;
+        }
+        host_copy.on_change(&host_copy,NULL);
+        assert(!strcmp(host_copy.action_text,"Host A/A Auto/On P1:1"));
+        assert(!strcmp(usbssd_options[base+2].action_text,"Host in use"));
+    }
+    fixture_arb=(Arbitration){0}; fixture_port=(Cache){0}; fixture_port_rc=-2;
     UsbSsdStatus observed=st;
     put(FUSB,HIGH); usbssd_sample(&st); assert(st.host_state==USBSSD_HOST_PROBE_FAIL);
     put(FUSB,LATCH HIGH "extcon drd=1(host=1)\n"); usbssd_sample(&st);

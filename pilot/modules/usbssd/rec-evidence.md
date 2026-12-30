@@ -26,6 +26,14 @@ CP 能观察到原厂录像起停逻辑，但未证明 CP 管理 USB-C 供电，
 2. `0x1b021e` 调 `0x63882a`，`0x638836` 返回同一对象地址。`0x1b049e` 检查 `+0x6d`，再比较 `+0x90/+0x98` 两组 64 位值。`0x1b04d2–0x1b04f8` 按此顺序给出 `PinMgr RecStop Seq ... SetMode` 日志参数 `rec_frame_cnt / total_rec_frame_numt`，`0x1b04fe` 调 `0x1a2964`。另一调用点 `0x1c049e`。`0x1a29c0–0x1a29e2` 相等路径清 `+0x6d`、置 `+0x6f`。这是代码语义，录像中已见计数增长，仍未验证与写盘帧数、首尾时刻的关系。
 3. [只读工具](../../tools/cp_rec_probe.py) 每轮先读 USB 和 [AP 四项](../precapture/movie-input.md)，校验六处固定 CP 代码后，只双读 `0x0115b13c` 起 52 字节，不追指针、不采集图像。最后再读 AP 与 USB。AP 四组不全等即 UNKNOWN，CP 不投票。端点一致不保证中途无切换，跨核读数也非原子；PID 变化、uptime 回退、读失败或指纹不符则停止，无重试。
 
+## 机身 CP 索引对照：停录不是文件同步
+
+[本机 CP 索引](../../docs/cp-symbols-fx30.md)的 17,220,776 字节 `project-uipc` 镜像及清单内所有输出哈希已核对。与上文 stock 镜像不同，但六处探针指令均一致。[可选离线验证](../../tools/tests/test_cp_rec_probe.py)：按[本机 CP 索引](../../docs/cp-symbols-fx30.md)设置 `FX30_CP_DIR`（镜像目录）和 `FX30_CP_ANALYSIS`（索引目录）；旧的合并目录仍支持 `PILOT_TEST_CP_DEVICE`，在 `pilot/tools` 执行 `python -B -m unittest tests.test_cp_rec_probe`。未扩展真机探针范围。
+
+- `tables_named`：`REQUEST_REC_STOP → 0x63faaa` 与 `TRIGGER_REC_STOP → 0x63fd26` 是不同入口。普通停录候选 `0x1c3c58` 在 `0x1c3d9c/0x1c3da2` 调 `0x62d46e/0x6379b0`；`0x1c3c90–0x1c3c9c` 比较 `+0x6a8/+0x6b0` 两个 64 位计数，不等时跳过终结路径。`0x1c3e2c → 0x62d38c`，`0x62d3a4` 写 `+0x6a2`，`0x62d3a8 → 0x62f4f2`。不套用到 S&Q、多编码等其他模式。
+- `0x63991a` 返回 `0x01af9158`；`0x638658–0x63866c` 将 `+0x6a8/+0x6b0` 复制到 PinMgr `+0x90/+0x98`。**两组计数来自同一数据链，不是两次独立写盘确认**。未动态验证 SyncData，不能证明文件关闭、同步或所有媒体排空。
+- `DFS_FACTOR_USB_CONNECT`、`DFS_FACTOR_ETHER_CONNECT`、`DFS_FACTOR_UVC` 分别位于 `0xef7419/0xef7589/0xef75a2`。未找到能由这些条目追到 Beets、PD 参数、Host 或端口独占的直接链路。不能由存在连接因子推出 CP 控制供电，也不能以未检出符号证明功能不存在。
+
 ## AP：编码分片、回绕与消费者状态
 
 静态样本 `libmpr.so` SHA-256 `2ba4e927c2f9eef19802c46adbce8de3902536af300a9827b22356658924e9ce`，以下为 ELF 相对虚拟地址。真机只确认库映射，不读取该库堆或缓冲区。当前 `pilot_memory_read_impl` 限制到 appFw 的可读 PT_LOAD，`APMEM BASE` 能列出其他库不代表可以读其数据。

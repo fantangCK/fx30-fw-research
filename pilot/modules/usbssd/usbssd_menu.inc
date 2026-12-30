@@ -105,7 +105,11 @@ static PilotUiOption usbssd_options[] = {
     {.label = "USB Host Status", .kind = PILOT_UI_OPT_ACTION,
      .action_text = "Check", .on_change = usbssd_refresh},
     {.label = "USB Disk Status", .kind = PILOT_UI_OPT_ACTION,
-     .action_text = "Check", .on_change = usbssd_refresh},
+#if PILOT_USBSSD_LAN_RO
+     .action_text = "PS1008 RO Test", .on_change = usbssd_refresh},
+#else
+     .action_text = "Read / Watch", .on_change = usbssd_refresh},
+#endif
     {.label = "USB SSD Photo", .kind = PILOT_UI_OPT_ACTION,
      .action_text = "No photo source", .on_change = photo_toggle},
     {.label = "USB SSD Slot", .kind = PILOT_UI_OPT_ACTION,
@@ -147,7 +151,13 @@ static void usbssd_command(PilotUiOption *o,void *unused)
             error=usbssd_phase_text(&before);
         else if (i==SLOT_ROW && !idle) error="Turn SSD off first";
         else if (i==EJECT_ROW && idle) error=usbssd_options[EJECT_ROW].action_text;
-        else {
+        /* Only enabling may be vetoed. Never block disable or eject. */
+#if PILOT_USBSSD_LAN_RO
+        else if (i==0 && idle) error="RO test only";
+#else
+        else if (i==0 && idle) error=usbssd_ap_veto();
+#endif
+        if (!error) {
             unsigned op=i==SLOT_ROW ? (before.slot==1 ? SSD_SLOT2 : SSD_SLOT1) :
                         i==EJECT_ROW ? SSD_EJECT : idle ? SSD_ENABLE : SSD_DISABLE;
             SsdRequest q={SSD_PROTOCOL,op,before.epoch,before.generation};
@@ -165,11 +175,78 @@ static void usbssd_command(PilotUiOption *o,void *unused)
     atomic_flag_clear(&g_busy);
 }
 
+#if PILOT_USBSSD_LAN_RO
+#include "usbssd_lan_read.inc"
+#include "usbssd_lan_menu.inc"
+#else
+#include "usbssd_test.inc"
+#endif
+
+/* The event cache can veto a quiet-looking device port, never authorize a
+ * transition. In particular, power=2 alone is not proof of Source. */
+static const char *usbssd_port_summary(const UsbSsdStatus *s,const Cache *a,
+                                      const Arbitration *x,char *text,size_t cap)
+{
+    if (s->changed || s->vbus<0) return NULL;
+    /* Exact stock FX30 / PS1008 observation, not a general PD decoder.
+     * Beets supplies constants for type 7; this is NOT a PD contract. */
+    int source=usbssd_ps1008_power(a);
+    int busy=usbssd_arb_busy(a,x);
+    if (s->host_state==USBSSD_HOST_OBSERVED) {
+        if (source && s->vbus==1 && !busy && x->host==2 && x->used==1 && x->count[2]==1)
+            snprintf(text,cap,"Source (non-PD)");
+        return NULL; /* preserve Host in use or an independent service result */
+    }
+    if (s->host_state!=USBSSD_HOST_GADGET && s->host_state!=USBSSD_HOST_OFF) return NULL;
+    if (busy || x->host || x->used || x->count[2]) {
+        snprintf(text,cap,"USB busy P1:%d",s->vbus);
+        return "USB busy";
+    }
+    if (source) {
+        snprintf(text,cap,"Source cache P1:%d",s->vbus);
+        return "Power not cleared";
+    }
+    if (s->vbus==1 && usbssd_sink_cache(a)) {
+        snprintf(text,cap,"Sink %umV %umA",a->mv,a->ma);
+        return "External power";
+    }
+    if (s->vbus==1 && usbssd_power_cache_clear(a)) {
+        snprintf(text,cap,"P1 high: no role");
+        return "Check USB cable";
+    }
+    if (s->vbus || !usbssd_power_cache_clear(a)) {
+        snprintf(text,cap,"Power unclear P1:%d",s->vbus);
+        return "Power unverified";
+    }
+    if (s->udc!=UDC_IDLE) return NULL;
+    const char *veto=usbssd_ap_veto();
+    if (veto) snprintf(text,cap,"%s",veto);
+    return veto ? veto : "No port lease";
+}
+
 static void usbssd_refresh(PilotUiOption *o, void *unused)
 {
     (void)unused;
-    UsbSsdStatus s;
-    usbssd_sample(&s);
+#if PILOT_USBSSD_LAN_RO
+    if (o && o->label && !strcmp(o->label,"USB Disk Status")) {
+        o->action_text=usbssd_options[PHOTO_ROW-1].action_text=lan_click();
+        return;
+    }
+#endif
+    UsbSsdStatus s,first;
+    Cache cache={0};
+    Arbitration arb={0};
+    usbssd_pass(&first);
+    /* Explicit diagnostics only. Bracket the double cache read with the
+     * usual two USB passes; do not sample from boot, photo or REC paths. */
+    int test=o && o->label && !strcmp(o->label,"USB Disk Status");
+    int have_cache=o && o->label && (test || !strcmp(o->label,"USB Host Status") ||
+        !strcmp(o->label,"USB SSD Preflight")) && !first.changed &&
+        (first.host_state==USBSSD_HOST_GADGET || first.host_state==USBSSD_HOST_OFF ||
+         first.host_state==USBSSD_HOST_OBSERVED) &&
+        !usbssd_port_read(&cache,&arb);
+    usbssd_pass(&s);
+    usbssd_reconcile(&first,&s);
     enum { count = PHOTO_ROW, extra = count - 5 };
     static char row[count][224];
     /* Among the diagnostics, only Preflight scans proc fd links. */
@@ -239,9 +316,24 @@ static void usbssd_refresh(PilotUiOption *o, void *unused)
     else snprintf(row[extra+2], sizeof row[0], "%s", usbssd_blocker(&s));
     char summary[32];
     snprintf(row[extra+3], sizeof row[0], "%s", usbssd_host_summary(&s, summary, sizeof summary));
+    if (have_cache) {
+        const char *block=usbssd_port_summary(&s,&cache,&arb,row[extra+3],sizeof row[0]);
+        if (block) snprintf(row[extra+2],sizeof row[0],"%s",block);
+    }
+#if !PILOT_USBSSD_LAN_RO
     snprintf(row[extra+4], sizeof row[0], "%s", s.changed ? "Changed; rescan" :
              s.disk_state == USBSSD_DISK_PRESENT ? "Disk found" : usbssd_disk_text(&s));
+    if (test) {
+        int clear=have_cache && usbssd_power_cache_clear(&cache) && !usbssd_arb_busy(&cache,&arb) &&
+                  !arb.host && !arb.used && !arb.count[2];
+        const char *label=usbssd_test_click(&s,rc==-ENOENT,clear);
+        if (label) snprintf(row[extra+4],sizeof row[0],"%s",label);
+    }
+#endif
     for (int i = 0; i < count; ++i) {
+#if PILOT_USBSSD_LAN_RO
+        if (i==PHOTO_ROW-1) continue; /* Preserve the LAN test label. */
+#endif
         usbssd_options[i].action_text = row[i];
         if (o && o->label && !strcmp(o->label, usbssd_options[i].label)) o->action_text = row[i];
     }

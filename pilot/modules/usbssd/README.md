@@ -1,6 +1,6 @@
-# USB SSD 0.5.3 · FX30 6.01（本地，机身仍为 0.5.2）
+# USB SSD 0.6.0 · FX30 6.01（离线候选；上次实测 0.5.7）
 
-**开发版，不能真机外录。** 按 [A7M4 Method 19](../../../reference/sony-a7m4-custom-firmware/methods/19-usb-ssd-recording/README.md) 分离 USB Host、原厂双槽媒体代理、菜单。录像由 Sony 原生管线处理，Pilot 不接收或封装编码流。不再使用 USB-LAN、原厂 Hotplug 状态机、Host LAB 或视频直写。独立[预录](../precapture/README.md)和照片副本不参与卡槽代理。
+**开发版，不能真机外录。** 按 [A7M4 Method 19](../../../reference/sony-a7m4-custom-firmware/methods/19-usb-ssd-recording/README.md) 分离 USB Host、原厂双槽媒体代理、菜单。录像由 Sony 原生管线处理，Pilot 不接收或封装编码流。正式外录不使用 USB-LAN、原厂 Hotplug 状态机、Host LAB 或视频直写；原厂 USB-LAN 仅用于受控供电与只读对照。独立[预录](../precapture/README.md)和照片副本不参与卡槽代理。
 
 | 层 | 本地实现 | 仍缺的 FX30 接入 |
 |---|---|---|
@@ -8,12 +8,86 @@
 | 1B | [代理接口](usbssd_daemon.h)：双槽映射、只读探卷、挂载回执、限界块读写和同步 | MediaDetect/MediaCommon 接线、原厂挂载回执、原厂录像与句柄计数、移除确认 |
 | 1C | [菜单](usbssd_menu.inc)及[客户端](usbssd_client.inc)：查询、启停、选槽、弹出 | 只发送命令，不启动进程；没有服务时显示 `OFF: No SSD daemon` |
 
+## 0.6.0：PS1008 机身只读测试（未上机）
+
+仅 `PILOT_USBSSD_LAN_RO=1` 构建替换 `System Diagnostics → USB Disk Status` 的观察动作；不加菜单行。普通构建仍是旧观察/文件检查。测试版禁止从菜单启用外录、照片副本，不启动服务、不挂载、不写盘，不与 SDB MOD 同时使用。使用已备份、与已采样布局一致的 Fanxiang PS1008 1 TB，不能用电脑、充电器、Hub 或其他硬盘代替。
+
+1. 先退出原厂 USB-LAN，空口，电影待机，确保电量充足，不录像、不休眠。测试版初始值 `PS1008 RO Test`。点一次显示 `PS1008 RO? Again`，8 秒内再点一次显示 `Checking USB`。
+2. 等一秒再点同一项查看后台状态。仅在 `Start USB-LAN 90s` 后接入 SSD 并在等待期内手动启动原厂 USB-LAN。`P1 high: unplug`、`Precheck failed`、`Check SSD owner` 等表示未放行，先排除占用或断开外部供电。菜单不会自动刷新。
+3. 原厂“连接失败”时记录灯是否持续亮。正常情况下保持该界面至少 20 秒且待活动停止，再取消 LAN。不要拔线、强制断电或同时操作录制；异常持续忙时不要按定时器强行退出。取消不代表安全弹出，历史有缓存同步报错。
+4. 同一次开机返回，再点 `USB Disk Status` 领取一次终态。`Host: Checking` / `Reading PS1008` 表示未完成，稍后再查。再用 `USB Host Status` 确认回到设备模式、P1:0、Auto，等待 PM 恢复。若异常，不要直接重试。
+
+| 英文结果 | 判读 |
+|---|---|
+| `Last: No Host` / `Host: PWR unverified` | 未发现原厂 Host / 供电证据不足 |
+| `PWR: No disk` / `PWR: Disk mismatch` | 供电状态组合匹配，但未见目标块盘 / 身份不符；不是电压测量 |
+| `PS1008: Check parts` | 盘型号和容量匹配，桥、版本或双分区几何尚未全部匹配 |
+| `2P: ...` | 内核报告预期双分区，但所有权、打开、读取或一致性校验未通过；不代表已读 GPT |
+| `GPT OK; FS failed` | 读到了主备 GPT，exFAT 未通过或后续读取失败 |
+| `PS1008 2P exFAT OK` | 本次 Pilot 只读校验通过，不能推导文件可写或可外录 |
+
+[窗口](usbssd_lan_window.inc)仅接受一次原厂 Host，等待稳定至少 1 秒，在 Host 后第 5–15 秒内尝试一次。换盘、已有盘后丢样、角色退出或明显时钟跳变终止；不自动重试。[读取](usbssd_lan_read.inc)只读独占打开经核验的 8:0 整盘，最多 224 次 512 字节请求，发起请求限 2 秒且不越窗口，不能中断内核已阻塞的 I/O。主备 GPT 和固定范围通过后才读第二分区的引导、FAT、根目录及末扇区，不扫描文件内容。
+
+## 0.5.9：离线快照与占用检查
+
+- 在 Linux/WSL 仓库根目录执行 `python3 -B pilot/tools/usb_offline.py`，运行 6 组 ASan/UBSan 夹具；加 `--snapshot` 复核 `firmware/device/fx30_601/files/usr/lib` 中 5 个实际映像的 SHA-256、相关代码和布局。仅检查本地文件，不要求干净检出具备固件。临时编译目录由 `local_paths.temporary_dir` 自动清理。
+- 供电方向必须与缓存数据角色一致。`P1 high: no role` / `Check USB cable` 表示端口高但未见角色，既非供电成功，也不表示可用。新增两个能力位仅参与一致性和清空检查。没有新增菜单项、后台轮询或供电写操作。
+- 临时探针初始化 `-2` 表示未取得一致样本；`-10` 非待机、`-11` AP 非空闲、`-12` 仲裁占用、`-13` Sink、`-14` 缓存未清、`-15` 无角色但 PORT1 高、`-16` 角色或 UDC 异常、`-17` 总线或磁盘不空、`-18` PM 策略非 auto/auto。以上均不启动线程。
+- `hs=0` 未检测或状态不明，`1` 当前进程未加载库，`2` 已加载且两标志均清，`3` opened 或 valid 置位。目标盘出现后，`native_unknown` 和 `native_busy` 均否决；未加载或两标志均清也不能独立授权。详见[取证记录](role-evidence.md#host-storage-059)。
+
+## 0.5.8：原厂 USB-LAN 供电与 PS1008 只读验收
+
+- [原厂策略与回读](port-policy-evidence.md)：Type 7 非 PD 路径可直接填入 5000/900。候选 OSD 改为 `Source (non-PD)`、`Last: Source only`、`Last: Disk seen`、`Last: Kernel reads`，最后一项只表示内核有累计读数。以下旧版提示按原版本保留。菜单模块只观察，不替用户启动网络。
+- [临时 SDB MOD](../../tools/usb_lan_session.c) 与启动包独立，**不能用 RUNSO**。`trial` 只做短测；`observe` 仅观察；`ps1008-ro` 需用户确认特定盘直连、待机和原厂 USB-LAN 手动操作。进入前核对机型、包、同一次开机、AP/CP 空闲、无磁盘及原厂缓存清空。仅等待一次 Host 窗口，最长等 480 s，首个 Host 后最多观察 90 s。不会操作供电、模拟按键或干预网络。用 `read` 取回，等 `done=1` 后定向卸载对应调试槽。`done` 不代表已安全弹出或策略已恢复。
+- `ps1008-ro` 在首次 Host 后 5–15 s 内、稳定至少 1 s 才可能尝试一次。要求 AP 为 Ethernet 且未停网、原厂 Host 掩码与非 PD Source 缓存吻合、双标志 Host 与 PORT1、A/A、唯一 USB MSC、桥接 ID、PS1008 型号、固件、容量及两分区几何匹配。挂载、Fsys 绑定、相机进程占用、监督服务存在、读写状态异常均拒绝。仅 `O_RDONLY|O_EXCL` 打开已核准的整盘，校验主备 GPT 和 exFAT 引导区、FAT、根目录系统项与末扇区；不导出扇区、文件名、序列号。不挂载，不写盘，不申请录制。最多发起 224 次 512 B 请求，2 s 后不再提交；不能中断已经进入内核的 I/O。磁盘代次或状态变化则不认成功。
+- `read=exfat_ok` 仅代表该次元数据检查通过；`armed` 只是等待，`veto` / `disk_changed` / `sample_lost` / `no_node` / `open_denied` / `changed` / `read_rejected` 都不算通过。不要用 USB-LAN 报错页维持外录。原厂退出时曾报缓存同步失败，测试中不得写盘或拔线。若 Wi-Fi 暂断，同一开机再读取，不自动重发。
+
+## 0.5.7：AP 原厂 Host 状态联锁（启动通过）
+
+`System Diagnostics → USB Host Status` 在底层端口看似空闲时，补查 [AP 六个状态](role-evidence.md#ap-host)。可显示 `AP LAN starting`、`AP LAN stopping`、`AP tether connecting`、`AP USB selected` 或 `AP USB unknown` 等。现有 Source、Sink、残留供电、控制器繁忙提示优先。启用外录请求前和独立挂载的测试文件读取前后检查 AP，状态未知或原厂占用则拒绝；不会阻止关闭和弹出。被动监听不申请角色。[无线 SDB 待机基线](role-evidence.md#ap-idle-057)已由独立探针复核两次，不代表取得端口控制权。
+
+机身 `pilot_usbssd.so` 54,000 字节，AArch64 / GLIBC_2.17 / NODELETE，SHA-256 `d0615892453de47eb289e28aa0d03f605cfc8c3a843957e3f4c726a4a1a72ad3`。`usbssd_port_cache.so` 仅作独立诊断，不入启动包。启动包 `05182C9EC0952EB6` 重启后读回通过，未主动上电、未外录。
+
+## PS1008 限时主动供电测试（仅监督核心，未接机）
+
+`ssd_init_power_only` 独立实例的 `exchange` 在请求时附带 `5000 mV / 900 mA / 1000 ms` 限制，恢复时不附带。适配器必须有独立于轮询线程的到期保护；**此接口不是硬件定时器，FX30 适配器尚缺**。拒绝旧供电状态、缺失或串用的合约读数。仅同一轮策略及合约读回、Source、CC 和 VBUS 一致才进入结果待确认；恢复原策略、合约清空及 PM 读回后才通过。未切 Host、未访问存储。见[供电边界](role-evidence.md#power-limits)。
+
+AArch64 本地 `core.a` 22,648 字节，SHA-256 `eb605174dac128936c3ffe05b648ac92345ad14e2d82c56e28c50a1b5f72f69b`；不是可部署程序。监督核心没有链接进菜单模块，不能靠替换菜单主动上电。
+
+## 0.5.6：机身只读测试候选，不能主动上电或录制
+
+仅从正常加载的 Pilot 菜单 `System Diagnostics → USB Disk Status` 手动点击启动[测试](usbssd_test.inc)。不要用临时 RUNSO 调用。再次点击显示进度或领取一次 `Last:` 结果，结果不作为当前状态或外录授权。`USB Host Status` 仍是即时端口读数。
+
+- **待机观察**：无服务、无照片会话、端口空闲且原厂缓存清空时显示 `Watch USB 60s`。仅观察一次 Host 窗口，从首次出现起最多 10 秒，总计最多 60 秒。不会启动 USB-LAN、申请 Source、打开块设备、挂载或写盘。`Last: No Host` 为窗口内未发现 Host；`Last: Unverified` 为状态不完整。`Last: 5V, no read proof`、`Last: 5V, disk seen`、`Last: 5V, kernel reads` 依次表示符合原厂供电缓存和端口组合、另见磁盘、另有同盘累计读次数和扇区。不是电压表、实际电流或本次文件读取证明。不要以取消原厂 LAN 代替安全弹出。
+- **文件校验**：仅限单设备独立 Host 已有的 Linux exFAT/ext4 整卷挂载，不在原厂双标志 Host 下执行。不与服务或照片会话共用，不接受 Fsys 占用、裸节点占用或检查失败。测试文件为外接 SSD 根目录 `PILOTRD.BIN`，4096 字节，第 i 字节为 `(i*17+31)&255`（i 从 0 开始），SHA-256 `daf79852461993f687e8e126356e4acb2d8c328b8ab40fa1b016e31e08bd2669`。不得放在启动卡或覆盖同名用户文件。`Reading test file` 后再次点击；仅 `Last: File OK 4096 B` 表明逐字节匹配且前后挂载及磁盘身份一致，不能推断可写或可录像。机身尚未观察到符合条件的挂载。
+- **交付边界**：候选 `pilot_usbssd.so` 53,784 字节，AArch64、GLIBC_2.17、NODELETE，SHA-256 `9b81dc8fe7ecf535d767e4a2e1d4365c43010456c4210d4f6e6f768ec78ba26f`。只与匹配的 `SHA256SUMS` 成对更新或恢复，禁止混装 `core.a` 或测试文件。原 0.5.4 卡包 22 项已备份，本地文件测试使用临时目录及模拟 USB、挂载和仲裁状态；不代表真机已通过。
+
+## 0.5.5：原厂 Source 判读和撤销保护（未部署）
+
+- [原厂对照](role-evidence.md#lan-source-055)：手动刷新 `USB Host Status` 或 `USB SSD Preflight`。只有已核对的双标志 Host、PORT1 双高和 PS1008 的完整缓存、仲裁组合一致时才显示 `Source 5000mV 900mA`，预检仍为 `Host in use`。Host 已撤、缓存未清时显示 `Source cache P1:…` / `Power not cleared`。不授权录制。
+- 监督核心要求新的 `power_cache_clear`；未知或残留阻止发起申请和完成恢复，**不会挡住撤销 Source 本身**。必须在后续采样重新核对策略。正常卸载只有取得同次介质 `SSD_DETACH_SYNCED` 且挂载消失才允许停止 Host；失联走 `SSD_DETACH_LOST`，不向失联盘同步，不报安全弹出。缺回执超时、提前或串盘回执进 `RECOVERY`。仅模拟适配器通过，真机实现仍缺。
+- AArch64 / GLIBC_2.17：`pilot_usbssd.so` 44,760 字节，SHA-256 `d48152aab497a3e43a6b7d6d96856d0cbe367744b79ef8558181409c9eba7fad`；`core.a` 21,976 字节，SHA-256 `c72557402495660a38e29eef5502a51ddad16c3fe3d57e4f391737ab5e4a6208`，不是启动模块。见 [CP 停录与存储同步边界](rec-evidence.md)。
+
+## 0.5.4：独立供电测试与菜单诊断分开
+
+重启验收已核对 22 个文件和七行绘制。取出再插入机内卡后，不以 SDB `sd:` 空目录判定无卡；先核对 [Fsys 当前映射与端口短测](role-evidence.md#trace-054)。临时观察器不是供电服务，不进启动包。
+
+- `System Diagnostics → USB Host Status` 手动刷新：非 Host 时，在两次 USB 采样之间[双读原厂缓存](usbssd_port_cache.inc)，只检查本机固定模块映射、代码签名、对象、设备 fd 和正式仲裁器。`Sink 9000mV 3000mA` 表示机身受电合约，不是输出功率；`USB busy` 表示观察到竞争或暂停；`Power unclear` 表示不能判断方向。读数缺失时只显示原来的 PM / PORT1 摘要，不沿用旧合约。无占用迹象也不是授权。无后台轮询、无角色写入、无启动项变更。
+- [监督核心](usbssd_daemon.h)新增本地 `ssd_init_power_only` / `ssd_power_start`。独立工作实例不持有磁盘读写视图，只允许查询和取消；不会选择方向、启动 Host、挂载或发起块 I/O。在独占下保存现场策略，单次申请后最多等 1 秒，须在同一新样本看见目标策略、Source、CC 和 VBUS。成功即撤销；失败、取消和休眠也进入清理。恢复策略、端口安静、PM 交还后再复核连接，才允许标记 `SSD_POWER_PASSED`。失败不重发；恢复超时进入 `RECOVERY`。时间限值是测试保护值。
+- 以上状态机由模拟适配器验证，**不是机身供电开关**。尚缺 FX30 的端口独占和可恢复策略后端，不把充电资源、默认角色或原厂缓存用作替代。详见[充电对照](role-evidence.md#sink-054)。
+
 ## 接管条件
 
 1. 只允许待机、无打开句柄且排除电脑和其他 Host 时启动。先唤醒父设备和控制器，下一次独立采样必须确认端口归属和两级 `runtime_status=active`，才允许请求 Type-C 供电。单级仍休眠最多等 1 秒（本地保护值，未做实机标定）；未识别状态、提前出现 VBUS、取消或超时均不请求供电。已申请供电后若 PM 掉线，禁止在休眠时切换角色，排空超时进入 `RECOVERY`。端口归属、CC1/CC2、Source 和 VBUS 一致后才能选方向和启动 Host。未接盘时不占物理卡。不要照抄 A7M4 极性、私有 ABI 或补丁地址。
-2. 枚举限时 4.5 秒；要求单一存储接口、USB 路径及磁盘身份一致、独占、可写、没有 Linux 挂载或其他原厂占用。稳定 300 ms 后由 [exFAT 检查](usbssd_exfat.h)在只读 fd 上读取 512 字节扇区裸卷或单个 MBR 0x07 分区，检查主备引导区、校验和、脏标志、FAT、根目录及关键元数据。不是完整 fsck，不修复、不格式化。
-3. 只读检查通过仅允许挂载探测。还必须在 3 秒内取得**同一会话、卡槽、设备、分区和卷序列号**的原厂读写挂载回执，且读写 fd 与探卷身份一致，才是 `ON: Slot 1/2`。[FX30 槽位证据](media-mount-evidence.md)：Slot 1 → rm3（索引 2），Slot 2 → rm2（索引 1）。不改另一个槽。单次块请求最多 4 MiB，禁止越界写或改 MBR。旧句柄永不改投物理卡或新盘。
+2. 枚举限时 4.5 秒；要求单一存储接口、USB 路径及磁盘身份一致、独占、可写、没有 Linux 挂载或其他原厂占用。稳定 300 ms 后由 [exFAT 检查](usbssd_exfat.h)在只读 fd 上读取 512 字节扇区裸卷、单个 MBR 0x07 分区或下述受限 GPT 布局，检查主备引导区、校验和、脏标志、FAT、根目录及关键元数据。不是完整 fsck，不修复、不格式化。
+3. 只读检查通过仅允许挂载探测。还必须在 3 秒内取得**同一会话、卡槽、设备、分区和卷序列号**的原厂读写挂载回执，且读写 fd 与探卷身份一致，才是 `ON: Slot 1/2`。[FX30 槽位证据](media-mount-evidence.md)：Slot 1 → rm3（索引 2），Slot 2 → rm2（索引 1）。不改另一个槽。单次块请求最多 4 MiB，禁止写入卷外区域，包括 MBR、GPT 主备表、MSR 和尾部空隙。旧句柄永不改投物理卡或新盘。
 4. 录像中或文件占用时拒绝停用、弹出、换槽和主动休眠。异常断盘立即撤销可见性，禁止同步失联盘。正常卸载必须由适配层确认排空、同步和关闭，再按逆序撤销。撤销失败或超时锁定 `RECOVERY`，不重试。当前仅允许关闭或弹出后换槽；唤醒返回 OFF，不持久化、不自动重连。
+
+## PS1008：受限 GPT 只读探卷
+
+- 限 512 字节逻辑扇区、单一保护 MBR 项（起始 1；长度为整盘减一或实测的 `0xffffffff`）、GPT 1.0、92 字节头、128 项 × 128 字节、标准位置的主备头和分区表。分别核对头 CRC、双方位置和盘 GUID，逐扇区比较数组并核对 CRC。不从坏表恢复，不猜另一份表的位置。
+- 只接受第 1 项 MSR 从 LBA 34 开始、紧邻第 2 项 Basic Data，二者无属性且 GUID 非零、互不重复，余项全零。拒绝 hybrid、多数据分区、其他分区类型、重叠、越界或元数据不一致。不会仅按 `sda2`、容量、盘符或型号放行。数据区还要完整通过现有只读 exFAT 候选检查，起始和长度必须逐扇区匹配。
+- [实盘记录](role-evidence.md#ps1008-gpt)仅证明电脑端只读探卷成功；未证实 FX30 原厂可挂载 GPT。若原厂回执指向 MSR、其他分区或无法确认，录像仍关闭。[模拟镜像](../tests/test_usbssd_gpt_image.inc)保留实盘起点和尾隙，缩小数据区，不含用户磁盘内容。
 
 ## Type-C 申请与恢复（监督核心，非已部署功能）
 

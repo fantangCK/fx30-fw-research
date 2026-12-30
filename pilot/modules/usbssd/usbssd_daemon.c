@@ -11,6 +11,24 @@
 
 /* Stage 1A. Keep policy separate from both the menu and board-specific I/O.
  * Inputs come from a fresh, reconciled sample with native busy/open counters. */
+static const SsdPowerLimit ps1008_test={.mv=5000,.ma=900,.timeout_ms=1000};
+
+static int supply_clear(const SsdInputs *in)
+{
+    const SsdPolicy *p=&in->supply.policy;
+    return !in->supply.mv && !in->supply.ma && !p->epoch && !p->generation && !p->id && !p->sequence;
+}
+
+/* The owner supplies both readings. Never join a new CC edge to an old
+ * contract, or treat the observed stock cache as a live policy receipt. */
+static int supply_matches(const SsdInputs *in)
+{
+    const SsdPolicy *p=&in->supply.policy, *live=&in->policy;
+    return in->supply.mv==ps1008_test.mv && in->supply.ma==ps1008_test.ma &&
+        p->epoch==live->epoch && p->generation==live->generation &&
+        p->id==live->id && p->sequence==live->sequence && p->sequence;
+}
+
 static int idle(const SsdInputs *in)
 {
     return in->known==1 && in->standby==1 && !in->recording && !in->open_count;
@@ -46,12 +64,12 @@ static int policy_valid(const SsdDaemon *d,const SsdPolicy *p)
            p->id && p->sequence && p->sequence!=UINT64_MAX;
 }
 
-/* Keep the highest readback sequence seen before the restore request,
- * including samples consumed by a menu cancel rather than a timer tick. */
+/* Consume receipts through verified restore, even on busy/partial samples
+ * or cancellation. A later change in a gate cannot freshen an old receipt. */
 static void observe_policy(SsdDaemon *d,const SsdInputs *in)
 {
     const SsdPolicy *p=&in->policy;
-    if (d->applied>=SSD_ARM_TYPEC && p->epoch==d->media.epoch &&
+    if (d->preimage.id && p->epoch==d->media.epoch &&
         p->generation==d->media.generation && p->sequence>d->last_policy)
         d->last_policy=p->sequence;
 }
@@ -65,11 +83,27 @@ static void phase(SsdDaemon *d,unsigned next)
     d->state.media_online=next==SSD_READY;
 }
 
-int ssd_init(SsdDaemon *d,uint64_t epoch,const SsdAdapter *hw)
+static int init_worker(SsdDaemon *d,uint64_t epoch,const SsdAdapter *hw)
 {
-    if (!d || !epoch || !hw || !hw->view || !hw->apply) return -EINVAL;
+    if (!d || !epoch || !hw || !hw->apply) return -EINVAL;
     if (hw->pm_profile!=SSD_PM_ON_ON && hw->pm_profile!=SSD_PM_AUTO_ON) return -EINVAL;
     *d=(SsdDaemon){.hw=*hw,.state={.protocol=SSD_PROTOCOL,.epoch=epoch,.generation=1,.slot=1}};
+    return 0;
+}
+
+int ssd_init(SsdDaemon *d,uint64_t epoch,const SsdAdapter *hw)
+{
+    if (!hw || !hw->view) return -EINVAL;
+    return init_worker(d,epoch,hw);
+}
+
+int ssd_init_power_only(SsdDaemon *d,uint64_t epoch,const SsdAdapter *hw)
+{
+    if (!hw || !hw->read_policy || !hw->exchange) return -EINVAL;
+    int rc=init_worker(d,epoch,hw);
+    if (rc) return rc;
+    d->hw.view=d->hw.write_view=NULL;
+    d->power_test=SSD_POWER_IDLE;
     return 0;
 }
 
@@ -82,6 +116,31 @@ static void drain(SsdDaemon *d,unsigned to,int lost)
 
 static int same_disk(const SsdDaemon *,const SsdInputs *);
 static int mounted(const SsdDaemon *,const SsdInputs *);
+static int matches(const SsdMedia *,const SsdMedia *);
+
+static int port_available(const SsdInputs *in)
+{
+    const UsbSsdStatus *u=&in->usb;
+    return in->power_cache_clear==1 && pm_auto(u) && pm_known(u) &&
+           !in->native_valid && in->peer_idle==1 &&
+           !in->lost && !u->changed && u->udc==UDC_IDLE && u->bus_ok==1 &&
+           !u->devices && !u->storage_if && u->disk_state==USBSSD_DISK_NONE &&
+           u->vbus==0 && (u->host_state==USBSSD_HOST_OFF || u->host_state==USBSSD_HOST_GADGET);
+}
+
+int ssd_power_start(SsdDaemon *d,uint64_t now,const SsdInputs *in)
+{
+    if (!d || !in || d->power_test==SSD_POWER_NONE || now<d->now) return -EINVAL;
+    SsdReply *s=&d->state;
+    if (s->phase!=SSD_OFF || s->generation>=UINT64_MAX-8 || !idle(in) ||
+        !port_available(in) || !supply_clear(in) || in->usb.roots || in->cc || in->source_confirmed) return -EBUSY;
+    d->now=now;
+    d->power_test=SSD_POWER_IDLE;
+    phase(d,SSD_WAIT_CC);
+    /* Lease identity only: no slot, RM token or disk candidate. */
+    d->media=(SsdMedia){.epoch=s->epoch,.generation=s->generation};
+    return 0;
+}
 
 static int command(SsdDaemon *d,const SsdRequest *q,const SsdInputs *in)
 {
@@ -89,6 +148,7 @@ static int command(SsdDaemon *d,const SsdRequest *q,const SsdInputs *in)
     if (q->protocol!=SSD_PROTOCOL || q->op>SSD_EJECT) return -EINVAL;
     if (q->op==SSD_QUERY) return 0;
     if (q->epoch!=s->epoch || q->generation!=s->generation) return -ESTALE;
+    if (d->power_test!=SSD_POWER_NONE && q->op!=SSD_DISABLE) return -ENOSYS;
     if (!idle(in) || s->phase==SSD_SUSPENDED || s->phase==SSD_RECOVERY ||
         s->phase==SSD_DRAIN || s->generation>=UINT64_MAX-8) return -EBUSY;
     int inactive=s->phase==SSD_OFF || s->phase==SSD_EJECTED;
@@ -98,11 +158,7 @@ static int command(SsdDaemon *d,const SsdRequest *q,const SsdInputs *in)
         phase(d,s->phase);
     } else if (q->op==SSD_ENABLE) {
         if (!d->hw.write_view || !d->hw.read_policy || !d->hw.exchange) return -ENOSYS;
-        if (!inactive || !pm_auto(&in->usb) || !pm_known(&in->usb) || in->native_valid || in->peer_idle!=1 || in->lost || in->usb.changed ||
-            in->usb.udc!=UDC_IDLE || in->usb.bus_ok!=1 || in->usb.devices || in->usb.storage_if ||
-            in->usb.disk_state!=USBSSD_DISK_NONE || in->usb.vbus!=0 ||
-            (in->usb.host_state!=USBSSD_HOST_OFF && in->usb.host_state!=USBSSD_HOST_GADGET))
-            return -EBUSY;
+        if (!inactive || !port_available(in)) return -EBUSY;
         phase(d,SSD_WAIT_CC);
         /* FX30 MediaConfig SLOT_1 = rm3, SLOT_2 = rm2. Never alias rm1. */
         d->media=(SsdMedia){.epoch=s->epoch,.generation=s->generation,.slot=s->slot,
@@ -118,7 +174,8 @@ SsdReply ssd_command(SsdDaemon *d,const SsdRequest *q,const SsdInputs *in)
 {
     /* Queries also drive the timer on this same sample in ssd_dispatch.
      * Avoid consuming the same policy receipt twice before confirmation. */
-    if (q->op!=SSD_QUERY || d->state.phase!=SSD_WAIT_CC) observe_policy(d,in);
+    if (q->op!=SSD_QUERY || (d->state.phase!=SSD_WAIT_CC && d->state.phase!=SSD_DRAIN))
+        observe_policy(d,in);
     /* A query may race the next periodic tick. Never return stale READY. */
     if (d->state.phase==SSD_READY && (!same_disk(d,in) || !mounted(d,in)))
         drain(d,SSD_ERROR,!same_disk(d,in));
@@ -174,7 +231,8 @@ static void arm_role(SsdDaemon *d,const SsdPolicy *sample)
     d->last_policy=live.sequence;
     d->applied=SSD_ARM_TYPEC; /* record intent before any partial failure */
     d->since=d->now;
-    if (d->hw.exchange(d->hw.ctx,&live,source)) drain(d,SSD_ERROR,0);
+    const SsdPowerLimit *limit=d->power_test==SSD_POWER_NONE ? NULL : &ps1008_test;
+    if (d->hw.exchange(d->hw.ctx,&live,source,limit)) drain(d,SSD_ERROR,0);
 }
 
 static void restore_role(SsdDaemon *d)
@@ -189,7 +247,7 @@ static void restore_role(SsdDaemon *d)
         return;
     }
     d->last_policy=live.sequence;
-    if (live.id==source && d->hw.exchange(d->hw.ctx,&live,d->preimage.id)) {
+    if (live.id==source && d->hw.exchange(d->hw.ctx,&live,d->preimage.id,NULL)) {
         phase(d,SSD_RECOVERY); /* never repeat an uncertain write */
         return;
     }
@@ -213,7 +271,7 @@ static int quiet_bus(const SsdDaemon *d,const SsdInputs *in)
            !u->storage_if && u->disk_state==USBSSD_DISK_NONE && !in->native_valid;
 }
 
-static void release(SsdDaemon *d,const SsdInputs *in)
+static void release(SsdDaemon *d,const SsdInputs *in,uint64_t prior)
 {
     static const enum SsdStep undo[]={0,SSD_RESTORE_PM,SSD_RESTORE_TYPEC,SSD_RESTORE_CC,
                                      SSD_RESTORE_ORIENT,SSD_STOP_HOST,SSD_UNBIND_SLOT};
@@ -224,18 +282,39 @@ static void release(SsdDaemon *d,const SsdInputs *in)
         if (in->port_owned!=1) { phase(d,SSD_RECOVERY); return; }
         if (!pm_held(d,&in->usb)) return;
     }
+    if (d->applied==SSD_BIND_SLOT && in->detach!=SSD_DETACH_PENDING) {
+        phase(d,SSD_RECOVERY); /* a receipt cannot predate its request */
+        return;
+    }
+    if (d->lost && (d->drain_to==SSD_EJECTED || d->drain_to==SSD_OFF)) d->drain_to=SSD_ERROR;
+    /* The FX30 stock disconnect path tried to sync after Host exit.
+     * Never cut the bus on UNBIND's return code alone. This check runs on
+     * a subsequent sample, still under the lease and drain deadline. */
+    if (d->applied==SSD_START_HOST) {
+        if (in->native_valid || in->peer_idle!=1) return;
+        if (d->await_detach) {
+            if (in->detach==SSD_DETACH_PENDING) return;
+            if (!matches(&d->media,&in->detached) ||
+                in->detach!=(d->lost ? SSD_DETACH_LOST : SSD_DETACH_SYNCED) ||
+                (!d->lost && !same_disk(d,in))) {
+                phase(d,SSD_RECOVERY);
+                return;
+            }
+            d->await_detach=0;
+        }
+    }
     if (d->applied==SSD_ARM_TYPEC) {
         if (quiet_bus(d,in)) restore_role(d);
         return;
     }
     if (d->applied==SSD_WAKE_PM && d->preimage.id) {
         const SsdPolicy *p=&in->policy;
-        if (!policy_valid(d,p) || p->sequence<=d->last_policy) return;
-        /* Consume even an incomplete recovery sample: a later change in
-         * VBUS alone must not make a stale policy receipt acceptable. */
-        d->last_policy=p->sequence;
-        if (p->id!=d->preimage.id || !quiet_bus(d,in) || in->usb.vbus!=0 ||
-            in->cc || in->source_confirmed) return;
+        if (!policy_valid(d,p) || p->sequence<=prior) return;
+        /* Stock PS1008 teardown: Host and mgr96 were idle while the
+         * previous Source contract was still visible. Consume this
+         * receipt, but keep the lease until a new clear sample arrives. */
+        if (p->id!=d->preimage.id || !quiet_bus(d,in) || in->power_cache_clear!=1 || in->usb.vbus!=0 ||
+            in->cc || in->source_confirmed || (d->power_test!=SSD_POWER_NONE && !supply_clear(in))) return;
         d->preimage=(SsdPolicy){0};
         d->source_id=d->last_policy=0;
         d->role_confirmed=0;
@@ -245,16 +324,24 @@ static void release(SsdDaemon *d,const SsdInputs *in)
             phase(d,SSD_RECOVERY); /* do not power down under an uncertain slot */
             return;
         }
+        if (d->applied==SSD_BIND_SLOT) d->await_detach=1;
         if (d->applied==SSD_WAKE_PM) d->pm_check=1;
         --d->applied;
         return;
     }
     /* The control pair must be restored. Autosuspend itself is delayed. */
     if (d->pm_check && (in->usb.changed || !pm_auto(&in->usb))) return;
+    /* PM restore relinquishes the lease. A changed peer must not earn a
+     * passing result or trigger another write after that handoff. */
+    if (d->power_test==SSD_POWER_OBSERVED && (d->lost || !quiet_bus(d,in) ||
+        in->power_cache_clear!=1 || in->usb.vbus!=0 || in->cc || in->source_confirmed ||
+        !supply_clear(in))) d->drain_to=SSD_ERROR;
     d->pm_check=0;
     d->media=(SsdMedia){0};
     d->cc=d->lost=0;
     phase(d,d->drain_to);
+    if (d->state.phase==SSD_OFF && d->power_test==SSD_POWER_OBSERVED)
+        d->power_test=SSD_POWER_PASSED;
 }
 
 static int link_ok(const SsdDaemon *d,const SsdInputs *in)
@@ -354,7 +441,15 @@ void ssd_tick(SsdDaemon *d,uint64_t now,const SsdInputs *in)
             u->bus_ok!=1 || u->devices || u->storage_if || in->native_valid ||
             u->disk_state!=USBSSD_DISK_NONE ||
             (u->host_state!=USBSSD_HOST_OFF && u->host_state!=USBSSD_HOST_GADGET)) break;
-        if (!pm_known(u)) break;
+        if (!pm_known(u) || (d->applied<SSD_ARM_TYPEC && in->power_cache_clear!=1)) break;
+        /* Only WAKE_PM and arm_role restart the stage clock. Partial signals,
+         * repeated policy samples and queries must never renew this budget. */
+        if (d->power_test!=SSD_POWER_NONE) {
+            if (age>=ps1008_test.timeout_ms || !idle(in) || u->roots || (unsigned)in->cc>2 ||
+                (unsigned)in->source_confirmed>1 || (unsigned)u->vbus>1) break;
+            if (!supply_clear(in) && (d->applied!=SSD_ARM_TYPEC || !supply_matches(in))) break;
+            if (in->source_confirmed && in->cc && u->vbus && !supply_matches(in)) break;
+        }
         if (!d->applied) {
             if (!pm_auto(u) || u->vbus!=0 || in->cc || in->source_confirmed) break;
             if (!idle(in)) return;
@@ -385,6 +480,14 @@ void ssd_tick(SsdDaemon *d,uint64_t now,const SsdInputs *in)
             d->role_confirmed=1;
         }
         if (!role_matches(d,&in->policy)) break;
+        if (d->power_test!=SSD_POWER_NONE) {
+            /* Do not stitch together separate observations or authorize a
+             * later VBUS edge with a cached Source receipt. Never select CC. */
+            if (in->policy.sequence<=prior || !in->source_confirmed || !in->cc || !u->vbus) return;
+            d->power_test=SSD_POWER_OBSERVED;
+            drain(d,SSD_OFF,0);
+            return;
+        }
         if (!u->vbus && !in->cc && !in->source_confirmed) return; /* physical card remains available */
         if (!idle(in) || (in->cc!=1 && in->cc!=2)) break;
         d->cc=in->cc;
@@ -421,7 +524,7 @@ void ssd_tick(SsdDaemon *d,uint64_t now,const SsdInputs *in)
         if (same_disk(d,in) && mounted(d,in)) return;
         drain(d,SSD_ERROR,!same_disk(d,in));
         return;
-    case SSD_DRAIN: release(d,in); return;
+    case SSD_DRAIN: release(d,in,prior); return;
     default: return;
     }
     drain(d,SSD_ERROR,in->lost);
