@@ -49,10 +49,14 @@ int main(void) {
     for(int i=0;i<7;i++) assert(!strcmp(opts[i].label,labels[i]));
     for(int i=1;i<=2;i++) {
         assert(opts[i].kind==PILOT_UI_OPT_SUBMENU && opts[i].sub_count);
-        assert(!strcmp(opts[i].action_text,"Not supported"));
-        for(size_t k=0;k<opts[i].sub_count;k++) assert(!opts[i].sub_options[k].on_change);
+        assert(!strcmp(opts[i].action_text,"Read only"));
+        PilotUiOption *info=opts[i].sub_options;
+        assert(opts[i].sub_count==5 && !info[0].on_change && info[1].on_change);
+        assert(!strcmp(info[0].action_text,"Not supported"));
+        select_row(info+1,1);
+        assert(!strcmp(info[1].action_text,"No reader") && !draws && !writes);
     }
-    assert(opts[3].sub_count==6 && opts[3].sub_options==chart);
+    assert(opts[3].sub_count==7 && opts[3].sub_options==chart);
     assert(opts[4].sub_count==8 && opts[4].sub_options==tuning);
     assert(opts[6].sub_count==7 && opts[6].sub_options==commands);
     for(int i=0;i<PARAMS;i++) assert(tuning[i].kind==PILOT_UI_OPT_ENUM && tuning[i].choice_count==15);
@@ -137,11 +141,23 @@ int main(void) {
     for(int i=0;i<3;i++) for(int c=0;c<3;c++) assert(submitted[i+1].rgba[c]==(i==c?255:0));
     select_row(chart+SOLID,1); assert(count==2 && submitted[1].rgba[0]==0 && chart[TYPE].value==3);
     select_row(chart+VIEW,2); assert(count==3 && submitted[1].w*2==360);
+    select_row(chart+6,1);
+    assert(count==3 && submitted[1].w==320 && submitted[2].x==320 && submitted[2].h==480);
+    for(int type=0;type<4;type++) {
+        select_row(chart+TYPE,type);
+        assert(submitted[0].w==640 && submitted[0].h==480);
+        for(size_t i=1;i<count;i+=2) {
+            assert(submitted[i].x+submitted[i].w==submitted[i+1].x);
+            assert(submitted[i].w==submitted[i+1].w && submitted[i].y==submitted[i+1].y);
+        }
+    }
+    select_row(commands+START,1); select_row(chart+6,0); select_row(commands+UNDO,1);
+    assert(chart[6].value==1 && submitted[0].w==640);
     select_row(chart+TYPE,0); assert(count==49 && writes==4);
     select_row(tuning,11); select_row(commands+RELOAD,0);
     assert(layer && tuning[TEMP].value==11 && writes==4 && commands[RELOAD].kind==PILOT_UI_OPT_ENUM);
     select_row(commands+DEFAULTS,0); assert(layer && tuning[TEMP].value==11);
-    select_row(commands+DEFAULTS,1); assert(!layer && tuning[TEMP].value==7 && writes==4);
+    select_row(commands+DEFAULTS,1); assert(!layer && !chart[6].value && tuning[TEMP].value==7 && writes==4);
     select_row(commands+UNDO,1); assert(tuning[TEMP].value==10);
     select_row(commands+COPY,3); assert(opts[SLOT].value==1 && writes==4); /* bad C */
     strcpy(disk[0],disk[1]); select_row(opts,0); select_row(commands+RELOAD,1);

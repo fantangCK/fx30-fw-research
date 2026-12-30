@@ -1,7 +1,7 @@
 {
   "name": "pilot_canvas",
   "description": "FX30 LCD host and two shared slots with Monitor feedback",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "abi": 2,
   "devices": ["fx30"],
   "modules": ["pilot_canvas.so"],

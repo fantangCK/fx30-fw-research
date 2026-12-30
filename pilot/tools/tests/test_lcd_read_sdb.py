@@ -1,6 +1,11 @@
 """Offline display fixtures. No socket, firmware dump, or device required."""
 import hashlib
+import io
+import json
+import os
+from pathlib import Path
 import struct
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +21,9 @@ class DisplayTest(unittest.TestCase):
             self.cp[0x1D69B78+i*0xA8] = struct.pack('<4I', *((8, 0, 0, 0) if i else (48, 48, 1, 1)))
             self.cp[0x1D9A344+i*0xC4] = struct.pack('<2I', 100, 0)
             self.cp[0x1D9A708+i*8] = struct.pack('<I', 7 if i else 0)
+        self.cp[0x16160B4] = bytes(4)
+        self.cp[0x1616254] = bytes(4)
+        self.cp[0x1D9A3E0] = bytes(4)
         self.source = bytearray(0x82BC)
         self.source[0x82AC:0x82AE] = b'\x01\x01'
         self.source[0x53E6] = 1
@@ -41,6 +49,77 @@ class DisplayTest(unittest.TestCase):
         def read_ap(address, size):
             return self.ap[address].to_bytes(size, 'little')
         return lcd.observe(read_ap, self.read_cp, lambda: next(states), self.wait)
+
+    def live_sample(self):
+        v = {name: 0 for _, _, _, _, name in lcd.VIEW_FIELDS}
+        v.update(screen_type_layout_detail=3, screen_type_output_device=1, screen_type_kikilog=1,
+                 display_output=1, system_mode=2)
+        return dict(self.collect(), ap_view=dict(candidate='live_still', models=v, top_screen=0, top_shadow=0, monitor_off=0))
+
+    def test_reference_runs(self):
+        result = self.live_sample()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lcd.local_paths, 'LOCAL_ROOT', Path(tmp)/'local'):
+            root = lcd.local_paths.checked('device', 'calibration', 'lcdcal')
+            with self.assertRaises(ValueError):
+                lcd.save_reference(dict(result, calibration_digest=''))
+            self.assertFalse(root.exists())
+            first = lcd.save_reference(result)
+            second = lcd.save_reference(result)
+            self.assertEqual(first, root/'run_001/lcd_live.bin')
+            self.assertEqual(second, root/'run_002/lcd_live.bin')
+            reserved = lcd.local_paths.allocate_run(root)/'lcd_live.bin'
+            self.assertEqual(lcd.save_reference(result, reserved), reserved)
+            for invalid in (first, root/'lcd_live.bin', root/'run_001/other.bin', Path(tmp)/'run_001/lcd_live.bin',
+                            root/'run_001/../run_002/lcd_live.bin', root/'run_999/lcd_live.bin'):
+                with self.subTest(path=invalid), self.assertRaises(ValueError):
+                    lcd.save_reference(result, invalid)
+            self.assertEqual(first.read_bytes(), lcd.live_base(result))
+
+    def test_reference_cli(self):
+        sample = self.live_sample()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lcd.local_paths, 'LOCAL_ROOT', Path(tmp)/'local'), \
+                patch.dict(os.environ, {'SDB_TOKEN': 'fixture'}), patch.object(lcd, 'sample', return_value=sample) as read, \
+                patch('sys.stdout', new_callable=io.StringIO) as output, patch('sys.stderr', new_callable=io.StringIO):
+            for args in (['--live-base'], ['--view', '--live-base', str(Path(tmp)/'lcd_live.bin')]):
+                with patch('sys.argv', ['lcd_read_sdb.py', *args]), self.assertRaises(SystemExit):
+                    lcd.main()
+            read.assert_not_called()
+            with patch('sys.argv', ['lcd_read_sdb.py', '--view', '--live-base']):
+                lcd.main()
+            read.assert_called_once()
+            saved = Path(json.loads(output.getvalue())['live_base_file'])
+            self.assertEqual(saved, Path(tmp)/'local/device/calibration/lcdcal/run_001/lcd_live.bin')
+            self.assertEqual(saved.stat().st_size, 341)
+
+    def test_live_base(self):
+        result = self.live_sample()
+        data = lcd.live_base(result)
+        self.assertEqual((len(data), data[:10]), (341, b'FX30LV01\x00\x02'))
+        self.assertEqual(hashlib.sha256(data[8:320]).hexdigest(), result['calibration_digest'])
+        for changes in (dict(ap_view=dict(result['ap_view'], top_screen=1)),
+                        dict(ap_view=dict(result['ap_view'], top_shadow=0x20)),
+                        dict(ap_view=dict(result['ap_view'], monitor_off=1)), dict(mode=2), dict(manual_index=3), dict(channel0_active=False),
+                        dict(calibration_digest=''), dict(refresh=dict(pending=1, event_17=False)),
+                        dict(ap_view=dict(candidate='live_still', models=dict(result['ap_view']['models'], system_mode=3)))):
+            with self.assertRaises(ValueError):
+                lcd.live_base(dict(result, **changes))
+
+    def test_refresh_is_a_hint_not_a_commit(self):
+        baseline = self.collect()
+        self.assertFalse(baseline['refresh']['event_17'])
+        self.cp[0x1616254] = bytes([17, 0, 0, 0])
+        self.assertFalse(self.collect()['refresh']['event_17'])
+        self.cp[0x16160B4] = bytes([0, 0, 1, 0])
+        self.assertTrue(self.collect()['refresh']['event_17'])
+        self.cp[0x1D69B78] = struct.pack('<4I', 48, 48, 0, 0)
+        self.assertFalse(self.collect()['refresh']['event_17'])
+        self.cp[0x1D9A3E0] = struct.pack('<I', 1)
+        pending = self.collect()
+        self.assertEqual(pending['refresh']['pending'], 1)
+        self.assertEqual(pending['source_digest'], baseline['source_digest'])
+        self.wait = lambda: self.cp.update({0x1D9A3E0: bytes(4)})
+        with self.assertRaisesRegex(RuntimeError, 'unstable'):
+            self.collect()
 
     def test_h1_to_h5(self):
         self.cp[0x1D69B78] = struct.pack('<4I', 48, 48, 0, 0)
@@ -212,11 +291,24 @@ class DisplayTest(unittest.TestCase):
                         dict(screen_type_kikilog=3), dict(playback_without_media=0), dict(display_output=2)]:
             self.assertEqual(lcd.view_candidate(dict(photo, **changes)), 'unknown', changes)
 
+    def test_top_screen(self):
+        for scene, expected in [('live_still', [0]), ('live_movie', [0]), ('single_photo', [32,35,37])]:
+            for sid in (0,1,32,33,35,37,0x407,0xffffffff):
+                v = dict(candidate=scene, top_screen=sid, top_shadow=sid, monitor_off=0)
+                self.assertEqual(lcd.foreground(v), scene if sid in expected else 'unknown')
+                self.assertEqual(lcd.foreground(dict(v, top_shadow=sid+1)), 'unknown')
+                self.assertEqual(lcd.foreground(dict(v, monitor_off=1)), 'unknown')
+        self.assertEqual(lcd.foreground({'candidate':'live_still'}), 'unknown')
+
     def test_ap_view_descriptor_and_two_complete_samples(self):
         data = {}
         for key, desc, cell, _, name in lcd.VIEW_FIELDS:
             data[desc] = struct.pack('<IIQQQQ', key, 0, 1, 98765, cell-0x8220540, 4)
             data[cell] = bytes(4)
+        for key, kind, desc, cell, size, name in lcd.DISPLAY_FIELDS:
+            data[desc] = struct.pack('<IIQQQQ', key, kind, 1, 98765, cell-0x8220540, size)
+        data[0x83694b0] = bytes(8)
+        data[0x8230d34] = bytes(1)
         def read(a, n):
             self.assertEqual(n, len(data[a]))
             return data[a]
@@ -231,6 +323,14 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual(lcd.observe_view(read, lambda: None)['candidate'], 'unknown')
         with self.assertRaisesRegex(RuntimeError, 'unstable'):
             lcd.observe_view(read, lambda: data.update({0x82310e0: struct.pack('<I', 1)}))
+        with self.assertRaisesRegex(RuntimeError, 'unstable'):
+            lcd.observe_view(read, lambda: data.update({0x83694b0: struct.pack('<II', 32, 32)}))
+        for _, _, desc, _, _, name in lcd.DISPLAY_FIELDS:
+            old = data[desc]
+            data[desc] = bytes(40)
+            with self.assertRaisesRegex(RuntimeError, name):
+                lcd.verify_view_fields(read)
+            data[desc] = old
         data[0x4a4ac70] = data[0x4a4afe0]
         with self.assertRaisesRegex(RuntimeError, 'playback_status'):
             lcd.verify_view_fields(read)

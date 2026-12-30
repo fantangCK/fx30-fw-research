@@ -17,6 +17,26 @@ static const char *fx30_menu_text(const char *module, const char *value, int zh)
     if (!strcmp(module,"pilot_lcdcal.so") || !strcmp(module,"pilot_canvas.so")) {
         static const struct { const char *en,*cn; } lcd[]={
             {"Live View Calibration","实时取景校色"},{"Photo Calibration","照片回看校色"},
+            {"Last Scene Sample","读取最近采样"},{"No sample","无有效采样"},{"Menu sample","菜单内采样"},
+            {"Still 00","照片取景 00"},{"Movie 00","视频取景 00"},{"Photo 20","单张回看 20"},
+            {"Photo 23","单张回看 23"},{"Photo 25","单张回看 25"},
+            {"Check Movie View","只读检查视频取景"},{"Check Single Photo","只读检查单张回看"},
+            {"Probe Status","最近检查状态"},{"Stop Probe","停止检查"},{"Movie LV seen","已检测视频取景"},
+            {"Single photo seen","已检测单张回看"},{"Exit to movie LV","请退出至视频取景"},
+            {"Open one photo","请打开单张回看"},{"Top layer mismatch","前台画面已变化"},
+            {"Check Still View","只读检查照片取景"},{"Full LCD Red","整屏红增益试用"},
+            {"Trial Status","取景试用状态"},{"Stop Trial","停止取景试用"},{"Source Simulation","源表试算"},
+            {"Exit to still LV","请退出至照片取景"},{"Still LV seen","已检测照片取景"},
+            {"View not seen","未检测到目标画面"},{"Refresh sent","已请求刷新"},{"Stock requested","已请求恢复原色"},
+            {"Trial stopped","试用已停止"},{"Locked: check LCD","已锁止，检查后屏"},
+            {"Need LCD base","缺本机基线"},{"Lab unavailable","缺实验接口"},{"Red only: 1-6","仅红色正负1至6"},
+            {"Check LV first","请先检查照片取景"},{"Save first","请先保存预设"},{"Stop","停止"},
+            {"3s lab","3秒试用"},{"Full Screen Chart","全屏色卡"},{"Check LCD Source","只读校色试算"},
+            {"Matrix 0 (Q9)","矩阵首项 (Q9)"},{"Curve 0 [24]","首路曲线中点"},
+            {"Simulated Changes","试算变化项"},{"Read only","只读试算"},
+            {"Simulated only","仅试算未应用"},{"No reader","无读取接口"},
+            {"Source rejected","源表未通过"},{"Check STBY/LCD","检查待机与内屏"},
+            {"Sprite drawn","图层已绘制"},
             {"Full LCD","整屏校色"},{"Adjustment Scope","调节范围"},{"Not supported","暂不支持"},
             {"More Options","更多操作"},{"Show Chart","显示色卡"},{"Chart Type","色卡类型"},
             {"Display Mode","显示方式"},{"Grayscale Test","灰阶测试"},{"RGB Test","RGB 测试"},
@@ -211,6 +231,7 @@ static PilotOptionText fx30_option_text(const char *module, const PilotUiOption 
             text.label="参考色卡";
         if(zh && opt->kind==PILOT_UI_OPT_ENUM) {
             static const struct { const char *label; size_t n; const char *choices[6]; } lists[]={
+                {"Full LCD Red",2,{"取消","写入试用3秒"}},
                 {"Chart Type",4,{"24 色卡","16 级灰阶","RGB 色条","纯色"}},
                 {"Display Mode",3,{"原始色卡","调整后","左原右调"}},
                 {"Solid Test",6,{"白色","黑色","灰色","红色","绿色","蓝色"}},

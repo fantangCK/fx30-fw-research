@@ -13,6 +13,16 @@ static CanvasSlot *shared_slot(uint64_t h)
     for(unsigned i=0;i<2;i++) if(h && slots[i].layer==h && !slots[i].monitor) return slots+i;
     return NULL;
 }
+/* Last queued frame reached our Sprite, not a physical display receipt.
+ * Never inspect the native widget from the querying (menu) thread. */
+CANVAS_PUBLIC int pilot_fx30_canvas_drawn_v1(uint64_t h)
+{
+    pthread_mutex_lock(&fx_opd_lock);
+    CanvasSlot *s=shared_slot(h);
+    int drawn=s && s->next.count && !s->restore && s->presented==h && s->drawn_seq==s->next.seq;
+    pthread_mutex_unlock(&fx_opd_lock);
+    return drawn;
+}
 /* Optional FX30 extension. Ordinary layers and metering keep their existing
  * detach rules; a new owner never inherits a previous layer's policy. */
 CANVAS_PUBLIC int pilot_fx30_canvas_static_v1(uint64_t h,int retain)

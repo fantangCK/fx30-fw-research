@@ -20,15 +20,6 @@ static int make_transform(const int p[PARAMS], LcdTransform *t)
     return 1;
 }
 
-/* A source is the unmodified display profile for this brightness. Never
- * substitute an identity table or reuse a previously transformed output. */
-static inline int lcd_source_valid(const Calibration *base)
-{
-    if(!base || !valid_base(base)) return 0;
-    for(int c=0;c<3;c++) if(base->curve[c][0] || base->curve[c][48]!=1280) return 0;
-    return 1;
-}
-
 static inline int lcd_transform_base(const Calibration *base,const LcdTransform *t,Calibration *out)
 {
     if(!out || out==base || !t || !lcd_source_valid(base)) return 0;

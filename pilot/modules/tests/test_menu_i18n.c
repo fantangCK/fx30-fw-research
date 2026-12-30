@@ -18,6 +18,14 @@ int main(void) {
         PilotOptionText embedded=fx30_option_text("pilot_canvas.so",&lcd);
         assert(!strcmp(embedded.label,chart.label) && !strcmp(embedded.choices[3],chart.choices[3]));
         const char *owner=i<2?"pilot_canvas.so":"pilot_lcdcal.so";
+        assert(!strcmp(fx30_menu_text(owner,"Last Scene Sample",zh),zh?"读取最近采样":"Last Scene Sample"));
+        assert(!strcmp(fx30_menu_text(owner,"Photo 25",zh),zh?"单张回看 25":"Photo 25"));
+        assert(!strcmp(fx30_menu_text(owner,"Check Movie View",zh),zh?"只读检查视频取景":"Check Movie View"));
+        assert(!strcmp(fx30_menu_text(owner,"Check Single Photo",zh),zh?"只读检查单张回看":"Check Single Photo"));
+        const char *const trial[]={"Cancel","Try for 3s"};
+        PilotUiOption live={.label="Full LCD Red",.kind=PILOT_UI_OPT_ENUM,.choices=trial,.choice_count=2};
+        PilotOptionText lab=fx30_option_text(owner,&live);
+        assert(!strcmp(lab.label,zh?"整屏红增益试用":"Full LCD Red") && !strcmp(lab.choices[1],zh?"写入试用3秒":"Try for 3s"));
         assert(!strcmp(fx30_menu_text(owner,"Adjust Colors",zh),zh?"调节参数":"Adjust Colors"));
         assert(!strcmp(fx30_menu_text(owner,"Discard Changes",zh),zh?"撤销更改":"Discard Changes"));
         assert(!strcmp(fx30_menu_text(owner,"Try Changes",zh),zh?"临时试调":"Try Changes"));
@@ -26,6 +34,9 @@ int main(void) {
         assert(!strcmp(fx30_option_text(owner,&more).label,zh?"更多操作":"More Options"));
         PilotUiOption ref={.label="Reference Chart",.kind=PILOT_UI_OPT_SUBMENU};
         assert(!strcmp(fx30_option_text(owner,&ref).label,zh?"参考色卡":"Reference Chart"));
+        assert(!strcmp(fx30_menu_text(owner,"Check LCD Source",zh),zh?"只读校色试算":"Check LCD Source"));
+        assert(!strcmp(fx30_menu_text(owner,"Full Screen Chart",zh),zh?"全屏色卡":"Full Screen Chart"));
+        assert(!strcmp(fx30_menu_text(owner,"Sprite drawn",zh),zh?"图层已绘制":"Sprite drawn"));
         assert(!strcmp(fx30_menu_text(owner,"Photo Calibration",zh),zh?"照片回看校色":"Photo Calibration"));
         assert(!strcmp(fx30_menu_text(owner,"Not supported",zh),zh?"暂不支持":"Not supported"));
         static const char *const colors[]={"White","Black","Gray","Red","Green","Blue"};

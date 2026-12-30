@@ -1,6 +1,7 @@
 """Transform a temporary copy of the pinned FX30 Pilot UI only."""
 from pathlib import Path
 import sys
+import os
 p = Path(sys.argv[1])
 s = p.read_text()
 def edit(old, new):
@@ -128,7 +129,7 @@ edit(anchor,'        if (fx_lcd_page(mod_idx)) return 1;\n'+anchor)
 anchor='        format_list_label_truncated(val_out, val_cap, NULL, val, 47u);'
 edit(anchor,"""        if (module && opt->label && (!strcmp(module,"pilot_canvas.so") || !strcmp(module,"pilot_lcdcal.so"))) {
             if (!strcmp(opt->label,"Copy Profile")) val=g_menu_lang==PILOT_LANG_ZH?"选择目标":"Choose...";
-            if (!strcmp(opt->label,"Restore Defaults") || !strcmp(opt->label,"Reload Profile"))
+            if (!strcmp(opt->label,"Restore Defaults") || !strcmp(opt->label,"Reload Profile") || !strcmp(opt->label,"Full LCD Red"))
                 val=g_menu_lang==PILOT_LANG_ZH?"确认…":"Confirm...";
         }
 """+anchor)
@@ -155,6 +156,26 @@ rid = 'static void pilot_set_string_rid_hook(void *sprite, uint32_t rid)\n{'
 edit(rid, rid + '\n    if (pilot_cl_render_rid(sprite, rid)) return;')
 widget = p.parent / 'pilot_lv_text_widget.inc'
 w = widget.read_text()
+if os.environ.get('PILOT_LCDCAL_LIVE_LAB') == '1':
+    # Native LCD updates only. Never count a cached presenter, forced repaint or EVF.
+    update = '    g_orig_lv_lcd_update(presenter, flag);'
+    if w.count(update) != 1:
+        raise SystemExit('unexpected FX30 native LCD hook')
+    # Playback has no LV callback. Expose Pilot menu presence as a separate
+    # veto, not as proof of which native page is on screen.
+    edit('static int g_in_pilot_293;', 'static _Atomic int g_in_pilot_293;')
+    w = """static unsigned fx_lcd_updates;
+__attribute__((visibility("default"))) int pilot_fx30_lcd_menu_v1(void)
+{
+    return g_in_pilot_293;
+}
+__attribute__((visibility("default"))) unsigned pilot_fx30_lcd_updates_v1(void)
+{
+    return __atomic_load_n(&fx_lcd_updates, __ATOMIC_ACQUIRE);
+}
+""" + w.replace(update, update + """
+    if (presenter && !g_in_pilot_293)
+        __atomic_add_fetch(&fx_lcd_updates, 1u, __ATOMIC_RELEASE);""")
 call = '    g_orig_set_string_cstr(sprite, text);'
 if w.count(call) != 1:
     raise SystemExit('unexpected FX30 live-view text hook')

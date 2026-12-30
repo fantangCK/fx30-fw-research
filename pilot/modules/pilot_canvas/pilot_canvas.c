@@ -34,7 +34,7 @@ typedef struct {
     struct fx_opd_frame next,current;
     uint64_t layer,receipt,last_pass_ms;
     int requested,detached,renew,monitor,unbound,retain,restore;
-    uint64_t presented;
+    uint64_t presented,drawn_seq;
     uint16_t *pixels,width,height;
     _Alignas(16) unsigned char sprite[512];
     uintptr_t host;
@@ -153,7 +153,7 @@ static uint64_t reserve_slot(CanvasSlot *s,int monitor)
     if(s->layer || !presenter_ready()) return 0;
     if(!++generation) ++generation;
     s->monitor=monitor;
-    s->receipt=s->last_pass_ms=0;
+    s->presented=s->drawn_seq=s->receipt=s->last_pass_ms=0;
     s->detached=s->renew=s->retain=s->restore=0;
     return s->layer=generation;
 }
@@ -326,7 +326,10 @@ static void slot_apply(CanvasSlot *s,void *widget)
     fx_opd_api.count(sprite,f->count);
     fx_opd_api.visible(sprite,1);
     pthread_mutex_lock(&fx_opd_lock);
-    if(s->layer && f->seq==s->next.seq) s->presented=s->layer;
+    if(s->layer && f->seq==s->next.seq) {
+        s->presented=s->layer;
+        s->drawn_seq=f->seq;
+    }
     if(s->monitor && s->layer && f->seq==s->next.seq) {
         static uint64_t serial;
         if(++serial==FX_CANVAS_RENEW) serial=1;

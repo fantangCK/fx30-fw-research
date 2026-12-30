@@ -46,9 +46,12 @@ int main(int argc,char **argv)
     g_lv_ui_available=1;
     PilotUiOption *chart=lcd_rows[3].sub_options;
     choose_lcd(chart+2,0); choose_lcd(chart,1);
+    PilotUiOption *status=lcd_rows[6].sub_options+6;
+    choose_lcd(status,1); assert(!strcmp(status->action_text,"Chart queued"));
     int lcd=0;
     assert(!pilot_canvas_attach_v2(&lcd,0));
     assert(visible && shown==25);
+    choose_lcd(status,1); assert(!strcmp(status->action_text,"Sprite drawn"));
     CanvasSlot *slot=slots+1;
     for(int i=0;i<24;i++) assert(!memcmp(slot->current.rect[i+1].rgba,patches[i],4));
     FxCanvasRects submit=dlsym(RTLD_DEFAULT,FX_CANVAS_RECTS_SYMBOL); assert(submit);
@@ -59,6 +62,7 @@ int main(int argc,char **argv)
     bad.x=0; assert(submit(0,&bad,1));
     choose_lcd(lcd_rows[4].sub_options,14);
     choose_lcd(chart+2,2);
+    choose_lcd(status,1); assert(!strcmp(status->action_text,"Chart queued"));
     assert(!pilot_canvas_attach_v2(&lcd,0));
     assert(visible && shown==49);
     for(int i=0;i<24;i++) assert(!memcmp(slot->current.rect[1+2*i].rgba,patches[i],4));
@@ -73,6 +77,7 @@ int main(int argc,char **argv)
     int old_binds=binds;
     set_parent(instance,NULL); fx_canvas_frame(get_ws());
     pilot_canvas_attach_v2(&lcd,1); assert(binds==old_binds);
+    choose_lcd(status,1); assert(!strcmp(status->action_text,"Chart queued"));
     pilot_canvas_attach_v2(&lcd,0);
     assert(visible && shown==50 && slot->layer==lease && binds==old_binds+1);
     assert(slot->current.rect[28].x==175 && memcmp(slot->current.rect[1].rgba,patches[0],4));
@@ -87,6 +92,9 @@ int main(int argc,char **argv)
     assert(slot->current.rect[28].x==161); /* neutral */
     choose_lcd(actions+1,1); pilot_canvas_attach_v2(&lcd,0);
     assert(shown==49 && memcmp(slot->current.rect[2].rgba,patches[0],4));
+    choose_lcd(chart+6,1); choose_lcd(chart+5,0); pilot_canvas_attach_v2(&lcd,0);
+    assert(shown==3 && slot->current.rect[2].x==320 && slot->current.rect[2].h==480);
+    choose_lcd(status,1); assert(!strcmp(status->action_text,"Sprite drawn"));
     choose_lcd(chart,0); fx_canvas_frame(get_ws());
     assert(!visible && !pilot_canvas_is_active_v1());
 #ifndef PILOT_LCDCAL_EMBED
