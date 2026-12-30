@@ -61,3 +61,14 @@ M `b69ec–b6a04` 接收 Init 的 `+80/+88` 两个回调，`b4700–b4750` 分�
 ## 交接判据
 
 离线记录若保留了同一次 `still_info` 的 `+748`、该次 RecordStill 的返回列表及原 `100c`，可先按**同一调用**建立 `capture_id → {(media,unique)}` 旁证，再按双键核对通知；只有压缩后的 AP payload 时不能恢复文件类型。还缺同轮证据把这个编号对应到 S2 前的真实曝光，并将同键 JPG、ARW 各自的路径、成功结果与最终可读原件闭合。未知、缺件、错误或重复均不计成功；不据此生成 `FxRawReceipt` 或触发 [SSD 副本](still-storage-audit.md)。
+
+## 统一符号库复核第三路写入（PRETRACE v2）
+
+`model_settings` 与原件描述表均给出两个 4 字节单元。`direct_calls` 的四个 BL 目标与原件一致。调用处另核对 ID、操作数及增减方向：
+
+| 原厂名 / ID | 单元 VA / getter | 原厂记录流程 |
+|---|---|---|
+| `num_of_writing_buffer_images_pseudo` / `727` | `8322434` / `293c87c` | `2dba0fc–134` 给 `S+548` 加一后发布；`2dba664–6b8` 比较媒体 ID 后减一并发布。调用点 `2dba108`、`2dba68c`。 |
+| `media_still_writing_state_pseudo` / `6ef` | `83220bc` / `293bfbc` | `2dba14c–178` 传 1；`2dba6cc–700` 在 `S+548` 为零时传 0。调用点 `2dba14c`、`2dba6d8`。 |
+
+这不是物理第三卡槽，不等于预拍环形缓冲。新检查只在忙或未知时否决空闲；两值为零不证明文件成功。`extern_stlrec_capture_count` (`109e`) 在 `2aaaad4` 和 `2ae6fa0` 等处涉及外部数据块 `+83c` 拷贝，未证明每帧更新，不作曝光计数。`current_unique_id0` 仍未证实能关联指定的 S2 前曝光，不作为写入回执。

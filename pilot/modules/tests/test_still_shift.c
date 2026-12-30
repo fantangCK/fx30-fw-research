@@ -2,6 +2,7 @@
 #include <assert.h>
 #include "../precapture/pilot_precapture.c"
 #include "../precapture/still_shift.c"
+#include "../precapture/still_payload.h"
 
 static FxShift q;
 static FxRawBatch b;
@@ -39,6 +40,69 @@ static void consume_shift(unsigned action,unsigned i)
     f.raw++;assert(!fx_shift_ack(&q,t,&f,1));f.raw--;
     assert(fx_shift_ack(&q,t,&f,1));assert(!fx_shift_ack(&q,t,&f,1));
 }
+static void copied_window(void)
+{
+    unsigned char memory[7*64],src[64];
+    FxPayloadStore store={0};
+    options[1].value=12;change(options+1,NULL);
+    arm();assert(b.plan.frames==3);
+    assert(!fx_payload_bind(&store,&q,t,memory,sizeof memory-1,64));
+    assert(fx_payload_bind(&store,&q,t,memory,sizeof memory,64));
+    for(unsigned i=0;i<12;i++) {
+        assert(sample(FX_PRE_S1)==FX_PRE_ARMED);tick+=90909;
+        FxShiftLease f=lease(i);memset(src,i,sizeof src);
+        assert(!fx_payload_copy(&store,&f,tick,src,65));
+        assert(fx_payload_copy(&store,&f,tick,src,64));
+        memset(src,0xff,sizeof src);
+        if(i>=3) {
+            FxPayloadView v;
+            assert(fx_payload_take(&store,&v)==FX_SHIFT_RELEASE && !v.data);
+            assert(fx_payload_done(&store,&v,1));
+        }
+    }
+    assert(sample(FX_PRE_S2)==FX_PRE_QUEUED && b.count==3);
+    for(unsigned i=9;i<12;i++) {
+        FxPayloadView v;
+        assert(fx_payload_take(&store,&v)==FX_SHIFT_DEVELOP && v.size==64);
+        for(unsigned j=0;j<64;j++) assert(v.data[j]==i);
+        assert(fx_payload_done(&store,&v,1) && !fx_payload_done(&store,&v,1));
+    }
+    unsigned n;assert(fx_shift_seal(&q,t,15,12,&n) && n==3);
+    pilot_precapture_cancel_v1(); /* no media receipt */
+    assert(fx_shift_quiet(&q,t));
+    assert(pilot_precapture_raw_drain_v1(sid));
+}
+/* Full managed path including the AP join; files here are metadata only. */
+static void short_window(unsigned choice,unsigned keep)
+{
+    options[1].value=choice;change(options+1,NULL);
+    arm();assert(b.plan.frames==keep && b.plan.requested==keep);
+    for(unsigned i=0;i<12;i++) {
+        offer(i);
+        if(i>=keep) consume_shift(FX_SHIFT_RELEASE,i-keep);
+    }
+    assert(sample(FX_PRE_S2)==FX_PRE_QUEUED && b.count==keep);
+    FxRawRecord record[3];FxRawFile files[6];
+    for(unsigned j=0;j<keep;j++) {
+        unsigned i=12-keep+j;
+        assert(b.frames[j].id==i+1 && b.frames[j].us<b.trigger_us);
+        consume_shift(FX_SHIFT_DEVELOP,i);
+        record[j]=(FxRawRecord){lease(i).frame,15,900+i,15,900+i,i,1,500+i,1};
+        files[j*2]=(FxRawFile){1,500+i,2,1};files[j*2+1]=(FxRawFile){1,500+i,1,1};
+    }
+    unsigned n;
+    assert(fx_shift_seal(&q,t,15,12,&n) && n==keep);
+    assert(pilot_precapture_native_finish_v1(sid,t,record,keep,files,keep*2,++tick));
+    assert(saved==keep && !pilot_precapture_raw_drain_v1(sid));
+    assert(fx_shift_quiet(&q,t) && pilot_precapture_raw_drain_v1(sid));
+    arm();FxShiftLease a=lease(0),tmp;
+    tick+=50;assert(fx_shift_offer(&q,t,&a,tick,1));
+    assert(sample(0)==FX_PRE_REJECTED);
+    assert(!fx_shift_ready(&q,t,&a,a.us)); /* before acceptance, even when cancelled */
+    assert(!fx_shift_take(&q,t,&tmp));
+    assert(fx_shift_ready(&q,t,&a,++tick));consume_shift(FX_SHIFT_RELEASE,0);
+    assert(fx_shift_quiet(&q,t) && pilot_precapture_raw_drain_v1(sid));
+}
 int main(void)
 {
     FxRawBatch begin={.ticket=1,.plan={5,5,4}};
@@ -46,6 +110,8 @@ int main(void)
     q.capacity=7; /* verified usable leases, excluding pipeline reserve */
     sid=fx_shift_attach(&q);assert(sid);
     options[0].value=1;change(options,NULL);
+    copied_window();
+    short_window(11,1);short_window(12,3);
     options[1].value=9;change(options+1,NULL);
     arm();offer(0);offer(1);
     assert(sample(0)==FX_PRE_REJECTED);

@@ -7,7 +7,7 @@
 ## Canvas：有客户端声明，不等于有事件源
 
 - [本地 shared.h](../pilot_canvas/shared.h) 的 `pilot_canvas_set_s2_interceptor()` 只是用 `dlsym` 查找 `pilot_canvas_set_s2_interceptor_v1`，找不到返回 `PILOT_STATUS_NOT_FOUND`。`PilotSharedCanvas` 和扩展表只提供图层操作。[input.h](../pilot_canvas/input.h) 处理调用方传入的触控手势和焦点；`drawing.inc` 的 `pilot_canvas_probe_v1` 检查显示端，`shared.inc` 的 `pilot_canvas_run_on_ui_v1` 调度调用方的任务，均不产生按键。
-- [本地构建](../common/build.sh) 编译 `modules/pilot_canvas/pilot_canvas.c` 及其包含文件，可选合入 LCDCal，不编译上游 `canvas_shutter_input.c`。本地实现没有该 setter。离线交叉检查：`readelf -W --dyn-syms` 查看已有 `local/lcdcal-preview-45f0adc0/pilot_canvas.so`（AArch64，SHA-256 `e29edb7447433e60d3035194cdd1d03f47d9336a38de7ca82ea2ee627cdd9e53`），有 `pilot_module_model_fx30`、`pilot_shared_canvas_v1`、`pilot_canvas_attach_v2`，无上述 setter 或快门观察导出。仅证明该预览样本，不代表机身加载版本。
+- [本地构建](../common/build.sh) 编译 `modules/pilot_canvas/pilot_canvas.c` 及其包含文件，可选合入 LCDCal，不编译上游 `canvas_shutter_input.c`。本地实现没有该 setter。离线交叉检查：`readelf -W --dyn-syms` 查看已有 `local/archive/modules/lcdcal/lcdcal_preview/run_001/pilot_canvas.so`（AArch64，SHA-256 `e29edb7447433e60d3035194cdd1d03f47d9336a38de7ca82ea2ee627cdd9e53`），有 `pilot_module_model_fx30`、`pilot_shared_canvas_v1`、`pilot_canvas_attach_v2`，无上述 setter 或快门观察导出。仅证明该预览样本，不代表机身加载版本。
 - [上游实现](../../upstream/modules/pilot_canvas/canvas_shutter_input.c) 的 setter 只替换全局唯一的 `g_s2_cb` / `g_s2_user`，不检查接收端是否工作；返回 `OK` 不能证明有事件。回调只收到 S2 电平，返回非零可改写或丢弃消息；**即使始终返回零**，也会占用该槽，且事件依赖 `canvas_install_shutter_input()` 对定时接收路径的 `memory_patch`。`canvas_shutter_half_held()` 和 `canvas_shutter_last_s2_ms()` 是同一路径更新的内部状态，不是独立订阅，后者也不记录释放。[目标表](../../upstream/modules/pilot_canvas/canvas_target.c) 无 FX30，未知目标能力为零。
 
 ## 其他回调和诊断为何不够

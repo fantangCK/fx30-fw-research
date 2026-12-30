@@ -50,7 +50,7 @@ static const FxPhotoField tact_fields[]={
     {0x2943178,0x8362b20,{0xb002c6e0,0x91150000,0x91450800,0x91178000,0xd65f03c0}}
 };
 /* Preserve the six-field diagnostic prefix. The first two are shooting
- * states (e0/e1), NOT card write flags. The RAW ledger fence reads fields 2..13. */
+ * states (e0/e1), NOT card write flags. The RAW ledger fence reads fields 2..15. */
 static const FxPhotoField stat_fields[]={
     {0x292eed8,0x8229b80,{0xd002c780,0xd292c801,0x91150000,0x8b010000,0xd65f03c0}},
     {0x292ef00,0x8229b90,{0xd002c780,0xd292ca01,0x91150000,0x8b010000,0xd65f03c0}},
@@ -67,8 +67,12 @@ static const FxPhotoField stat_fields[]={
     {0x292eeb0,0x8229b70,{0xd002c780,0xd292c601,0x91150000,0x8b010000,0xd65f03c0}},
     {0x292f6f8,0x8229ecc,{0xb002c780,0xd2933181,0x91150000,0x8b010000,0xd65f03c0}},
     /* is_waiting_first_still_info survives a zero-entry grouping end. */
-    {0x2932d80,0x8230d3a,{0xd002c760,0x91150000,0x91404000,0x911fe800,0xd65f03c0}}
+    {0x2932d80,0x8230d3a,{0xd002c760,0x91150000,0x91404000,0x911fe800,0xd65f03c0}},
+    /* S+548 is the independent pseudo-media queue, not card 1 or 2. */
+    {0x293c87c,0x8322434,{0x9002c720,0x91150000,0x91440400,0x913bd000,0xd65f03c0}},
+    {0x293bfbc,0x83220bc,{0xb002c720,0x91150000,0x91440400,0x912df000,0xd65f03c0}}
 };
+enum { FX_LEDGER_FIELDS=sizeof stat_fields/sizeof *stat_fields-2 };
 
 /* Only diagnostics may request both samples to label a transition. With
  * no second buffer, a disagreement remains an immediate veto. */
@@ -104,20 +108,24 @@ static inline int fx_photo_read_fields(const PilotApi *api,uintptr_t base,const 
 static inline int fx_photo_media_idle(const PilotApi *api,uintptr_t base)
 {
     const FxPhotoField media[]={stat_fields[4],stat_fields[5],stat_fields[9],stat_fields[10],
-                                stat_fields[11],stat_fields[12],stat_fields[13]};
-    uint32_t v[7];
-    return fx_photo_read_fields(api,base,media,7,v) && !(v[0]|v[1]|v[2]|v[3]|v[4]|v[5]|v[6]);
+                                stat_fields[11],stat_fields[12],stat_fields[13],stat_fields[14],stat_fields[15]};
+    enum { N=sizeof media/sizeof *media };
+    uint32_t v[N];
+    if(!fx_photo_read_fields(api,base,media,N,v)) return 0;
+    for(unsigned i=0;i<N;i++) if(v[i]) return 0;
+    return 1;
 }
 typedef struct { uint32_t capacity,alloc,cp,mp; } FxPhotoLedger;
 /* Negative evidence only. Counts are weighted and asynchronously published;
  * even an exact balance cannot prove release or certify a durable file. */
 static inline int fx_photo_quiet(const PilotApi *api,uintptr_t base,FxPhotoLedger *out)
 {
-    uint32_t v[12];
-    if(!out || !fx_photo_read_fields(api,base,stat_fields+2,12,v)) return 0;
+    uint32_t v[FX_LEDGER_FIELDS];
+    if(!out || !fx_photo_read_fields(api,base,stat_fields+2,FX_LEDGER_FIELDS,v)) return 0;
     const uint32_t alloc=v[0],total=v[1],capacity=v[4],cp=v[5],mp=v[6];
     if(!capacity || capacity%4 || capacity>4u*UINT16_MAX || alloc!=total ||
-       (uint64_t)cp+mp!=total || v[2] || v[3] || v[7] || v[8] || v[9] || v[10] || v[11]) return 0;
+       (uint64_t)cp+mp!=total || v[2] || v[3]) return 0;
+    for(unsigned i=7;i<FX_LEDGER_FIELDS;i++) if(v[i]) return 0;
     *out=(FxPhotoLedger){capacity,alloc,cp,mp};
     return 1;
 }

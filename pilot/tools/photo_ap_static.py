@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sqlite3
 import struct
 
 MAP = Path(__file__).resolve().parents[1] / 'upstream/targets/fx30/patch.json'
@@ -14,7 +15,7 @@ BIAS = 0x10000
 NAMES, COUNT = 0x4178920, 0x151f
 DESCS, END = 0x4a48380, 0x4a6cfc8  # exclude sentinel
 CELLS = 0x8220540
-SHOW = (0x4ab, 0x4ac, 0x4ad, 0x1b3d, 0x1003, 0x1006, 0x15e, 0x153, 0x154, 0xd7b, 0xd7e, 0x666)
+SHOW = (0x4ab, 0x4ac, 0x4ad, 0x1b3d, 0x1003, 0x1006, 0x15e, 0x153, 0x154, 0xd7b, 0xd7e, 0x666, 0x727, 0x6ef)
 
 
 def decode(data, names, descriptors, relocations, start=NAMES):
@@ -52,11 +53,41 @@ def audit(data):
     return rows
 
 
+def verify_write_paths(db, data, rows):
+    """Cross-check the still-record model publishers, not just similarly named strings."""
+    obj = db.execute("SELECT obj FROM objects WHERE path='usr/lib/appFw.so' AND sha256=?", (STOCK,)).fetchone()
+    if not obj:
+        raise ValueError('unexpected AP symbol database')
+    for key, name, cell, getter, sites in (
+        (0x727, 'num_of_writing_buffer_images_pseudo', 0x8322434, 0x293c87c, (0x2dba108, 0x2dba68c)),
+        (0x6ef, 'media_still_writing_state_pseudo', 0x83220bc, 0x293bfbc, (0x2dba14c, 0x2dba6d8)),
+    ):
+        setting = db.execute('SELECT name,cell_va,width FROM model_settings WHERE obj=? AND id=?',
+                             (obj[0], key)).fetchone()
+        if rows.get(key) != (name, (cell, 4)) or setting != (name, cell, 4):
+            raise ValueError(f'AP descriptor mismatch: {name}')
+        for site in sites:
+            target = db.execute("SELECT target_off FROM direct_calls WHERE obj=? AND site_off=? AND method='BL'",
+                                (obj[0], site)).fetchone()
+            instruction, = struct.unpack_from('<I', data, site)
+            if target != (getter,) or instruction != (0x94000000 | (((getter-site)//4) & 0x3ffffff)):
+                raise ValueError(f'AP call mismatch: {site:#x}')
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('stock', type=Path)
+    cli.add_argument('--symbols', type=Path, help='verify pseudo-media model and four still-record calls')
     args = cli.parse_args()
-    rows = audit(args.stock.read_bytes())
+    data = args.stock.read_bytes()
+    rows = audit(data)
+    if args.symbols:
+        db = sqlite3.connect(args.symbols.resolve().as_uri() + '?mode=ro', uri=True)
+        try:
+            verify_write_paths(db, data, rows)
+        finally:
+            db.close()
+        print('Pseudo-media: both model cells and four AP calls verified')
     print(f'{len(rows)} names, {sum(cell is not None for _, cell in rows.values())} descriptors')
     for key in SHOW:
         name, cell = rows.get(key, ('<outside name table>', None))
@@ -69,5 +100,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, KeyError, ValueError, struct.error) as exc:
+    except (OSError, KeyError, ValueError, struct.error, sqlite3.Error) as exc:
         raise SystemExit(f'AP audit failed: {exc}') from exc

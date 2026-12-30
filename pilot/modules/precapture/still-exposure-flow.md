@@ -57,4 +57,4 @@
 
 [MP 侧核对](still-release-flow.md)已追到 `0x80050775` 的接收方消费消息 `+0x29c / +0x444` 和分路 Free；仍需确认最后引用与失败回收、目标电子快门 Hi+、压缩 RAW+JPEG 的实际方案与同曝光文件对应。未证实能在开发前保留多个独立曝光、按键选择其中一项重新提交并逐一安全归还其余项；不据此绑定 `FxRawIo`。另见 [SDB 待机计划](still-cp-static.md)；没有拍摄、改固件或运行模拟。
 
-本地忽略目录 `pilot/local/pre-exposure-flow/`：`verified.txt` 为复核输出，`profiles.txt` 为区段与方案表，`tables.txt` 为 TBB 展开。仓库根目录运行 `python -B pilot/local/pre-exposure-flow/check.py` 和 `python -B pilot/local/pre-exposure-flow/profiles.py`，只读复用 `cp-raw-offline/cp.py`。检查固定原件、11 张跳表的关键项、18 个注册位置及 63 个直接调用或尾跳；不验证动态执行。独立复核可用 [原有工具](../../../tools/cp_raw_static.py) 查看上述 VA 窗口。
+本地忽略目录 `pilot/local/archive/experiments/precapture/exposure/run_001/`：`verified.txt` 为复核输出，`profiles.txt` 为区段与方案表，`tables.txt` 为 TBB 展开。仓库根目录运行 `python -B pilot/local/archive/experiments/precapture/exposure/run_001/check.py` 和 `python -B pilot/local/archive/experiments/precapture/exposure/run_001/profiles.py`，只读复用 `cp-raw-offline/cp.py`。检查固定原件、11 张跳表的关键项、18 个注册位置及 63 个直接调用或尾跳；不验证动态执行。独立复核可用 [原有工具](../../../tools/cp_raw_static.py) 查看上述 VA 窗口。

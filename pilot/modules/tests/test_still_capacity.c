@@ -53,7 +53,9 @@ static void test_request(void)
     reject(&fx30, &ample, 1, 5);
     reject(&fx30, &ample, 5001, 0);
     reject(&fx30, &ample, UINT_MAX, 0);
-    reject(&fx30, &ample, 0, 1);
+    expect(ample, 0, 1, 1, 1, 20);
+    expect(ample, 0, 3, 3, 3, 20);
+    reject(&fx30, &ample, 0, 2);
     reject(&fx30, &ample, 0, 6);
     reject(&fx30, &ample, 0, 11);
     expect(ample, 1, 0, 1, 1, 20);

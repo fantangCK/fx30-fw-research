@@ -1,5 +1,9 @@
 """Offline fixtures for the FX30 6.01 PinMgr observation, never contact SDB."""
 import contextlib
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
 import io
 import os
 import struct
@@ -52,6 +56,40 @@ class SdbCliTests(unittest.TestCase):
             run.return_value.stdout = b'TEMP_CHECK_END\n'
             sdb_read.main(['thermal', 'example.invalid'])
             self.assertNotIn('fixture', run.call_args.args[0])
+
+
+@unittest.skipUnless(os.getenv('PILOT_TEST_CP_DEVICE') or os.getenv('FX30_CP_DIR'), 'private FX30 image and analysis not supplied')
+class DeviceIndexTest(unittest.TestCase):
+    def test_pinmgr_image_and_calls(self):
+        root = Path(os.getenv('PILOT_TEST_CP_DEVICE') or os.environ['FX30_CP_DIR']).resolve()
+        analysis = Path(os.getenv('FX30_CP_ANALYSIS') or root / 'analysis').resolve()
+        image = (root / 'cpapp-b.bin').read_bytes()
+        meta = json.loads((analysis / 'manifest.json').read_text(encoding='utf8'))
+        index = analysis / 'symbols.sqlite3'
+        self.assertEqual(hashlib.sha256(image).hexdigest(),
+                         'db3a6565e77861a6bc4f485d29808869c64b076e9b406add9f7970743c7250e7')
+        self.assertEqual(hashlib.sha256(index.read_bytes()).hexdigest(), meta['sha256'][index.name])
+        base = int(meta['base'], 0)
+        self.assertEqual(base, 0x108000)
+        for va, code in probe.GUARDS:
+            self.assertEqual(image[va-base:va-base+len(code)], code, hex(va))
+        # SyncData base getter and the two u64 copies into PinMgr. Neither
+        # counter is an independent readout from storage.
+        for va, code in ((0x63991A, '49f25810c0f2af107047'),
+                         (0x638658, 'd0f8a826d0f8ac36c1e92423d0f8b026d0f8b436c1e92623'),
+                         (0x1C3C90, '04f5d5630fcb59405040084340f0c880')):
+            self.assertEqual(image[va-base:va-base+len(code)//2].hex(), code, hex(va))
+        # PinMgr accessor, start, stop, then normal InfraBB stop calls.
+        # Names inferred from logs do not establish command or I/O semantics.
+        with contextlib.closing(sqlite3.connect(index.as_uri() + '?mode=ro', uri=True)) as db:
+            for site, target in ((0x1B021E, 0x63882A), (0x1C03A6, 0x1A269C),
+                                 (0x1B04FE, 0x1A2964), (0x1C049E, 0x1A2964),
+                                 (0x1C3D9C, 0x62D46E), (0x1C3DA2, 0x6379B0),
+                                 (0x1C3E2C, 0x62D38C), (0x62D3A8, 0x62F4F2)):
+                rows = db.execute("SELECT target_va, bytes_hex FROM calls_xrefs WHERE site_va=? "
+                                  "AND isa='Thumb' AND target_isa='Thumb' AND mnemonic='bl' "
+                                  "AND method='flow'", (f'0x{site:08x}',)).fetchall()
+                self.assertEqual(rows, [(f'0x{target:08x}', image[site-base:site-base+4].hex())])
 
 
 class ProbeTest(unittest.TestCase):

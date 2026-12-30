@@ -30,6 +30,7 @@ static int shift_hold(FxShift *q,const FxRawExposure *e)
     }
     if(free_slot==q->capacity) return 0; /* no credit for a pending release */
     q->slots[free_slot].lease=*f;
+    q->slots[free_slot].accepted_us=q->offer_us;
     q->slots[free_slot].pending=q->reading;
     q->slots[free_slot].state=SHIFT_HELD;
     q->sequence=f->frame.sequence;q->last_us=f->us;

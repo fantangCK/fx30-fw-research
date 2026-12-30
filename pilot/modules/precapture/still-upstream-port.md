@@ -38,4 +38,4 @@ python -B pilot/tools/photo_cp_static.py $cp --a6700-header $header
 python -B -m unittest discover -s pilot/tools -p 'test_photo*.py'
 ```
 
-真机仅经 SDB 读取，前后录像状态均为 STBY。`pilot/local/pre-main/live-ap-*.jsonl` 记录 LOCK/CAP getter 核验后的 11 项模型元数据及名称抽查、其中 9 项描述符的类型/ID、偏移和长度核对；不比较运行时重定位指针。`live-flow-*.jsonl` 另核对 [AP 成片链](still-ap-flow.md) 6 段、[CP 读出及开发链](still-exposure-flow.md) 12 段原厂代码，均一致。CP 入口符合上游，处理程序符合[本项目的历史版本](still-cp-static.md)，不是上游原版。这是运行内存局部比对，不是路径执行记录；未触发曝光、读取照片或替换模块。
+真机仅经 SDB 读取，前后录像状态均为 STBY。`pilot/local/modules/precapture/research/live-ap-*.jsonl` 记录 LOCK/CAP getter 核验后的 11 项模型元数据及名称抽查、其中 9 项描述符的类型/ID、偏移和长度核对；不比较运行时重定位指针。`live-flow-*.jsonl` 另核对 [AP 成片链](still-ap-flow.md) 6 段、[CP 读出及开发链](still-exposure-flow.md) 12 段原厂代码，均一致。CP 入口符合上游，处理程序符合[本项目的历史版本](still-cp-static.md)，不是上游原版。这是运行内存局部比对，不是路径执行记录；未触发曝光、读取照片或替换模块。

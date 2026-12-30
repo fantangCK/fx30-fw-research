@@ -1,5 +1,5 @@
 #pragma once
-/* Diagnostic only; not compiled into the installed pre-capture module. */
+/* Diagnostic only: shared by the one-shot probe and opt-in trace build. */
 #include "still_ap.h"
 #include "movie_input.h"
 
@@ -10,10 +10,10 @@ static inline int tact_label(char *row,size_t n,const char *label,int result)
     int len=snprintf(row,n,"%s",label);
     return len>0 && (size_t)len<n?result:-1;
 }
-static inline int tact_point(const PilotApi *api,uintptr_t base,char *row,size_t n)
+static inline int tact_observe(const PilotApi *api,uintptr_t base,char *row,size_t n,FxMovieEvidence *e)
 {
     uint32_t k[4][2],p[2][5],s[2][6];
-    FxMovieRec rec=fx_movie_input_read(api,base,NULL);
+    FxMovieRec rec=fx_movie_input_observe(api,base,NULL,e);
     if(rec!=FX_MOVIE_STANDBY)
         return tact_label(row,n,rec==FX_MOVIE_RECORDING?"REC_BEFORE":"REC_UNKNOWN_BEFORE",-1);
     if(!fx_photo_read_pair(api,base,tact_fields,2,k[0],k[1])) return tact_label(row,n,"KEYS_READ",-1);
@@ -24,7 +24,7 @@ static inline int tact_point(const PilotApi *api,uintptr_t base,char *row,size_t
     }
     if(!fx_photo_read_pair(api,base,stat_fields,6,s[0],s[1])) return tact_label(row,n,"STATS_READ",-1);
     if(!fx_photo_read_pair(api,base,tact_fields,2,k[2],k[3])) return tact_label(row,n,"KEYS_READ_AFTER",-1);
-    rec=fx_movie_input_read(api,base,NULL);
+    rec=fx_movie_input_observe(api,base,NULL,e);
     if(rec!=FX_MOVIE_STANDBY)
         return tact_label(row,n,rec==FX_MOVIE_RECORDING?"REC_AFTER":"REC_UNKNOWN_AFTER",-1);
     for(unsigned i=0;i<4;i++)
@@ -39,4 +39,9 @@ static inline int tact_point(const PilotApi *api,uintptr_t base,char *row,size_t
                      k[0][0],k[0][1],p[0][2],p[0][3],p[0][4],p[0][1],
                      s[0][0],s[0][1],s[0][2],s[0][3],s[0][4],s[0][5]);
     return len>0 && (size_t)len<n?len:-1;
+}
+
+static inline int tact_point(const PilotApi *api,uintptr_t base,char *row,size_t n)
+{
+    return tact_observe(api,base,row,n,NULL);
 }

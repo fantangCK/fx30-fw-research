@@ -152,12 +152,14 @@ class PhotoReadTest(unittest.TestCase):
 
     def test_buffers(self):
         self.fields = list(photo.BUFFERS.values())
-        self.values = [2, 1, 0, 1, 0, 24, 10, 2, 3, 5, 1, 0, 4, 0]
+        self.values = [2, 1, 0, 1, 0, 24, 10, 2, 3, 5, 1, 0, 4, 0, 2, 1]
         with patch.object(photo, 'rec_sample', return_value={'state': 'STBY'}):
             data = self.sample(photo.buffers)
             self.assertEqual(data['state'], 'STABLE')
             self.assertEqual(data['fields']['raw_alloc'], 10)
             self.assertEqual(data['fields']['pending1'], 4)
+            self.assertEqual(data['fields']['pending_pseudo'], 2)
+            self.assertEqual(data['fields']['writing_pseudo'], 1)
             self.assertEqual(self.reads.count((0x8321efc, 4)), 2)
             self.flip = len(self.fields) + 7
             data = self.sample(photo.buffers)
@@ -213,7 +215,7 @@ class PhotoReadTest(unittest.TestCase):
                 cp.side_effect = changing
                 self.assertEqual(plan()['state'], 'UNKNOWN')
             cp.side_effect = lambda h,t,a,n: read(a,n)
-            for key in ('writing1','writing2','pending1','pending2','user_af','s2','raw_free_mp','raw_free'):
+            for key in ('writing1','writing2','pending1','pending2','pending_pseudo','writing_pseudo','user_af','s2','raw_free_mp','raw_free'):
                 cp.reset_mock()
                 fields[key] += 1
                 self.assertEqual(plan()['state'], 'UNKNOWN')

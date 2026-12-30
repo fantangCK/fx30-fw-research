@@ -64,10 +64,10 @@ MP `1f697c…98c` 收同号队列，`1f6964/68、1f69d4 → 1f4adc` 对应初始
 - `cp/cpapp-b.bin`，17,220,776 字节，VA 减 `108000`，`2877ba56332e9157bfea7610b2ac8561e6edfbea9c26ff8bafa0531f8fe3a247`。
 - `system/av-cam.bin`，13,338,064 字节，AArch64，绝对指针减 `ffffffc001000000`，`35a17d2db0131a1c2a83f29a11722b69924ea70eae801ff69d343cecddded8a3`。
 
-仓库根目录，Python + Capstone 5，参数为十六进制 `起点:长度`。脚本与 `evidence.txt` 仅保留在本地 `pilot/local/pre-release-flow/`；不依赖机身或构建产物。`tables.py` 的 PASS 只验证所列分派表及直接跳转，数据流看随后摘录；不把线性反汇编、候选交叉引用或 PASS 当运行时证据。
+仓库根目录，Python + Capstone 5，参数为十六进制 `起点:长度`。脚本与 `evidence.txt` 仅保留在本地 `pilot/local/archive/experiments/precapture/release_flow/run_001/`；不依赖机身或构建产物。`tables.py` 的 PASS 只验证所列分派表及直接跳转，数据流看随后摘录；不把线性反汇编、候选交叉引用或 PASS 当运行时证据。
 
 ```powershell
-python -B pilot/local/pre-release-flow/tables.py
-python -B pilot/local/pre-release-flow/trace.py a6907a:52 44baa4:50 43b4b8:60 a6b9bc:52 a6c638:20
-python -B pilot/local/pre-release-flow/mp.py 1f4e14:18 209f98:3c 2060b4:74 205650:3c
+python -B pilot/local/archive/experiments/precapture/release_flow/run_001/tables.py
+python -B pilot/local/archive/experiments/precapture/release_flow/run_001/trace.py a6907a:52 44baa4:50 43b4b8:60 a6b9bc:52 a6c638:20
+python -B pilot/local/archive/experiments/precapture/release_flow/run_001/mp.py 1f4e14:18 209f98:3c 2060b4:74 205650:3c
 ```

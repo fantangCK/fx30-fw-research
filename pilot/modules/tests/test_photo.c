@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#define PILOT_PHOTO_TRACE 1
 #include <assert.h>
 #include "../precapture/pilot_precapture.c"
 #include "../precapture/still_diag.h"
@@ -10,12 +11,12 @@
 static const unsigned cells[]={0x822ad98,0x8229ba0,0x83227dc,0x822aecc,0x822aeb8};
 static unsigned values[]={2,1,0,0,0},calls,fail_at,tear_at;
 static FILE *stock;
-static unsigned recording;
+static unsigned recording,slot_busy,still_busy;
 static unsigned burst_values[]={1,0,1,5,1,2};
 static const unsigned burst_cells[]={0x831ebd8,0x8321714,0x831d9fc,0x831da10,0x831edb4,0x831edc4};
 static const unsigned stat_cells[]={0x8229b80,0x8229b90,0x8321eec,0x8321f1c,0x8322414,0x8322424,
-                                    0x8321edc,0x8321efc,0x8321f0c,0x832206c,0x83220ac,0x8229b70,0x8229ecc,0x8230d3a};
-static unsigned stats[]={0,0,298,298,0,0,24,0,298,0,0,0,0,0};
+                                    0x8321edc,0x8321efc,0x8321f0c,0x832206c,0x83220ac,0x8229b70,0x8229ecc,0x8230d3a,0x8322434,0x83220bc};
+static unsigned stats[]={0,0,298,298,0,0,24,0,298,0,0,0,0,0,0,0};
 static unsigned tact_values[]={0,0};
 static const unsigned tact_cells[]={0x8362ae4,0x8362b20};
 static const unsigned rec_cells[]={0x8322c18,0x8322c28,0x8364da4,0x8364db4};
@@ -65,15 +66,16 @@ static PilotStatus read_ap(uintptr_t address,void *out,size_t size)
         assert(size==4);memcpy(out,&v,size);return PILOT_STATUS_OK;
     }
     for(unsigned i=0;i<4;i++) if(off==rec_cells[i]) {
-        unsigned v=(i<2?recording:!recording)^(calls==tear_at);
+        unsigned v=(i==0 && still_busy?2:i<2?recording:(i==2 && slot_busy?0:!recording))^(calls==tear_at);
         assert(size==4);memcpy(out,&v,size);return PILOT_STATUS_OK;
     }
     return PILOT_STATUS_RANGE;
 }
 static int cp_reads,cp_bad;
+static unsigned simulated_cont=17;
 static PilotStatus read_cycle_cp(uint64_t addr,void *out,size_t n)
 {
-    const uint32_t seq[]={33,3,0,17,0,17};
+    const uint32_t seq[]={33,3,0,simulated_cont,0,simulated_cont};
     ++cp_reads;
     if(cp_bad==cp_reads) return PILOT_STATUS_IO;
     if(addr==0x1547838 && n==sizeof seq) memcpy(out,seq,n);
@@ -94,16 +96,16 @@ static void cycle_test(void)
     PilotApi api={.struct_size=sizeof api,.abi_version=PILOT_ABI_VERSION,
                   .feature_flags=PILOT_FEATURE_APPFW_MEMORY|PILOT_FEATURE_CP_MEMORY,.memory_read=read_ap,.cp_mem=&cp};
     char row[192];
-    assert(cycle_point(&api,BASE,0,row,sizeof row)>0 && !strcmp(row,"33 3 17 17 123 0 0 0 0"));
+    assert(cycle_point(&api,BASE,0,row,sizeof row,0)>0 && !strcmp(row,"33 3 17 17 123 0 0 0 0"));
     int reads=cp_reads;
     for(int i=1;i<=reads;i++) {
-        cp_reads=0;cp_bad=i;assert(cycle_point(&api,BASE,0,row,sizeof row)<0);
-        cp_reads=0;cp_bad=-i;assert(!cycle_point(&api,BASE,0,row,sizeof row));
+        cp_reads=0;cp_bad=i;assert(cycle_point(&api,BASE,0,row,sizeof row,0)<0);
+        cp_reads=0;cp_bad=-i;assert(!cycle_point(&api,BASE,0,row,sizeof row,0));
     }
     cp_reads=cp_bad=0;
-    assert(!cycle_point(&api,BASE,FX_PRE_S1,row,sizeof row));
-    recording=1;assert(cycle_point(&api,BASE,0,row,sizeof row)<0);recording=0;
-    assert(cycle_point(&api,BASE,0,row,2)<0);
+    assert(!cycle_point(&api,BASE,FX_PRE_S1,row,sizeof row,0));
+    recording=1;assert(cycle_point(&api,BASE,0,row,sizeof row,0)<0);recording=0;
+    assert(cycle_point(&api,BASE,0,row,2,0)<0);
     api.cp_mem=NULL;assert(!cycle_verified(&api));
     api.cp_mem=&cp;
     if(getenv("PILOT_PHOTO_STOCK_CP")) {
@@ -146,9 +148,9 @@ static void ap_test(void)
         burst_values[i]^=1;assert(!fx_photo_hi_plus(&api,BASE));burst_values[i]^=1;
     }
     FxPhotoLedger ledger;
-    calls=0;assert(fx_photo_quiet(&api,BASE,&ledger) && calls==36);
+    calls=0;assert(fx_photo_quiet(&api,BASE,&ledger) && calls==42);
     assert(ledger.capacity==24 && ledger.alloc==298 && ledger.cp==0 && ledger.mp==298);
-    for(unsigned i=1;i<=36;i++) {
+    for(unsigned i=1;i<=42;i++) {
         calls=0;fail_at=i;assert(!fx_photo_quiet(&api,BASE,&ledger));fail_at=0;
         calls=0;tear_at=i;assert(!fx_photo_quiet(&api,BASE,&ledger));tear_at=0;
     }
@@ -319,6 +321,137 @@ static PilotStatus read_stage(uint64_t a,void *dst,size_t n)
     }
     memcpy(dst,data,n);return PILOT_STATUS_OK;
 }
+/* Fixed metadata region only. No buffer addresses from the reads are followed. */
+static unsigned dmm_reads,dmm_fail,dmm_change,dmm_bad_root,trace_stage,trace_change;
+static PilotStatus read_trace(uint64_t a,void *dst,size_t n)
+{
+    if(a==0x1594018 || (a>=0x1da2d78 && a<0x1db2d38)) {
+        if(++dmm_reads==dmm_fail) return PILOT_STATUS_IO;
+        if(a==0x1594018) {
+            assert(n==4);memcpy(dst,&(uint32_t){0x1da2d78+dmm_bad_root},4);
+        } else {
+            assert(n<=4096 && n%64==0 && a+n<=0x1db2d38);
+            memset(dst,0,n);
+            if(a==0x1da2d78 || a+n==0x1db2d38) {
+                uint32_t hdr[]={0x50505,42,0x07020100,0x10004};
+                if(dmm_change && dmm_reads>18) hdr[1]++;
+                memcpy((char *)dst+(a==0x1da2d78?0:n-64),hdr,16);
+                hdr[0]=0x1234;memcpy((char *)dst+64,hdr,16); /* unrelated */
+                hdr[0]=0x50504;hdr[3]=0;memcpy((char *)dst+128,hdr,16); /* stale */
+            }
+        }
+        return PILOT_STATUS_OK;
+    }
+    if(n==48 && (a==0x1550d8c || a==0x1550dbc || a==0x1550e4c)) {
+        uint32_t v[12]={0};v[11]=1;
+        if(a==0x1550dbc) { v[3]=2;v[7]=1;v[11]=trace_stage; if(trace_change && ++trace_change>2) v[3]++; }
+        memcpy(dst,v,n);return PILOT_STATUS_OK;
+    }
+    return read_cycle_cp(a,dst,n);
+}
+static void trace_test(void)
+{
+    PilotCpMemApi cp={.struct_size=sizeof cp,.read=read_trace};
+    PilotApi api={.struct_size=sizeof api,.abi_version=PILOT_ABI_VERSION,
+                  .feature_flags=PILOT_FEATURE_APPFW_MEMORY|PILOT_FEATURE_CP_MEMORY,.memory_read=read_ap,.cp_mem=&cp};
+    cp_bad=cp_reads=0;
+    char row[256];trace_stage=1;
+    assert(cycle_point(&api,BASE,0,row,sizeof row,1)>0);
+    assert(strstr(row," 0/0/0 2/1/0 0/0/0")); /* linked, zero occupancy */
+    trace_stage=257;assert(cycle_point(&api,BASE,0,row,sizeof row,1)>0 && strstr(row," 2/1/1 "));
+    trace_change=1;assert(!cycle_point(&api,BASE,0,row,sizeof row,1));trace_change=0;
+    trace_stage=2;assert(cycle_point(&api,BASE,0,row,sizeof row,1)<0);trace_stage=1;
+    assert(cycle_point(&api,BASE,0,row,5,1)<0);
+    assert(!cycle_point(&api,BASE,FX_PRE_S1,row,sizeof row,1));
+    cp_reads=0;cp_bad=2;assert(cycle_point(&api,BASE,0,row,sizeof row,1)<0);cp_bad=0;
+    DmmSnapshot snap;
+    assert(dmm_snapshot(&cp,&snap) && snap.count==2 && snap.unit[0].index==0 && snap.unit[1].index==1022);
+    unsigned reads=dmm_reads;
+    for(dmm_fail=1;dmm_fail<=reads;dmm_fail++) {
+        dmm_reads=0;assert(!dmm_snapshot(&cp,&snap) && dmm_reads==dmm_fail);
+    }
+    dmm_reads=dmm_fail=0;dmm_bad_root=4;assert(!dmm_snapshot(&cp,&snap) && dmm_reads==1);
+    dmm_reads=dmm_bad_root=0;dmm_change=1;assert(!dmm_snapshot(&cp,&snap));dmm_change=0;
+}
+static char trace_output[65536],summary[769];
+static PilotStatus append_log(const PilotFileApi *file,const char *name,const void *data,size_t len)
+{
+    assert(file && !strcmp(name,"burst.log") && len<sizeof trace_output);
+    assert(!tact_values[0] && !tact_values[1] && !stats[9] && !stats[10] && !stats[14] && !stats[15]);
+    memcpy(trace_output,data,len);trace_output[len]=0;
+    return PILOT_STATUS_OK;
+}
+static PilotStatus summary_log(const char *text)
+{
+    assert(strlen(text)<sizeof summary);strcpy(summary,text);return PILOT_STATUS_OK;
+}
+static void card_trace_test(void)
+{
+    PilotCpMemApi cp={.struct_size=sizeof cp,.read=read_trace};
+    PilotFileApi file={.struct_size=sizeof file,.append_bytes=append_log};
+    PilotLogApi log={.print=summary_log};
+    PilotApi api={.struct_size=sizeof api,.abi_version=PILOT_ABI_VERSION,.file=&file,.log=&log,
+        .feature_flags=PILOT_FEATURE_APPFW_MEMORY|PILOT_FEATURE_CP_MEMORY|PILOT_FEATURE_LOG|PILOT_FEATURE_MODULE_FILES,
+        .memory_read=read_ap,.cp_mem=&cp};
+    CardTrace t={0};
+    cp_bad=cp_reads=0;trace_stage=1;
+#define SAMPLE(us) card_sample(&t,&api,BASE,(us))
+    SAMPLE(1000000);assert(!t.begin && !cp_reads);
+    tact_values[0]=1;simulated_cont=0;SAMPLE(1100000);
+    tact_values[1]=1; /* CAP before is_s2_on */
+    for(unsigned i=1;i<=13;i++) {
+        simulated_cont=i;stats[2]+=2;stats[9]=1;
+        SAMPLE(1100000+i*92000);assert(!*trace_output && !*summary);
+    }
+    tact_values[0]=tact_values[1]=0;for(unsigned i=2400000;i<3600000;i+=100000) SAMPLE(i);
+    assert(!*trace_output && !*summary);
+    stats[9]=0;stats[8]=stats[3]=stats[2];stats[14]=2;stats[15]=1;
+    simulated_cont=99; /* stale/other counter after release must not replace the full-press sample */
+    for(unsigned i=3600000;i<4400000;i+=100000) SAMPLE(i);
+    assert(!*trace_output && !*summary);
+    stats[14]=stats[15]=0;
+    for(unsigned i=4400000;i<=5100000;i+=100000) SAMPLE(i);
+    assert(strstr(trace_output,"P 2500000 2 1") && strstr(summary,"lastFull=33/13/13"));
+    assert(strstr(trace_output,"HALF") && strstr(trace_output,"FULL") && strstr(trace_output,"RELEASE"));
+    assert(strstr(trace_output," 48 33 3 13 13 ") && strstr(trace_output," 0/0/0 2/1/0 0/0/0 "));
+    assert(strstr(summary,"full=1") && strstr(summary,"Bfull=13 ") && strstr(summary,"ContCnt=99 ExpCnt=99") && strstr(summary,"detail=0"));
+    *trace_output=*summary=0;cp_bad=1;cp_reads=0;
+    tact_values[1]=1;SAMPLE(5120000);
+    tact_values[1]=0;for(unsigned i=5200000;i<=6100000;i+=100000) SAMPLE(i);
+    assert(strstr(trace_output,"FULL") && strstr(trace_output,"CP_UNVERIFIED") && strstr(summary,"full=1"));
+    *trace_output=*summary=0;cp_bad=0;cp_reads=0;burst_values[1]=1;
+    tact_values[0]=1;SAMPLE(6200000);
+    tact_values[0]=0;for(unsigned i=6300000;i<=7300000;i+=100000) SAMPLE(i);
+    assert(!cp_reads && strstr(summary,"full=0") && !strstr(trace_output,"FULL"));
+    *trace_output=*summary=0;burst_values[1]=0;trace_change=1;simulated_cont=17;
+    tact_values[1]=1;SAMPLE(7400000);trace_change=0;tact_values[1]=0;
+    for(unsigned i=7500000;i<=8300000;i+=100000) SAMPLE(i);
+    assert(strstr(trace_output,"Q 0 32 33 17 17") && strstr(trace_output,"GAP_B 0 GAP_CYCLE"));
+    assert(strstr(summary,"Bfull=0 ") && strstr(summary,"Qfull=1 "));
+    /* Long media disagreement: preserve all six CAP edges and a verified
+     * idle tail without treating even one unsynced sample as a CP permit. */
+    *trace_output=*summary=0;cp_reads=0;slot_busy=1;
+    for(unsigned i=0;i<600;i++) {
+        tact_values[1]=(i%100)<32;
+        stats[2]=298+(i/5)*2;stats[3]=stats[2]-2;stats[9]=1;
+        SAMPLE(9000000+i*50000);
+    }
+    assert(!cp_reads && !*trace_output && !*summary && t.used<12000);
+    slot_busy=stats[9]=0;stats[3]=stats[8]=stats[2];
+    for(unsigned i=0;i<=6;i++) SAMPLE(39000000+i*100000);
+    assert(strstr(trace_output,"v=4") && strstr(trace_output,"REC 0 AP_BEFORE MEDIA 8 0 0 0 1 0 0 0 1"));
+    assert(strstr(trace_output,"UNSYNC 0 298 296 0 0 1 0 0 0"));
+    assert(strstr(trace_output,"DRAIN 30600000 30000000 24 536 0 536"));
+    assert(strstr(summary,"full=6 ") && strstr(summary,"Bfull=0 ") && strstr(summary,"dropped=0 "));
+    stats[2]=stats[3]=stats[8]=298;
+    *trace_output=*summary=0;
+    tact_values[0]=1;SAMPLE(41000000);
+    still_busy=tact_values[1]=1;SAMPLE(41100000);SAMPLE(41200000);
+    assert(strstr(t.data,"X 100000 33 17 17") && !strstr(t.data,"X 200000"));
+    assert(!t.full_points && !t.partial_full && !t.quiet);
+    still_busy=tact_values[0]=tact_values[1]=0;
+#undef SAMPLE
+}
 static void stage_test(void)
 {
     static const PilotCpMemApi cp={.struct_size=sizeof cp,.read=read_stage};
@@ -369,7 +502,7 @@ static void boundary_test(void)
     options[0].value=1;change(options,NULL);
 #define POLL(keys) (cp_s1=tact_values[0]=!!((keys)&FX_PRE_S1), \
     pilot_precapture_raw_sample_v1(id,&profile,&pool,FX_PRE_REQUIRED|(keys),++now,&b))
-    for(unsigned i=2;i<14;i++) {
+    for(unsigned i=2;i<16;i++) {
         assert(POLL(0)==FX_PRE_IDLE);
         stats[i]^=1;
         assert(POLL(FX_PRE_S1)==FX_PRE_REJECTED && !b.ticket && !raw.owner);
@@ -416,7 +549,7 @@ static void boundary_test(void)
     assert(pilot_precapture_raw_finish_v1(id,b.ticket,pair,2,++now));
     assert(!pilot_precapture_raw_drain_v1(id));
     stats[5]=values[3]=0;
-    for(unsigned i=11;i<=13;i++) {
+    for(unsigned i=11;i<=15;i++) {
         stats[i]=1;
         unsigned idle=io_count[FX_RAW_IDLE];
         assert(!pilot_precapture_raw_drain_v1(id) && io_count[FX_RAW_IDLE]==idle);
@@ -425,7 +558,7 @@ static void boundary_test(void)
     assert(pilot_precapture_raw_drain_v1(id));
     assert(io_count[FX_RAW_SUBMIT]==1 && io_count[FX_RAW_ABORT]==1);
     /* Pre-S2 native retention may own RAW, not have submitted card writes. */
-    const unsigned media[]={4,5,9,10,11,12,13};
+    const unsigned media[]={4,5,9,10,11,12,13,14,15};
     for(unsigned i=0;i<sizeof media/sizeof *media;i++) {
         assert(POLL(0)==FX_PRE_IDLE && POLL(FX_PRE_S1)==FX_PRE_ARMED);
         stats[2]+=2;
@@ -554,7 +687,8 @@ int main(int argc,char **argv)
     alarm(15);
     const char *path=getenv("PILOT_PHOTO_STOCK_ELF");
     if(path) { stock=fopen(path,"rb");assert(stock); }
-    cycle_test();calls=0;ap_test();interlock_test();stage_test();boundary_test();
+    cycle_test();trace_test();if(getenv("PILOT_PHOTO_STOCK_CP")) card_trace_test();
+    calls=0;ap_test();interlock_test();stage_test();boundary_test();
     puts("OK: photo AP field widths, getter fingerprints, double reads, shutter and RAW start/drain veto");
     assert(argc==1 || argc==7);
     if(argc==7) jpeg_test(argv+1,argv[4],atoi(argv[5]),atoi(argv[6]));

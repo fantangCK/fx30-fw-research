@@ -85,10 +85,12 @@ static pthread_cond_t wake=PTHREAD_COND_INITIALIZER;
 static int stopping;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 /* Preserve the original four indices even for native sessions. */
-static const char *const durations[]={"1 s","2 s","3 s","5 s","0.1 s","0.2 s","0.3 s","0.5 s","0.8 s","5 frames","10 frames"};
-static const unsigned duration_ms[]={1000,2000,3000,5000,100,200,300,500,800,0,0};
+static const char *const durations[]={"1 s","2 s","3 s","5 s","0.1 s","0.2 s","0.3 s","0.5 s","0.8 s","5 frames","10 frames","1 frame","3 frames"};
+static const unsigned duration_ms[]={1000,2000,3000,5000,100,200,300,500,800,0,0,0,0};
+static const unsigned frame_limits[]={[9]=5,[10]=10,[11]=1,[12]=3};
 enum { RAW_CHOICES=sizeof durations/sizeof *durations };
 _Static_assert(RAW_CHOICES==sizeof duration_ms/sizeof *duration_ms,"duration choices");
+_Static_assert(RAW_CHOICES==sizeof frame_limits/sizeof *frame_limits,"frame choices");
 _Static_assert(SLOTS==sizeof ((FxRawBatch *)0)->frames/sizeof(FxRawExposure),"RAW batch capacity");
 static void change(PilotUiOption *,void *);
 static PilotUiOption options[]={
@@ -155,7 +157,7 @@ static void change(PilotUiOption *o,void *unused)
     } else if(o==options+1) {
         if(o->value<0 || o->value>=(levels==LEVEL_RAW?RAW_CHOICES:4)) o->value=1;
         window=duration_ms[o->value]*1000u;
-        raw.limit=o->value==9?5:o->value==10?10:0;
+        raw.limit=frame_limits[o->value];
         cancel();
     }
     if(raw.owner && !armed && !writing) {
@@ -535,10 +537,18 @@ int pilot_precapture_status_v1(FxPreStatus *out)
 }
 #include "still_raw.inc"
 
+#ifdef PILOT_PHOTO_TRACE
+#include "still_card_trace.inc"
+#endif
+
 FX_PUBLIC PilotStatus pilot_module_init(const PilotApi *api)
 {
     if(!api || api->abi_version<PILOT_ABI_VERSION || api->struct_size<sizeof *api) return PILOT_STATUS_INVALID_ARGUMENT;
     camera=*api;
     appfw_base=fx_photo_appfw_base();
-    return pilot_ui_register_options("pilot_precapture.so",options,3);
+    PilotStatus rc=pilot_ui_register_options("pilot_precapture.so",options,3);
+#ifdef PILOT_PHOTO_TRACE
+    if(rc==PILOT_STATUS_OK) card_trace_start();
+#endif
+    return rc;
 }

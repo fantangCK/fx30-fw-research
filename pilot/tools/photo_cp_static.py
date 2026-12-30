@@ -36,17 +36,24 @@ CALLS = {
     'capture plan': [(0xa75da6, 0x821302), (0xa75dcc, 0xa63cd0), (0x427f3c, 0xa63dba),
                      (0x427fa2, 0xa63752), (0xa63774, 0x429b98), (0xa63a98, 0x429b98),
                      (0xa63aa0, 0xa64592), (0x46db0e, 0xa63cd0)],
+    'RAW selector': [(0xa62450, 0xa618ce), (0xa62436, 0x4245c0), (0xa62e42, 0x4271b4),
+                     (0x42720c, 0xa6da2c), (0x427274, 0x42c650), (0x427282, 0x42c6a4),
+                     (0x42729c, 0xa6ac1c), (0x42ad74, 0x42c404), (0xa64af8, 0x42c404)],
     'RAW accounting': [(0x464222, 0x42aad0), (0x42ab28, 0x42ab6c), (0xa62e94, 0x42ab6c),
-                       (0x43b510, 0x42ab6c), (0x42abc6, 0x461238)],
+                       (0x43b510, 0x42ab6c), (0x42abc6, 0x461238), (0x42ab08, 0xa6ff04),
+                       (0xa6ff28, 0x4b6680)],
     'capture IDs': [(0xa623f6, 0x428604), (0xa6246e, 0x6e1a82), (0x6e1cfe, 0x6f16be),
                     (0x4586d4, 0x6e1d18), (0xa6c338, 0x6e3b6e), (0x6e1f86, 0x238d04),
                     (0x6e3de0, 0x238d04)],
     'buffer requests': [(0xa62c38, 0xa64cb2), (0xa64d34, 0xa65606), (0xa65632, 0xa658cc),
                         (0x4275ae, 0xa64d5c), (0x427604, 0x457f18), (0x42763c, 0xa64dae),
-                        (0xa64e2e, 0xa657a4), (0xa657e0, 0xa65998)],
+                        (0xa64e2e, 0xa657a4), (0xa657e0, 0xa65998), (0xa6567a, 0xa658cc),
+                        (0x42c19a, 0x42c280), (0x42c492, 0x42c4dc)],
     'RAW allocation': [(0x449d24, 0xa62dc4), (0xa62e5e, 0x42aef4), (0x42af3e, 0x42b4e4),
                        (0x42afd0, 0x457f18), (0x42b746, 0x4b46d8), (0x42ba7c, 0xa6fdfa),
                        (0x42bbea, 0xa6fdfa), (0x42827e, 0x42994c), (0x429778, 0xa73df2)],
+    'development buffers': [(0x43a2ba, 0xa6e4f0), (0x43a2ee, 0xa6e940), (0x43a324, 0x457f18),
+                            (0x43a39a, 0xa6ff4c), (0x43a3be, 0xa6ff4c), (0x43abb2, 0x43cc00)],
     'share and cleanup': [(0x4462ba, 0xa72db8), (0x44bbc8, 0xa72db8), (0xa72df2, 0xa6fdb4),
                           (0xa6fdde, 0x4b4be4), (0x446438, 0xa72e84), (0x44bd70, 0xa72e84),
                           (0xa72c60, 0xa6fdfa), (0x427880, 0xa6fdfa), (0xa6fe18, 0x4b4e44),
@@ -154,6 +161,14 @@ def audit(data):
         require(reply not in starts or (req == reply and req not in prep), 'unexpected start reply')
     require(all(dest(0x429bac, i, 1) == 0x429bce and dest(0x428686, i, 2) == 0x4286ca
                 for i in (0, 1, 2)) and dest(0x4369f8, 1, 1) == 0x436a02, 'mode 1 dispatch')
+    # This case still checks ExposureMax before selecting BurstCap.
+    require(immediate(0x427216, ('cmp',)) == 33 and
+            {i for i in range(34) if dest(0x427220, i, 1) == 0x427242} == {1, 2, 19, 26, 31, 32, 33},
+            'RAW type: modes with an ExposureMax branch')
+    # Per-branch allocation loop in DevIPParallel_Base, not a pool size.
+    for site, values in ((0x43a2fc, (0x5056e,) + (0x50505,)*5), (0x43a30e, (2, 4, 4, 4, 4, 4))):
+        table = ((site+4) & ~3) + immediate(site, ('addw',))
+        require(struct.unpack_from('<6I', data, table-BASE) == values, 'development buffer table')
     # Reconstruct selected step tables from their TBB branches, not linear
     # disassembly. These are dispatch orders, not an inter-task event clock.
     def steps(fn):

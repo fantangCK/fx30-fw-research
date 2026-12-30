@@ -38,7 +38,7 @@ static inline int fx_still_plan(const FxStillProfile *p, const FxStillPool *pool
             return 0;
         requested = (window_ms * 11u + 999u) / 1000u;
     } else {
-        if (frame_limit != 5 && frame_limit != 10)
+        if (frame_limit != 1 && frame_limit != 3 && frame_limit != 5 && frame_limit != 10)
             return 0;
         requested = frame_limit;
     }

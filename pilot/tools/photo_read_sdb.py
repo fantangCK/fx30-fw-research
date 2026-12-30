@@ -52,6 +52,8 @@ BUFFERS = {
     'writing2': (0x293BF94, 0x83220AC, 4, bytes.fromhex('20c702b0000015910004449100b02d91c0035fd6')),
     'pending1': (0x293C82C, 0x8322414, 4, bytes.fromhex('20c70290000015910004449100503b91c0035fd6')),
     'pending2': (0x293C854, 0x8322424, 4, bytes.fromhex('20c70290000015910004449100903b91c0035fd6')),
+    'pending_pseudo': (0x293C87C, 0x8322434, 4, bytes.fromhex('20c70290000015910004449100d03b91c0035fd6')),
+    'writing_pseudo': (0x293BFBC, 0x83220BC, 4, bytes.fromhex('20c702b0000015910004449100f02d91c0035fd6')),
 }
 
 
@@ -112,7 +114,7 @@ def buffers(host, token):
     fields = dict(zip(BUFFERS, data['first']))
     if (rec_sample(host, token)['state'] != 'STBY' or data['first'] != data['second'] or
             fields['speed'] > 3 or fields['drive'] > 16 or
-            any(fields[k] > 1 for k in ('user_af', 's2', 'writing1', 'writing2'))):
+            any(fields[k] > 1 for k in ('user_af', 's2', 'writing1', 'writing2', 'writing_pseudo'))):
         return dict(data, state='UNKNOWN')
     if fields['mode'] != 2 or fields['drive'] != 1:
         return dict(data, state='NOT_CONTINUOUS')
@@ -192,7 +194,8 @@ def capture_plan(host, token):
         if snap['state'] != 'STABLE':
             return None
         f = snap['fields']
-        if (any(f[k] for k in ('speed', 'user_af', 's2', 'writing1', 'writing2', 'pending1', 'pending2'))
+        if (any(f[k] for k in ('speed', 'user_af', 's2', 'writing1', 'writing2', 'pending1', 'pending2',
+                               'pending_pseudo', 'writing_pseudo'))
                 or not 0 < f['raw_max'] <= 4 * 65535 or f['raw_max'] % 4
                 or f['raw_alloc'] != f['raw_free'] or f['raw_free_cp'] + f['raw_free_mp'] != f['raw_free']):
             return None

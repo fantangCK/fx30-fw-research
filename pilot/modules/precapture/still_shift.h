@@ -18,11 +18,11 @@ typedef struct {
     uint64_t session;
     FxShiftLease offer; /* private snapshot for synchronous HOLD only */
     unsigned offering,reading;
-    uint64_t ticket,last_ticket,last_us;
+    uint64_t ticket,last_ticket,last_us,offer_us;
     uint32_t sequence,numbered,returned,entries;
     uint32_t first,selected,post_start; /* original ContID ranges, never rewritten */
     unsigned phase,limit,held,flight;
-    struct { FxShiftLease lease; unsigned state,pending; } slots[FX_SHIFT_SLOTS];
+    struct { FxShiftLease lease; uint64_t accepted_us; unsigned state,pending; } slots[FX_SHIFT_SLOTS];
 } FxShift;
 
 /* One serialized owner, initially zeroed. No LV or multiple producers.
@@ -66,7 +66,7 @@ static inline int fx_shift_offer(FxShift *q,uint64_t ticket,const FxShiftLease *
 {
     if(!q || !q->session || !ticket || ticket!=q->ticket || !lease || q->offering || reading>1) return 0;
     uint32_t before=q->numbered;
-    q->offer=*lease;q->reading=reading;q->offering=1;
+    q->offer=*lease;q->offer_us=delivered;q->reading=reading;q->offering=1;
     if(reading) pilot_precapture_native_exposed_v1(q->session,ticket,&q->offer.frame,q->offer.us,delivered);
     else pilot_precapture_native_frame_v1(q->session,ticket,&q->offer.frame,q->offer.us,delivered);
     q->offering=0;
@@ -78,7 +78,8 @@ static inline int fx_shift_ready(FxShift *q,uint64_t ticket,const FxShiftLease *
 {
     if(!q || !q->session || !ticket || ticket!=q->ticket || !lease || delivered<lease->us) return 0;
     for(unsigned i=0;i<q->capacity;i++) {
-        if(!q->slots[i].pending || !fx_shift_same(&q->slots[i].lease,lease)) continue;
+        if(!q->slots[i].pending || delivered<q->slots[i].accepted_us ||
+           !fx_shift_same(&q->slots[i].lease,lease)) continue;
         q->slots[i].pending=0;
         if(q->slots[i].state==FX_SHIFT_RELEASE) return 1;
         return pilot_precapture_native_ready_v1(q->session,ticket,&lease->frame,delivered);
