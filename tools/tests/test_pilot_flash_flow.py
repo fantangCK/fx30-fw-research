@@ -43,12 +43,24 @@ class MenuWorkflowTests(unittest.TestCase):
         steps = fx30.PILOT_FLASH_STEPS
         self.assertEqual({k for k,v in steps.items() if v['write']}, pf.WRITE_ACTIONS - {'ap-purge'})
         self.assertEqual({k for k,v in steps.items() if v['camera']}, pf.CAMERA_ACTIONS - {'ap-purge'})
-        for name in ('doctor', 'plan', 'map-check', 'dso-check', 'dso-build', 'dso-use-local'):
+        for name in ('doctor', 'plan', 'snapshot-check', 'map-check', 'dso-check', 'dso-build', 'dso-use-local'):
             self.assertFalse(steps[name]['camera'])
         self.assertIn('≥5 秒', steps['ap-install']['notice'])
         self.assertIn('拔电池 ≥10 秒', steps['cp-install']['notice'])
         for field in ('RESULT=OK', 'cp_magic=0x4d44', 'cp_ro=0', 'wbi_status=clear'):
             self.assertIn(field, steps['cp-writer-check']['notice'])
+
+    def test_snapshot_missing_is_read_only_and_checks_every_component(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'local'
+            with (patch.object(pf.paths, 'LOCAL_ROOT', root), patch('builtins.print') as output,
+                  patch.object(pf, 'run_camera_action') as camera):
+                self.assertEqual(pf.cmd_snapshot_check(), 1)
+                camera.assert_not_called()
+                self.assertFalse(root.exists())
+                for label in ('AP', 'CP', 'SDB'):
+                    self.assertTrue(any(str(c.args[0]).startswith('[FAIL] ' + label + ':')
+                                        for c in output.call_args_list))
 
     def test_wizard_requires_machine_checked_states_and_stops_before_cp(self):
         calls = []

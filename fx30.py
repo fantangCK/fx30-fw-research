@@ -641,6 +641,13 @@ PILOT_FLASH_ITEMS = [
         "notice": '写固件。',
         "sub": "wbi-restore", "camera": True, "write": True,
     },
+    {
+        "group": '离线对照',
+        "command": "Snapshot: AP / CP / SDB",
+        "description": '对照 FX30 6.01 本地机身快照、上游 AP/CP 目标和 SDB 无线库。',
+        "notice": '只读历史文件，不连接相机。项目 CP 与上游不匹配不代表损坏，不能据此刷写或修复。',
+        "sub": "snapshot-check", "camera": False, "write": False,
+    },
 ]
 
 PILOT_FLASH_STEPS = {item["sub"]: item for item in PILOT_FLASH_ITEMS if "sub" in item}
