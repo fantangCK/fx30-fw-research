@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ProjectFx30Ramfx"
+rootProject.name = "FX30Installer"
 include(":app")

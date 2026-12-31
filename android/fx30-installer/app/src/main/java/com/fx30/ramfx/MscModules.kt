@@ -1,0 +1,165 @@
+package com.fx30.ramfx
+
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract as Docs
+import android.provider.DocumentsContract.Document as Doc
+import java.io.ByteArrayOutputStream
+
+/** Uses only the user-selected removable card via SAF. No Service Mode or block writes. */
+class MscModules(private val context: Context, private val tree: Uri, private val log: (String) -> Unit) {
+    private val resolver = context.contentResolver
+    private val volume = Docs.getTreeDocumentId(tree).substringBefore(':')
+    private val root = Docs.buildDocumentUriUsingTree(tree, Docs.getTreeDocumentId(tree))
+    private data class Entry(val uri: Uri, val directory: Boolean)
+    companion object {
+        fun mountedCards(context: Context) = context.getSystemService(StorageManager::class.java)
+            .storageVolumes.filter { it.isRemovable && !it.isPrimary && !it.isEmulated && !it.uuid.isNullOrBlank() }
+    }
+
+    private fun requireMounted() {
+        require(tree.authority == "com.android.externalstorage.documents" &&
+            Docs.getTreeDocumentId(tree) == "$volume:" && volume.isNotBlank()) {
+            I18n.t("请选择读卡器内 SD 卡的根目录", "Select the SD card root in the reader")
+        }
+        val card = mountedCards(context).singleOrNull { volume.equals(it.uuid, true) }
+        check(card?.state == Environment.MEDIA_MOUNTED) {
+            I18n.t("所选 SD 卡未挂载、只读或卷标识冲突，请重新选卡", "Selected card unavailable, read-only or ambiguous. Select it again.")
+        }
+    }
+
+    private fun children(parent: Uri): Map<String, Entry> {
+        val uri = Docs.buildChildDocumentsUriUsingTree(tree, Docs.getDocumentId(parent))
+        val result = linkedMapOf<String,Entry>()
+        val columns = arrayOf(Doc.COLUMN_DOCUMENT_ID, Doc.COLUMN_DISPLAY_NAME, Doc.COLUMN_MIME_TYPE)
+        requireNotNull(resolver.query(uri, columns, null, null, null)).use { rows ->
+            check(!rows.extras.getBoolean(Docs.EXTRA_LOADING) && !rows.extras.containsKey(Docs.EXTRA_ERROR))
+            while (rows.moveToNext()) {
+                val name = rows.getString(1)
+                require(name.isNotBlank() && name !in setOf(".","..") && '/' !in name && '\\' !in name)
+                val id = rows.getString(0)
+                require(id == Docs.getDocumentId(parent).trimEnd('/') + (if (parent == root) "" else "/") + name) { "Unexpected document ID: $id" }
+                require(result.put(name, Entry(Docs.buildDocumentUriUsingTree(tree,id), rows.getString(2) == Doc.MIME_TYPE_DIR)) == null)
+            }
+        }
+        return result
+    }
+
+    private fun card(): Entry? {
+        requireMounted()
+        val entries = children(root)
+        require(entries.any { it.key.equals("DCIM", true) && it.value.directory }) { "未找到 DCIM，请选择已在相机内格式化的卡根目录" }
+        require(entries.keys.none { it.startsWith("fx30_stage_",true) }) { "存在未完成的暂存目录，请先检查并保留备份" }
+        val matches = entries.filterKeys { it.equals("pilot", true) }
+        require(matches.isEmpty() || matches.keys == setOf("pilot") && matches.getValue("pilot").directory) { "Unexpected pilot entry" }
+        return entries["pilot"]
+    }
+
+    private fun snapshot(folder: Uri): Map<String,ByteArray> {
+        val files = linkedMapOf<String,ByteArray>()
+        var remaining = 16 * 1024 * 1024
+        var count = 0
+        fun walk(parent: Uri, prefix: String, depth: Int) {
+            require(depth <= 8)
+            for ((name, entry) in children(parent)) {
+                require(++count <= 512) { "Too many files; use desktop backup" }
+                val path = prefix + name
+                if (entry.directory) walk(entry.uri, "$path/", depth + 1) else {
+                    val out = ByteArrayOutputStream()
+                    requireNotNull(resolver.openInputStream(entry.uri)).use { source ->
+                        val buffer = ByteArray(32768)
+                        while (true) {
+                            val n = source.read(buffer)
+                            if (n < 0) break
+                            remaining -= n
+                            require(remaining >= 0) { "pilot/ > 16 MiB; use desktop backup" }
+                            out.write(buffer,0,n)
+                        }
+                    }
+                    files[path] = out.toByteArray()
+                }
+            }
+        }
+        walk(folder,"",0)
+        return files
+    }
+
+    private fun create(parent: Uri, name: String, directory: Boolean): Uri {
+        val uri = requireNotNull(Docs.createDocument(resolver,parent,if (directory) Doc.MIME_TYPE_DIR else "application/octet-stream",name))
+        check(Docs.getDocumentId(uri) == Docs.getDocumentId(parent) + (if (parent == root) "" else "/") + name) { "Unexpected filename: $uri" }
+        return uri
+    }
+    private fun rename(uri: Uri, name: String): Uri {
+        requireMounted()
+        val renamed = requireNotNull(Docs.renameDocument(resolver,uri,name))
+        check(Docs.getDocumentId(renamed) == "$volume:$name") { "Unexpected rename: $renamed" }
+        return renamed
+    }
+    private fun verify(uri: Uri, expected: Map<String,ByteArray>) {
+        val actual = snapshot(uri)
+        check(expected.keys == actual.keys && expected.all { (k,v) -> v.contentEquals(actual[k]) }) { "SD readback mismatch" }
+    }
+    private var before: Map<String,ByteArray>? = null
+    private var existing: Entry? = null
+    private lateinit var target: Map<String,ByteArray>
+    fun inspect(): String {
+        requireMounted()
+        val pack = context.assets.open("modules/fx30-modules.zip").use { ModulePack.unpack(it.readBytes()) }
+        existing = card()
+        val old = existing?.let { snapshot(it.uri) }.orEmpty()
+        target = ModulePack.merge(pack, old)
+        require(target.size + target.keys.flatMap { path ->
+            path.indices.filter { path[it] == '/' }.map { path.take(it) }
+        }.distinct().size <= 512) { "Too many files; use desktop backup" }
+        require(target.values.sumOf { it.size.toLong() } <= 16L * 1024 * 1024)
+        before = old
+        return "SD · $volume:/pilot/\nFX30 6.01 · 14 modules + SDB (off)\n" +
+            if (existing == null) I18n.t("新建模块目录", "New installation") else I18n.t("保留配置，旧目录改名备份", "Preserve settings and rename the old directory as backup")
+    }
+    fun deploy() {
+        val old = requireNotNull(before)
+        check(card() == existing)
+        existing?.let { verify(it.uri, old) }
+        if (old.keys == target.keys && old.all { (k,v) -> v.contentEquals(target[k]) }) { log("[OK] 已是当前模块包，未写入"); return }
+        val stamp = System.currentTimeMillis()
+        val stageName = "fx30_stage_$stamp"
+        val backupName = "fx30_backup_$stamp"
+        log("SD: $volume:/$stageName")
+        check(children(root).keys.none { it.equals(backupName, true) || it.equals(stageName, true) })
+        requireMounted()
+        val stage = create(root,stageName,true)
+        val dirs = mutableMapOf("" to stage)
+        for ((path,data) in target.entries.sortedBy { it.key == "modules.json" }) {
+            requireMounted()
+            var parent = stage
+            var prefix = ""
+            for (part in path.split('/').dropLast(1)) {
+                prefix += "/$part"
+                parent = dirs.getOrPut(prefix) { create(parent,part,true) }
+            }
+            val uri = create(parent,path.substringAfterLast('/'),false)
+            requireNotNull(resolver.openOutputStream(uri,"w")).use { it.write(data) }
+        }
+        verify(stage,target)
+        existing?.let { verify(it.uri,old) }
+        check(children(root).filterKeys { it.equals("pilot", true) }.values.toList() == listOfNotNull(existing)) { "Card changed" }
+        val backup = existing?.let { log("Backup: /$backupName"); rename(it.uri,backupName) }
+        var installed: Uri? = null
+        try {
+            installed = rename(stage,"pilot")
+            verify(installed,target)
+        } catch (failure: Exception) {
+            try {
+                installed?.let { rename(it,stageName) }
+                if (backup != null) verify(rename(backup,"pilot"),old)
+            } catch (recovery: Exception) {
+                error("请勿用此卡启动；手动检查 /$backupName、/$stageName 和 /pilot：${recovery.message}")
+            }
+            throw failure
+        }
+        requireMounted()
+        log("[OK] 14 modules + SDB (off) · ${target.size} files verified · $volume:/pilot/")
+    }
+}

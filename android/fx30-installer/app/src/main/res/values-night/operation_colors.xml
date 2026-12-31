@@ -1,0 +1,12 @@
+<resources>
+    <color name="op_check_bg">#203853</color>
+    <color name="op_check_ink">#B8D8FF</color>
+    <color name="op_install_bg">#173E32</color>
+    <color name="op_install_ink">#A3E9C9</color>
+    <color name="op_restore_bg">#3B2D51</color>
+    <color name="op_restore_ink">#DECAFF</color>
+    <color name="op_uninstall_bg">#52351E</color>
+    <color name="op_uninstall_ink">#FFD29C</color>
+    <color name="op_delete_bg">#502831</color>
+    <color name="op_delete_ink">#FFB8BD</color>
+</resources>

@@ -9,8 +9,15 @@ val payloadDir = rootProject.file(if (lab108) "../../dist/fx30-ramfx-1.0.8/paylo
     else "../../ramfx/release/fx30-6.01-ramfx-formal")
 if (lab108) {
     require(payloadDir.resolve("ramfx-parts/manifest.json").isFile) {
-        "Build the 1.0.8 camera package first: $payloadDir"
+        "Build the camera package first: $payloadDir"
     }
+}
+
+val ramfxVersion = if (lab108) "1.0.8" else {
+    val title = providers.fileContents(layout.file(providers.provider { payloadDir.resolve("RELEASE.md") })).asText.get().lineSequence().first()
+    requireNotNull(Regex("""^# RAMFX v([0-9]+[.][0-9]+[.][0-9]+) """).find(title)) {
+        "Missing RAMFX version in RELEASE.md"
+    }.groupValues[1]
 }
 
 android {
@@ -21,8 +28,9 @@ android {
         applicationId = "com.fx30.ramfx"
         minSdk = 26
         targetSdk = 34
-        versionCode = if (lab108) 15 else 14
-        versionName = if (lab108) "1.0.8" else "1.0.7"
+        versionCode = if (lab108) 15 else 19
+        versionName = if (lab108) "1.0.8" else "2.0.0"
+        buildConfigField("String", "RAMFX_VERSION", "\"$ramfxVersion\"")
         buildConfigField("boolean", "RAMFX_LAB", lab108.toString())
     }
 
@@ -64,6 +72,13 @@ val formalAssets = tasks.register<Sync>("formalAssets") {
     from(payloadDir) {
         include("ramfx-parts/manifest.json", "ramfx-parts/*.part", "ramfx-trigger.so", "ramfx-*.so.sha256")
         into("payloads")
+    }
+    from(rootProject.file("module-assets")) {
+        include("fx30-modules.zip")
+        into("modules")
+    }
+    from(rootProject.file("pilot-assets")) {
+        into("pilot")
     }
     into(layout.buildDirectory.dir("generated/formalAssets"))
 }

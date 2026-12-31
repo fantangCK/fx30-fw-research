@@ -1,0 +1,14 @@
+<resources>
+    <color name="screen">#F5F6F8</color>
+    <color name="sheet">#FFFFFF</color>
+    <color name="ink">#191B20</color>
+    <color name="muted">#555C67</color>
+    <color name="divider">#DFE1E6</color>
+    <color name="positive">#08784D</color>
+    <color name="stock">#235AA6</color>
+    <color name="alert">#B3261E</color>
+    <color name="highlight">#AC4900</color>
+    <color name="selected">#FFE8D5</color>
+    <color name="action">#FFAA6A</color>
+    <bool name="lightBars">true</bool>
+</resources>

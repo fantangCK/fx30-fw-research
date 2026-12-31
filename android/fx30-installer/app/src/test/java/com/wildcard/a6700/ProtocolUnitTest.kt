@@ -12,10 +12,10 @@ class ProtocolUnitTest {
     private val formalDir = File("build/generated/formalAssets/payloads")
     private val moduleSha = if (BuildConfig.RAMFX_LAB)
         "ce8fbf08b3a9c778f96a9b34488ac653ea99972b620face1b87ed0fc2b067a09"
-    else "2824bea550a8dc330114ced43b51e6c762046c1118bef3bd79bef86fcdd27320"
+    else "0101b10a874f8670a75be8abfb3459c61de30b0090a3b41dfefd2e32e373472a"
     private val triggerSha = if (BuildConfig.RAMFX_LAB)
         "6fc0014d3f13801bed9ed6966c4af3386ab9385009ae8131b0a8155c8f8a8736"
-    else "a6c3611f9cc2f5391e9b135b16e699f66130acbe76c2a6cca6fd868addf3e546"
+    else "e4b7476695758abd21558d8aeff81f5c949df431482db2fd9b59c14d16f798c8"
 
     @Test
     fun senserKeysMatchPmcaReExactly() {
@@ -71,7 +71,7 @@ class ProtocolUnitTest {
         assertEquals(3, pkg.parts.size)
         assertEquals("ramfx-00.part", pkg.parts[0].name)
         assertEquals(61440, pkg.parts[0].bytes.size)
-        assertEquals(if (BuildConfig.RAMFX_LAB) 39912 else 27480, pkg.parts[2].bytes.size)
+        assertEquals(if (BuildConfig.RAMFX_LAB) 39912 else 31640, pkg.parts[2].bytes.size)
         assertEquals(moduleSha, pkg.moduleSha256)
         assertEquals(triggerSha, pkg.triggerSha256)
         for (target in listOf("ramfx-parts/ramfx-01.part", "ramfx-trigger.so", "ramfx-menu.so.sha256")) {

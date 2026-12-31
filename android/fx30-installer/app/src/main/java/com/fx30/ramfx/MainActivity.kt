@@ -1,6 +1,7 @@
 package com.fx30.ramfx
 
 import android.app.PendingIntent
+import android.content.res.Configuration
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,18 +12,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.View
 import android.view.WindowManager
-import android.graphics.Color
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
-import android.widget.ScrollView
-import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -39,21 +34,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var usbManager: UsbManager
-    private lateinit var tvTitle: TextView
-    private lateinit var tvSubtitle: TextView
-    private lateinit var tvChecklist: TextView
-    private lateinit var btnLanguage: MaterialButton
-    private lateinit var tvUsbStatus: TextView
-    private lateinit var tvLog: TextView
-    private lateinit var scrollLog: ScrollView
-    private lateinit var btnLoad: MaterialButton
-    private lateinit var btnClean: MaterialButton
-    private lateinit var btnRestore: MaterialButton
-    private lateinit var btnSelfTest: MaterialButton
-    private lateinit var btnUpdate: MaterialButton
-
+    private lateinit var ui: InstallerUi
     private var busy = false
-    private var chinese = true
+    private var operation: OperationDialog? = null
+
+    private fun showOperation(id: String) {
+        operation?.dismiss()
+        operation = OperationDialog(ui, operationTitle(id)).also { it.show() }
+    }
+
+    private fun finishOperation(success: Boolean, summary: String? = null, next: (() -> Unit)? = null) {
+        runOnUiThread {
+            operation?.finish(success, summary, next)
+            setBusy(false)
+        }
+    }
     private var pendingPermDeviceId: Int? = null
     private var pendingPermDeferred: CompletableDeferred<Boolean>? = null
     private var pendingInstallPath: String? = null
@@ -90,23 +85,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        delegate.localNightMode = getSharedPreferences("appearance",0).getInt("night",-1)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
-        tvTitle = findViewById(R.id.tvTitle)
-        tvSubtitle = findViewById(R.id.tvSubtitle)
-        tvChecklist = findViewById(R.id.tvChecklist)
-        btnLanguage = findViewById(R.id.btnLanguage)
-        tvUsbStatus = findViewById(R.id.tvUsbStatus)
-        tvLog = findViewById(R.id.tvLog)
-        scrollLog = findViewById(R.id.scrollLog)
-        btnLoad = findViewById(R.id.btnLoadRamfx)
-        btnClean = findViewById(R.id.btnClean)
-        btnRestore = findViewById(R.id.btnRestoreLooks)
-        btnSelfTest = findViewById(R.id.btnSelfTest)
-        btnUpdate = findViewById(R.id.btnUpdate)
-
+        ui = InstallerUi(this, ::dispatchUi)
         val filter = IntentFilter().apply {
             addAction(ACTION_USB_PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -114,53 +98,366 @@ class MainActivity : AppCompatActivity() {
         }
         ContextCompat.registerReceiver(this, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
-        btnLanguage.setOnClickListener { chinese = !chinese; applyLanguage() }
-        applyLanguage()
-
-        btnLoad.setOnClickListener { runLoadRamfx() }
-        btnClean.setOnClickListener { runCleanScratch() }
-        btnRestore.setOnClickListener { runRestoreLooks() }
-        btnSelfTest.setOnClickListener { runOfflineSelfTest() }
-        btnUpdate.setOnClickListener { runCheckUpdates() }
-
-        appendLog("FX30 RAMFX Installer ${BuildConfig.VERSION_NAME} (Android USB-OTG)")
+        appendLog("FX30 Installer ${BuildConfig.VERSION_NAME} (Android USB-OTG)")
         if (BuildConfig.RAMFX_LAB) {
             appendLog(I18n.t("本地测试版 · Still Fan + HS50 4:2:2 · 未经真机验收", "Local test build: Still Fan + HS50 4:2:2. Not camera-validated."))
         }
-        appendLog(I18n.t("仅内存运行 · 索尼 ILME-FX30 · 固件 6.01 · 零 flash 写入", "RAM-only · Sony ILME-FX30 · FW 6.01 · zero flash writes"))
+        appendLog(I18n.t("RAMFX v${BuildConfig.RAMFX_VERSION} 临时加载 · Pilot 持久写入 · FX30 6.01", "RAMFX v${BuildConfig.RAMFX_VERSION} temporary · Pilot persistent · FX30 6.01"))
         appendLog("--------------------------------------------------")
         refreshUsbStatus()
     }
 
 
-    private fun applyLanguage() {
-        I18n.chinese = chinese
-        if (chinese) {
-            btnLanguage.text = "中文 / EN"
-            tvTitle.text = "FX30 RAMFX"
-            tvSubtitle.text = "MSC 临时加载器 · ILME-FX30 · 固件 6.01"
-            tvChecklist.text = "使用前准备：\n1. USB 供电：关\n2. USB 连接模式：Mass Storage (MSC)\n3. 通过 USB-OTG 连接手机与相机\n4. 首次使用时允许 USB 权限"
-            btnLoad.text = "加载 FX30 RAMFX"
-            btnSelfTest.text = "离线自检"
-            btnUpdate.text = "获取更新"
-            btnClean.text = "清理临时文件"
-            btnRestore.text = "卸载 / 恢复"
-        } else {
-            btnLanguage.text = "中文 / EN"
-            tvTitle.text = "FX30 RAMFX"
-            tvSubtitle.text = "MSC RAM loader · ILME-FX30 · Firmware 6.01"
-            tvChecklist.text = "Before loading:\n1. USB Power Supply: Off\n2. USB Connection Mode: Mass Storage (MSC)\n3. Connect phone and camera with USB-OTG\n4. Grant USB permission on first use"
-            btnLoad.text = "Load FX30 RAMFX"
-            btnSelfTest.text = "Offline self-test"
-            btnUpdate.text = "Check updates"
-            btnClean.text = "Clean scratch"
-            btnRestore.text = "Unload / restore"
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::ui.isInitialized) ui.draw()
+        operation?.redraw()
+    }
+
+    override fun onStop() {
+        if (::ui.isInitialized) ui.saveHistory()
+        super.onStop()
+    }
+
+    private fun dispatchUi(action: String) {
+        if (action == "refresh") { refreshUsbStatus(); return }
+        if (busy) return
+        when (action) {
+            "load" -> MaterialAlertDialogBuilder(this)
+                .setTitle(I18n.t("一键安装 RAMFX · 临时加载", "Install RAMFX temporarily"))
+                .setMessage(I18n.t("仅适用于 FX30 6.01，不写固件。\n\n1. 保持电池电量充足，关闭 USB 供电，用 OTG 数据线连接一台相机。\n2. 选择海量存储（MSC），手机每次弹出 USB 授权都点允许。\n3. 核验通过后自动临时加载。请勿拔线，等待最终结果。\n\n如已安装 Pilot 或上次恢复未完成，请取消并先检测 Pilot。", "FX30 6.01 only. RAM only, no firmware writes. Use a charged battery, disable USB power, connect one camera via OTG and select MSC. Allow each USB prompt. Loading starts after checks. Stay connected until the final result. If Pilot is installed or recovery is pending, cancel and check Pilot first."))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(I18n.t("开始临时加载", "Start temporary load")) { _, _ -> runLoadRamfx() }.show()
+            "self" -> runOfflineSelfTest()
+            "clean" -> runCleanScratch()
+            "restore" -> runRestoreLooks()
+            "update" -> runCheckUpdates()
+            "msc" -> chooseMsc()
+            "guide" -> showPilotGuideDialog()
+            "pilot-guide" -> startPilotGuide()
+            "pilot-remove" -> MaterialAlertDialogBuilder(this)
+                .setTitle(I18n.t("一键卸载 Pilot", "Uninstall Pilot"))
+                .setMessage(I18n.t("请连接同一台 FX30 6.01，选择 MSC 并保持供电。先检测 AP、CP、两处 DSO、WBI 和 /usr。\n\n如已安装 CP，先还原 CP 并冷启动复检；再还原 AP。还原成功后需冷启动复检，另行确认删除框架和机内 WBI 备份。每一步均需确认。不会删除 SD 卡模块或手机备份。遇到异常保留现场。", "Connect the same FX30 6.01 in MSC and keep it powered. Check AP, CP, both DSOs, WBI and /usr first. Restore installed CP and recheck after a cold boot, then restore AP, cold boot, recheck and separately confirm removal of the framework and camera WBI backup. Each write requires confirmation. Card modules and phone backups are preserved."))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(I18n.t("先检测", "Check first")) { _, _ -> runPilotAction("all-check",PilotStep.REMOVE) }.show()
+            "all-check", "ap-check", "cp-check", "doctor" -> runPilotAction(action)
+            "ap-scratch", "ap-install", "cp-install", "ap-restore", "ap-purge", "ap-full-uninstall",
+            "ap-legacy-purge", "ap-update-pilot", "wbi-clear", "wbi-restore", "cp-restore", "cp-repair-restore" -> confirmPilotWrite(action)
         }
-        if (::tvUsbStatus.isInitialized) refreshUsbStatus()
+    }
+
+    private fun showPilotGuideDialog() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Pilot · FX30 6.01")
+            .setMessage(I18n.t(
+                "测试版，未完成真机验收。保持供电，USB 设为 MSC。先离线核验并检查 AP，仅原厂且无 DSO 时首次安装。写入前自动备份至应用私有目录，卸载应用会删除备份。\n\nAP 成功后关机拔电池至少 10 秒，冷启动后重新检查 AP 和 DSO。需要 CP 时再检查 CP，WBI 非零时先按提示清理。CP 写后再次冷启动并复核。AP 卸载不还原 CP。\n\n异常时保持供电，保留日志，不要盲目重试。",
+                "Experimental. Keep power connected and use MSC. Verify offline, then check AP. Install only on stock AP without DSO. App-private backups are deleted on uninstall. After success cold boot (battery out 10s), then verify AP and DSO before optional CP. Check WBI before CP; cold boot and recheck afterwards. AP removal does not restore CP. On failure preserve power and logs; do not retry blindly."))
+            .setPositiveButton(I18n.t("我已了解", "I understand"), null)
+            .show()
+    }
+
+    private val mscPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null && !busy) inspectMsc(uri)
+    }
+
+    private fun cardProblem(e: Exception) {
+        appendLog("[SD] ${e.message}")
+        if (isFinishing || isDestroyed) return
+        MaterialAlertDialogBuilder(this).setTitle(I18n.t("未开始部署", "Deployment not started"))
+            .setMessage(e.message.orEmpty() + I18n.t("\n\n请确认读卡器已接入手机，选择含 DCIM 的 SD 卡根目录。遇到残留或备份冲突，请保留文件并查看日志。", "\n\nConnect the reader and select the SD card root containing DCIM. Preserve existing files on conflicts and review logs."))
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private val moduleExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null || busy) return@registerForActivityResult
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val bytes = assets.open("modules/fx30-modules.zip").use { ModulePack.cardArchive(it.readBytes()) }
+                    requireNotNull(contentResolver.openOutputStream(uri,"wt")).use { it.write(bytes) }
+                    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        val buffer = ByteArray(8192)
+                        var offset = 0
+                        while (offset < bytes.size) {
+                            val n = input.read(buffer,0,minOf(buffer.size,bytes.size-offset))
+                            check(n > 0 && (0 until n).all { buffer[it] == bytes[offset+it] }) { "ZIP readback mismatch" }
+                            offset += n
+                        }
+                        check(input.read() == -1) { "Unexpected trailing data" }
+                    }
+                }
+                ui.details(I18n.t("已导出并核验，尚未部署", "Export verified, not deployed"), I18n.t(
+                    "用电脑或能读卡的设备解压。先备份卡上原有 pilot 文件夹及配置，再将解压出的 pilot 放在卡根目录，与 DCIM 同级。确认路径为 pilot/modules.json，不要直接复制 ZIP。",
+                    "Extract on a computer or device that can read the card. Back up any existing pilot folder and settings. Place pilot next to DCIM and check pilot/modules.json. Do not copy the ZIP itself."))
+            } catch (e: Exception) {
+                ui.details(I18n.t("导出未核验，请勿使用该文件", "Export not verified. Do not use this file."), e.message.orEmpty())
+            } finally { setBusy(false) }
+        }
+    }
+
+    private fun chooseMsc() {
+        if (busy) return
+        val volumes = MscModules.mountedCards(this)
+        val rw = volumes.count { it.state == android.os.Environment.MEDIA_MOUNTED }
+        val ro = volumes.count { it.state == android.os.Environment.MEDIA_MOUNTED_READ_ONLY }
+        val status = I18n.t("可写移动卷：$rw · 只读：$ro", "Writable removable volumes: $rw · Read-only: $ro")
+        val hint = I18n.t(
+            "固件操作完成且无恢复警告后，关闭相机，取出 SD 卡，插入读卡器并通过 OTG 接入手机。无需连接相机。",
+            "After firmware work finishes with no recovery warning, power off the camera. Insert its SD card into an OTG reader connected to this phone. No camera connection required.") + "\n\n" + when {
+            rw > 0 -> I18n.t("选择含 DCIM 的 SD 卡根目录。确认后自动解压到 /pilot/，备份旧目录并读回核验。", "Select the card root containing DCIM. Confirm to extract to /pilot/, back up the old folder and verify by reading back.")
+            ro > 0 -> I18n.t("仅检测到只读卷。检查 SD 卡锁定开关和读卡器，再重新检测。", "Only read-only storage found. Check the card lock and reader, then refresh.")
+            else -> I18n.t("等系统文件管理器显示 SD 卡后点重新检测。若提示格式化，请取消。", "Refresh once Android Files shows the card. Cancel any format prompt.")
+        }
+        appendLog("[SD] $status · ${volumes.map { it.state }}")
+        val select = rw > 0
+        MaterialAlertDialogBuilder(this).setTitle(I18n.t("SD 卡部署 · OTG 读卡器", "SD card · OTG reader"))
+            .setMessage("$status\n\n$hint")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(I18n.t("导出模块包", "Export ZIP")) { _, _ ->
+                try { moduleExport.launch("FX30-Pilot-SD.zip") } catch (e: Exception) { cardProblem(e) }
+            }
+            .setPositiveButton(if (select) I18n.t("选择 SD 卡", "Select card") else I18n.t("重新检测", "Refresh")) { _, _ ->
+                if (!select) chooseMsc() else try { mscPicker.launch(null) } catch (e: Exception) { cardProblem(e) }
+            }.show()
+    }
+
+    private fun inspectMsc(uri: Uri) {
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                val card = MscModules(this@MainActivity, uri, ::appendLog)
+                val summary = withContext(Dispatchers.IO) { card.inspect() }
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle(I18n.t("确认模块部署", "Confirm module deployment"))
+                    .setMessage(summary + I18n.t("\n\n请确认这是已安装 Pilot 的 FX30 6.01 所用的卡。读卡器无法核验机身。自动解压期间请勿拔卡。", "\n\nConfirm this card belongs to an FX30 6.01 with Pilot installed. A reader cannot verify the camera. Keep the card connected."))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(I18n.t("解压并核验", "Extract and verify")) { _, _ -> deployMsc(card) }
+                    .show()
+            } catch (e: Exception) { cardProblem(e) }
+            finally { setBusy(false) }
+        }
+    }
+
+    private fun deployMsc(card: MscModules) {
+        if (busy) return
+        showOperation("msc")
+        setBusy(true)
+        lifecycleScope.launch {
+            var ok = false
+            var result: String? = null
+            try {
+                withContext(Dispatchers.IO) { card.deploy() }
+                ok = true
+                result = I18n.t("模块读回通过。请在手机上安全弹出 SD 卡，装回关机的相机，再开机检查 Pilot 菜单。", "Modules verified. Safely eject the card and insert it into the powered-off camera. Start it and check Pilot.")
+                appendLog(I18n.t("请先在手机上安全弹出 SD 卡，装回关机的相机，再开机检查 Pilot 菜单。", "Safely eject, insert into the powered-off camera and check Pilot at startup."))
+            } catch (e: Exception) {
+                result = I18n.t("请检查暂存目录与备份，勿盲目重试", "Inspect staging and backup before retrying")
+                appendLog("[SD] ${e.message} · $result")
+            } finally { finishOperation(ok, result) }
+        }
+    }
+
+    private fun startPilotGuide() {
+        MaterialAlertDialogBuilder(this).setTitle(I18n.t("一键安装 Pilot · FX30 6.01", "Install Pilot · FX30 6.01"))
+            .setMessage(I18n.t("1. 保持供电，用 OTG 数据线连接一台相机，USB 选择海量存储（MSC）。\n2. 每次弹出 USB 授权都点允许。先核验安装包和 AP、CP，再决定下一步。\n3. AP 和可选 CP 分别确认写入，成功后按提示冷启动并复检。最后用 OTG 读卡器将 SD 卡接入手机，自动解压模块。\n\n测试版。出现异常请保持供电，不要拔线或重试。",
+                "Keep one FX30 powered and connect by OTG in MSC mode. Allow each USB prompt. Verify the package and camera first. AP and optional CP require separate confirmation and cold-boot checks, then use an OTG card reader on this phone. Experimental: on errors keep power and USB connected; do not retry."))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(I18n.t("开始检测", "Start checks")) { _, _ -> runPilotAction("all-check", PilotStep.START) }.show()
+    }
+
+    private fun guideNext(choice: PilotChoice, step: PilotStep) {
+        if (busy || isFinishing || isDestroyed) return
+        when (choice) {
+            PilotChoice.AP -> confirmPilotWrite("ap-install", step)
+            PilotChoice.CARD -> chooseMsc()
+            PilotChoice.OPTIONAL_CP -> MaterialAlertDialogBuilder(this)
+                .setTitle(I18n.t("AP 和框架已核验", "AP and framework verified"))
+                .setMessage(I18n.t("CP 仍为原厂。仅在需要 CP 功能且已完成 AP 冷启动时选择安装，否则可跳过，改用手机读卡器部署模块。", "CP is stock. Install only if needed and after an AP cold boot, or skip to card modules."))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setNeutralButton(I18n.t("跳过 CP", "Skip CP")) { _, _ -> chooseMsc() }
+                .setPositiveButton(I18n.t("安装 CP", "Install CP")) { _, _ -> confirmPilotWrite("cp-install", step) }.show()
+            PilotChoice.REMOVE_CP -> confirmPilotWrite("cp-restore", step)
+            PilotChoice.PURGE -> confirmPilotWrite("ap-purge", step)
+            PilotChoice.REMOVE_AP -> confirmPilotWrite("ap-full-uninstall", step)
+            PilotChoice.STOCK, PilotChoice.STOP -> Unit
+        }
+    }
+
+    private fun guideRecheck(step: PilotStep) {
+        if (busy || isFinishing || isDestroyed) return
+        MaterialAlertDialogBuilder(this).setTitle(I18n.t("冷启动后复检", "Cold boot and verify"))
+            .setMessage(I18n.t("本阶段写入和读回成功。请断开 USB、关机，取出电池至少 10 秒，再装回开机。将同一台相机重新连接 MSC 后点复检。手机无法自动判断是否已冷启动。", "Write and readback succeeded. Disconnect USB, power off, remove the battery for at least 10 seconds, then power up and reconnect the same camera in MSC. Confirm only after this manual cold boot."))
+            .setNegativeButton(I18n.t("稍后复检", "Later"), null)
+            .setPositiveButton(I18n.t("已冷启动，复检", "Recheck now")) { _, _ -> runPilotAction("all-check",step) }.show()
+    }
+
+    private fun confirmPilotWrite(action: String, guide: PilotStep? = null) {
+        val text = when (action) {
+            "cp-restore" -> I18n.t("将还原 CP 原厂镜像，不修改 AP。保持供电和 USB 连接。成功后需冷启动并复检。", "Restore stock CP without changing AP. Keep power and USB connected. Cold boot and recheck after success.")
+            "cp-repair-restore" -> I18n.t("仅用于 CP 窗口损坏。紧急修复可能在 WBI 未清除时执行；必须先核对 CP 读回和 WBI，不能盲目断电。", "Emergency CP window repair can run with uncleared WBI. Verify CP and WBI before power-off.")
+            "wbi-restore" -> I18n.t("将恢复机身保存的 WBI2 头。仅当 AP、CP 均为原厂且备份属于当前固件时继续。", "Restore the on-camera WBI2 header only for matching stock AP and CP.")
+            "ap-install" -> I18n.t("这将直接写入 FX30 6.01 AP 固件并清理 WBI2。写入期间不要断开 USB 或关机。", "This directly writes FX30 6.01 AP firmware and clears WBI2. Do not disconnect USB or power off during the write.")
+            "cp-install" -> I18n.t("这将直接写入 FX30 6.01 CP 固件。写入期间不要断开 USB 或关机。", "This directly writes FX30 6.01 CP firmware. Do not disconnect USB or power off during the write.")
+            "ap-full-uninstall" -> I18n.t("此步只还原 AP，不删除 DSO 或备份。成功后需冷启动复检，再单独确认清理。确认已有备份且相机保持供电。", "Restore AP only. After success, cold boot and recheck before confirming purge separately. Confirm backups exist and keep the camera powered.")
+            "ap-scratch" -> I18n.t("仅适用于 AP、CP 已恢复原厂且常驻 DSO 不存在的相机。请先断电冷启动。此操作先备份并核验上次结果，仅删除匹配的 5 个服务暂存文件以解除触发器，再运行只读 writer 复核 /usr 是否只读。不改固件、WBI 或 SD 卡。purge 失败仅在机内 WBI 备份不存在且手机原始回执与现场完全匹配时清理；其他异常保留现场。", "Only for stock AP and CP with no DSO after a cold boot. Backs up and verifies the previous result, removes five matching staging files to disarm the trigger, then runs a read-only writer check for /usr. No firmware, WBI or SD writes. A failed purge is cleared only when the camera WBI backup is absent and the original local receipt matches; other anomalies are preserved.")
+            "ap-purge" -> I18n.t("这将删除 Pilot 持久化 DSO 和设备端备份，不还原 AP 窗口。仅在还原成功后已冷启动、无失败警告且 AP、CP 均为原厂时确认。", "This removes the persistent Pilot DSO and device backup without restoring AP windows. Confirm a successful restore, a subsequent cold boot, no failure warnings and stock AP and CP.")
+            "ap-legacy-purge" -> I18n.t("仅用于原厂 AP、无常驻 DSO、机内 WBI 备份不存在，且 /usr/lib/pilot.so 为已识别旧版 Pilot 残留的相机。将用上游默认路径 writer 执行 purge：先核验镜像与 WBI，再删除该文件并恢复 /usr 只读；不改 appFw 窗口。", "Only for stock AP with no resident DSO, no on-camera WBI backup, and a recognized legacy /usr/lib/pilot.so. Runs the upstream default-path writer purge: verifies image and WBI, deletes the file and restores /usr read-only. appFw windows are not modified.")
+            "ap-update-pilot" -> I18n.t("这将只更新 /usr/lib/pilot_fx30.so，不重写 appFw.so 窗口。确认 AP 已安装且相机保持供电。", "This updates only /usr/lib/pilot_fx30.so without rewriting appFw.so windows. Confirm AP is installed and keep the camera powered.")
+            else -> I18n.t("这是 Pilot 恢复/WBI 操作。保持 USB 连接，完成后按日志要求冷启动并再次检查。", "This is a Pilot restore/WBI operation. Keep USB connected, then cold boot and re-check as instructed.")
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (action == "ap-scratch") operationTitle(action) else I18n.t("确认 Pilot 持久化写入", "Confirm persistent Pilot write"))
+            .setMessage(text)
+            .setNegativeButton(I18n.t("取消", "Cancel"), null)
+            .setPositiveButton(if (action == "ap-scratch") I18n.t("核验并清理", "Verify and clear") else I18n.t("继续写入", "Write now")) { _, _ -> runPilotAction(action, guide) }
+            .show()
+    }
+
+    private fun guideFailure(e: Exception): String {
+        val detail = e.message.orEmpty()
+        val hint = when {
+            detail.startsWith("等待 MSC 超时") || detail.startsWith("MSC timeout") -> I18n.t("本步未连接。请检查 OTG 数据线，并将相机 USB 设为海量存储。", "Not connected. Check OTG and choose mass storage on the camera.")
+            detail.contains("权限被拒绝") || detail.contains("USB permission denied") -> I18n.t("请在手机上允许相机的 USB 授权。服务模式可能需要第二次授权。", "Allow USB access. Service mode may request a second permission.")
+            else -> I18n.t("已停止。保持供电，勿重启或重复操作。请复制日志。", "Stopped. Keep power on. Do not reboot or retry. Copy logs.")
+        }
+        return hint + "\n" + detail.take(145)
+    }
+
+    private suspend fun awaitCheckDevice(): Int? = withContext(Dispatchers.Main) {
+        var cancelled = false
+        val deadline = android.os.SystemClock.elapsedRealtime() + 90_000L
+        var shown = -1
+        var previous = ""
+        try {
+            while (!cancelled) {
+                val devices = usbManager.deviceList.values
+                val cameras = devices.filter { it.vendorId == SonyUsbSession.SONY_VID }
+                val inventory = devices.map { "%04X:%04X".format(it.vendorId, it.productId) }.sorted().joinToString().ifEmpty {
+                    I18n.t("Android 未枚举到 USB 设备，请检查手机 OTG、数据线及相机 USB 模式", "No USB device. Check OTG, data cable and USB mode.")
+                }
+                if (inventory != previous) {
+                    appendLog("[USB] $inventory")
+                    previous = inventory
+                    refreshUsbStatus()
+                }
+                if (PilotChecks.ready(cameras.map { it.productId }, allowService = false)) {
+                    return@withContext cameras.single { SonyUsbSession.isMscPid(it.productId) }.deviceId
+                }
+                val left = ((deadline - android.os.SystemClock.elapsedRealtime() + 999) / 1000).toInt()
+                check(left > 0) { I18n.t("等待 MSC 超时，请确认 USB 连接模式和 OTG 线", "MSC timeout. Check USB mode and OTG cable.") }
+                if (shown != left) {
+                    if (shown < 0) appendLog(I18n.t("等待相机进入 MSC，连接后自动检测…", "Waiting for MSC before checking…"))
+                    operation?.waitingForMsc(I18n.t("等待相机进入 MSC · 剩余 $left 秒", "Waiting for MSC · $left s")) { cancelled = true }
+                    shown = left
+                }
+                kotlinx.coroutines.delay(350)
+            }
+            null
+        } finally { operation?.waitingForMsc() }
+    }
+
+    private fun runPilotAction(action: String, guide: PilotStep? = null) {
+        if (busy) return
+        ui.begin(action)
+        showOperation(action)
+        var next: (() -> Unit)? = null
+        setBusy(true)
+        lifecycleScope.launch(Dispatchers.IO) {
+            var success = false
+            var summary: String? = null
+            val session = SonyUsbSession(usbManager, ::requestUsbPermissionAwait, ::appendLog)
+            try {
+                appendLog("\n=== PILOT $action (Android direct) ===")
+                val assets = PilotAssets(this@MainActivity)
+                appendLog("[OK] FX30 6.01 · AP/CP writers + plans + map + DSO SHA-256")
+                if (action == "doctor" || guide != null) {
+                    this@MainActivity.assets.open("modules/fx30-modules.zip").use { ModulePack.unpack(it.readBytes()) }
+                    appendLog("[OK] FX30 6.01 · 14 SD modules + SDB (off) · SHA-256")
+                    if (action == "doctor") { success = true; return@launch }
+                }
+                val checks = PilotChecks.components(action)
+                val reports = mutableListOf<CheckReport>()
+                if (guide != null) appendLog(I18n.t("请在手机上允许 USB 访问；连接切换期间请勿拔线。", "Allow USB access on the phone. Stay connected during mode changes."))
+                if (checks.isNotEmpty() || action == "ap-scratch" || guide != null) {
+                    val device = awaitCheckDevice()
+                    if (device == null) {
+                        summary = I18n.t("已取消等待，未连接相机", "Cancelled before connecting")
+                        appendLog(summary)
+                        return@launch
+                    }
+                    session.connect(checkDeviceId = device)
+                } else session.connect()
+                PilotRun(session, assets, noBackupFilesDir, ::appendLog) { report ->
+                    reports.add(report)
+                    runOnUiThread { ui.checked(report) }
+                }.run(action, guide)
+                if (checks.isNotEmpty()) {
+                    check(reports.map { it.cp } == checks)
+                    val states = reports.joinToString(" · ") {
+                        val part = if (it.cp) "CP" else "AP"
+                        val state = when (it.state) {
+                            "patched" -> I18n.t("已安装", "Installed")
+                            "baseline" -> I18n.t("原厂", "Stock")
+                            else -> it.state
+                        }
+                        "$part $state"
+                    }
+                    val issues = if (guide == PilotStep.AP_RESTORED && PilotGuide.choose(guide, reports) == PilotChoice.PURGE)
+                        emptyList() else reports.mapNotNull(PilotChecks::issue).distinct()
+                    summary = if (issues.isEmpty()) states else "$states · ${issues.joinToString()}"
+                    if (guide != null) {
+                        val choice = PilotGuide.choose(guide, reports)
+                        val coldBootRecovery = PilotChecks.coldBootRecovery(reports)
+                        val hint = if (coldBootRecovery) I18n.t("卸载主体已完成。不要再重复一键检测：残留的 libJit.so 可能在每次进入服务模式时重复执行 purge。先正常关机并取电池冷启动；再连接相机，在「安装与恢复」执行「核验并清理 AP 临时文件」。不要在开机状态拔电池。", "Uninstall is effectively complete. Do not repeat checks: leftover libJit.so may rerun purge whenever service mode starts. Power off normally and cold boot with the battery removed; then reconnect and run Verify and clear AP staging. Never remove the battery while powered on.") else when (choice) {
+                            PilotChoice.AP -> I18n.t("下一步：确认安装 AP", "Next: confirm AP installation")
+                            PilotChoice.OPTIONAL_CP -> I18n.t("下一步：选择是否安装 CP", "Next: choose optional CP")
+                            PilotChoice.CARD -> I18n.t("无需重复写入。下一步：OTG 读卡器部署", "No firmware write needed. Next: card modules")
+                            PilotChoice.REMOVE_CP -> I18n.t("下一步：确认还原 CP。AP 暂不变。", "Next: confirm CP restore. AP remains installed.")
+                            PilotChoice.REMOVE_AP -> I18n.t("CP 已是原厂。下一步：确认卸载 AP。", "CP is stock. Next: confirm AP removal.")
+                            PilotChoice.PURGE -> I18n.t("AP、CP 已复检，下一步：确认删除 DSO 和机内备份。", "AP and CP verified. Next: confirm DSO and backup removal.")
+                            PilotChoice.STOCK -> I18n.t("已核验原厂镜像，无 Pilot 框架残留。SD 卡和手机备份未改动。", "Stock images verified. No Pilot framework found. Card and phone backups unchanged.")
+                            PilotChoice.STOP -> I18n.t("状态不符或核验不完整。保持供电，勿重启，复制日志排查。", "Unexpected or incomplete state. Keep power on, do not reboot. Copy logs.")
+                        }
+                        summary = "$summary\n$hint"
+                        if (choice == PilotChoice.STOP) { appendLog("[WARN] $summary"); return@launch }
+                        if (choice != PilotChoice.STOCK) next = { guideNext(choice, guide) }
+                    }
+                    if (issues.isNotEmpty()) { appendLog("[WARN] $summary"); return@launch }
+                } else if (guide != null) {
+                    val stage = when (action) {
+                        "ap-install" -> PilotStep.AFTER_AP
+                        "cp-install" -> PilotStep.AFTER_CP
+                        "cp-restore" -> PilotStep.CP_REMOVED
+                        "ap-full-uninstall" -> PilotStep.AP_RESTORED
+                        "ap-purge" -> PilotStep.AP_REMOVED
+                        else -> error("Unknown guide step")
+                    }
+                    summary = if (stage == PilotStep.AP_RESTORED) I18n.t("AP 已还原，卸载未完成。冷启动复检后再确认清理。", "AP restored; removal incomplete. Cold boot and recheck before purge.") else I18n.t("写入和读回成功。下一步：冷启动并复检。", "Readback verified. Next: cold boot and recheck.")
+                    next = { guideRecheck(stage) }
+                }
+                appendLog("[OK] $action")
+                if (guide == null && action != "ap-scratch" && action != "ap-legacy-purge" && !action.endsWith("-check")) appendLog(I18n.t("请断开 USB、关机拔电池至少 10 秒，冷启动后重新检查。", "Disconnect, power off, remove battery for 10s, cold boot and check again."))
+                success = true
+            } catch (e: Exception) {
+                summary = if (guide == null) null else guideFailure(e)
+                runOnUiThread { ui.failed(action, e.message ?: action) }
+                appendLog(I18n.t("[失败] Pilot $action：${e.message}。若写入状态不明，请保持供电并保留日志。", "[FAIL] Pilot $action: ${e.message}"))
+            } finally {
+                try { session.close() } catch (e: Exception) {
+                    success = false
+                    summary = guideFailure(e)
+                    appendLog("[FAIL] USB: ${e.message}")
+                }
+                finishOperation(success, summary, next)
+                runOnUiThread { refreshUsbStatus() }
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        refreshUsbStatus()
         val prefs = getSharedPreferences("update_install", Context.MODE_PRIVATE)
         val path = pendingInstallPath ?: prefs.getString("pendingInstallPath", null)
         if (path != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
@@ -177,6 +474,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        operation?.dismiss()
+        operation = null
         super.onDestroy()
         try {
             unregisterReceiver(usbReceiver)
@@ -187,62 +486,26 @@ class MainActivity : AppCompatActivity() {
     private fun refreshUsbStatus() {
         val sony = usbManager.deviceList.values.filter { it.vendorId == SonyUsbSession.SONY_VID }
         val svc = sony.firstOrNull { it.productId == SonyUsbSession.SVC_PID }
-        val msc = sony.firstOrNull { it.productId == SonyUsbSession.MSC_PID }
-        when {
-            svc != null -> {
-                tvUsbStatus.text = I18n.t("USB 就绪：相机服务模式 (054C:0336)", "USB ready: camera service mode (054C:0336)")
-                tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ready))
-            }
-            msc != null -> {
-                tvUsbStatus.text = I18n.t("USB 就绪：FX30 海量存储模式 (054C:0E76)", "USB ready: FX30 mass storage (054C:0E76)")
-                tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ready))
-            }
-            sony.isNotEmpty() -> {
-                val p = sony.first()
-                tvUsbStatus.text = I18n.t("USB 已检测到索尼设备 054C:${"%04X".format(p.productId)}", "USB detected: Sony 054C:${"%04X".format(p.productId)}")
-                tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_wait))
-            }
-            else -> {
-                tvUsbStatus.text = I18n.t("USB 状态：等待索尼 FX30（MSC 模式）…", "USB status: waiting for Sony FX30 (MSC)…")
-                tvUsbStatus.setTextColor(ContextCompat.getColor(this, R.color.status_wait))
-            }
-        }
+        val msc = sony.firstOrNull { SonyUsbSession.isMscPid(it.productId) }
+        ui.connection(when {
+            svc != null -> "USB · Service"
+            msc != null -> "MSC · %04X".format(msc.productId)
+            sony.isNotEmpty() -> "Sony · %04X".format(sony.first().productId)
+            else -> ""
+        }, (svc ?: msc)?.deviceId)
     }
 
     private fun appendLog(line: String) {
         runOnUiThread {
-            if (tvLog.text.isNotEmpty()) tvLog.append("\n")
-            val success = line.contains("RAMFX 已在相机内存中运行") ||
-                line.contains("RAMFX IS LIVE IN CAMERA RAM") ||
-                line.contains("RAMFX 已成功导入相机 RAM")
-            val failure = line.startsWith("[失败]") || line.startsWith("[ERROR]") || line.startsWith("[FAIL]")
-            val warning = line.contains("拔出电池") || line.contains("REMOVE THE BATTERY")
-            val color = when {
-                success -> Color.rgb(76, 220, 145)
-                failure -> Color.rgb(255, 110, 110)
-                warning -> Color.rgb(255, 190, 90)
-                else -> 0
-            }
-            if (color != 0) {
-                val styled = SpannableString(line).apply {
-                    setSpan(ForegroundColorSpan(color), 0, length, 0)
-                }
-                tvLog.append(styled)
-            } else {
-                tvLog.append(line)
-            }
-            scrollLog.post { scrollLog.fullScroll(View.FOCUS_DOWN) }
+            ui.append(line); operation?.append(line)
+            if (line.matches(Regex("^\\[[1-5]/5].*"))) operation?.stage(line)
         }
     }
 
     private fun setBusy(active: Boolean) {
         runOnUiThread {
             busy = active
-            btnLoad.isEnabled = !active
-            btnClean.isEnabled = !active
-            btnRestore.isEnabled = !active
-            btnSelfTest.isEnabled = !active
-            btnUpdate.isEnabled = !active
+            ui.busy(active)
             if (active) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } else {
@@ -271,8 +534,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun runOfflineSelfTest() {
         if (busy) return
+        showOperation("self")
         setBusy(true)
         lifecycleScope.launch(Dispatchers.IO) {
+            var success = false
             try {
                 appendLog("\n" + I18n.t("=== 离线自检（无 USB 操作） ===", "=== OFFLINE SELF-TEST (0 USB CALLS) ==="))
                 val pkg = loadFormalPackage(verbose = true)
@@ -290,10 +555,11 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 appendLog(I18n.t("=== 自检通过 ===", "=== SELF-TEST PASSED ==="))
+                success = true
             } catch (e: Exception) {
                 appendLog(I18n.t("[失败] 自检未通过：${e.message}", "[FAIL] self-test failed: ${e.message}"))
             } finally {
-                setBusy(false)
+                finishOperation(success)
             }
         }
     }
@@ -461,15 +727,11 @@ class MainActivity : AppCompatActivity() {
     private fun scratchParts(pkg: FormalAssets.Package): List<ScratchPart> =
         pkg.parts.map { ScratchPart(it.name, it.bytes, it.sha256) }
 
-    /* the camera-side protocol is last-key-wins: the result file starts with
-     * "install INCOMPLETE" at the constructor checkpoint and the final
-     * outcome is appended later (see menu-service.c). */
-    private fun resultField(text: String, key: String): String? =
-        text.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("$key ") }
-            ?.substring(key.length + 1)?.trim()
-
     private fun runLoadRamfx() {
         if (busy) return
+        showOperation("load")
+        var success = false
+        var summary: String? = null
         setBusy(true)
         lifecycleScope.launch(Dispatchers.IO) {
             val session = SonyUsbSession(usbManager, ::requestUsbPermissionAwait, ::appendLog)
@@ -484,23 +746,28 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 appendLog(I18n.t("[2/5] 连接相机（MSC → 服务模式）…", "[2/5] connecting to the camera (MSC to service mode)…"))
-                session.connect()
+                val device = awaitCheckDevice()
+                if (device == null) {
+                    summary = I18n.t("已取消等待，未加载 RAMFX。", "Cancelled before loading RAMFX.")
+                    return@launch
+                }
+                appendLog(I18n.t("[2/5] 请允许 USB 授权，等待相机切换。", "[2/5] Allow USB access and wait for the camera."))
+                session.connect(checkDeviceId = device)
                 val report = session.loadChunked(scratchParts(pkg), pkg.trigger)
 
-                val triggerState = resultField(report.triggerResult, "install")
-                val moduleState = resultField(report.moduleResult, "install")
-                val triggerReason = resultField(report.triggerResult, "reason") ?: "-"
-                val moduleReason = resultField(report.moduleResult, "reason") ?: "-"
-                val pin = resultField(report.moduleResult, "pin") ?: "-"
-                val puremem = resultField(report.moduleResult, "puremem") ?: "-"
+                val triggerState = RamfxResult.field(report.triggerResult, "install")
+                val moduleState = RamfxResult.field(report.moduleResult, "install")
+                val triggerReason = RamfxResult.field(report.triggerResult, "reason") ?: "-"
+                val moduleReason = RamfxResult.field(report.moduleResult, "reason") ?: "-"
+                val pin = RamfxResult.field(report.moduleResult, "pin") ?: "-"
+                val puremem = RamfxResult.field(report.moduleResult, "puremem") ?: "-"
                 appendLog("")
                 appendLog(I18n.t("  —— 相机侧结果 ————————————————", "  —— camera-side results ————————————"))
                 appendLog("  trigger   ${triggerState ?: "missing"}   reason=$triggerReason")
                 appendLog("  ramfx     ${moduleState ?: "missing"}   reason=$moduleReason  pin=$pin  puremem=$puremem")
                 appendLog("")
 
-                val healthy = triggerState == "TRIGGER_OK" && moduleState == "PUBLISHED" &&
-                    report.triggerResult.trimEnd().endsWith("== done")
+                val healthy = RamfxResult.verified(report.triggerResult, report.moduleResult)
                 if (!healthy) {
                     appendLog(I18n.t("—— 原始结果全文（诊断用）——", "—— raw result files (diagnostics) ——"))
                     appendLog(report.triggerResult.trim().ifEmpty { "(trigger result missing)" })
@@ -511,7 +778,7 @@ class MainActivity : AppCompatActivity() {
                     if (moduleState != "PUBLISHED") {
                         throw RuntimeException(I18n.t("RAMFX 模块未报告 PUBLISHED（install=$moduleState）", "RAMFX module did not report PUBLISHED (install=$moduleState)"))
                     }
-                    throw RuntimeException(I18n.t("触发结果不完整。", "the trigger result is incomplete."))
+                    throw RuntimeException(I18n.t("结果不完整或驻留核验未通过：pin=$pin，puremem=$puremem", "Incomplete result or residency check failed: pin=$pin, puremem=$puremem"))
                 }
 
                 appendLog("==================================================")
@@ -521,11 +788,18 @@ class MainActivity : AppCompatActivity() {
                 appendLog(I18n.t("  3. 关机拔电池即卸载；重新运行本 App 再次导入。", "  3. Power off and remove the battery to unload; re-run this app to load again."))
                 appendLog(I18n.t("离线校验与 USB 传输不等于出片验证。", "Offline checks and USB transfer are not a capture test."))
                 appendLog("==================================================")
+                success = true
+                summary = I18n.t("临时加载已核验。断开 USB，保持相机开机，在「设置 → 操作自定义」查找 RAMFX。拔电池后需重新加载。", "Temporary load verified. Disconnect USB, leave the camera on and check Setup → Operation Customize for RAMFX. Reload after battery removal.")
             } catch (e: Exception) {
+                summary = guideFailure(e)
                 appendLog(I18n.t("[失败] ${e.message}", "[FAIL] ${e.message}"))
             } finally {
-                session.close()
-                setBusy(false)
+                try { session.close() } catch (e: Exception) {
+                    success = false
+                    summary = I18n.t("USB 会话结束异常，请保留日志，勿重复加载。", "USB close failed. Keep logs and do not reload.")
+                    appendLog("[FAIL] USB: ${e.message}")
+                }
+                finishOperation(success, summary)
                 runOnUiThread { refreshUsbStatus() }
             }
         }
@@ -533,8 +807,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun runRestoreLooks() {
         if (busy) return
+        showOperation("restore")
         setBusy(true)
         lifecycleScope.launch(Dispatchers.IO) {
+            var success = false
             val session = SonyUsbSession(usbManager, ::requestUsbPermissionAwait, ::appendLog)
             try {
                 appendLog("\n" + I18n.t("=== 卸载 / 恢复：删除服务分区分块与触发库 ===", "=== UNLOAD / RESTORE: remove parts and trigger ==="))
@@ -544,11 +820,15 @@ class MainActivity : AppCompatActivity() {
                 appendLog(I18n.t("[OK] 服务分区的分块与触发库已删除；未触碰任何其他内容。", "[OK] service-partition parts and trigger removed; nothing else was touched."))
                 appendLog(I18n.t("[注意] RAMFX 已驻留相机内存，此按钮无法卸载它。", "[NOTICE] RAMFX is already resident in camera RAM; this button cannot unload it."))
                 appendLog(I18n.t("[注意] 必须拔出电池才能恢复：关机 → 拔电池 → 稍候 → 装回 → 开机。仅关机不足以恢复。", "[NOTICE] REMOVE THE BATTERY to restore: power off, battery out, wait, reinstall, power on. Power-off alone is not enough."))
+                success = true
             } catch (e: Exception) {
                 appendLog(I18n.t("[失败] ${e.message}", "[FAIL] ${e.message}"))
             } finally {
-                session.close()
-                setBusy(false)
+                try { session.close() } catch (e: Exception) {
+                    success = false
+                    appendLog("[FAIL] USB: ${e.message}")
+                }
+                finishOperation(success)
                 runOnUiThread { refreshUsbStatus() }
             }
         }

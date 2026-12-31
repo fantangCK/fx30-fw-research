@@ -1,0 +1,12 @@
+FX30 Installer embeds the following Pilot-derived deployment artifacts:
+
+- pilot_ap_flash.so
+- pilot_cp_flash.so
+- pilot_fx30.so
+- FX30 6.01 AP/CP patch plans
+
+These artifacts are derived from Himpq/Pilot and the FX30 target work.
+Project: https://github.com/Himpq/Pilot
+Research: https://github.com/Himpq/FireHydrant
+License: GPL-3.0-only for the Pilot framework-derived artifacts.
+See the repository pilot/LICENSE and pilot/NOTICE.md for the complete notices.

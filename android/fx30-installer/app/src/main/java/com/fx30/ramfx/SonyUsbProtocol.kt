@@ -7,15 +7,14 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import kotlinx.coroutines.delay
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Pure Kotlin Android USB-OTG implementation of Sony PMCA-RE (MSC 054C:0E76 -> Service 054C:0336)
+ * Pure Kotlin Android USB-OTG implementation of Sony PMCA-RE (MSC 054C:0E0E / 054C:0E76 -> Service 054C:0336)
  * and FireHydrant Jiritsu file transport (commands 15/16/17/18 on /tmp/jiritsu/).
  *
- * 100% Zero-Flash RAM-Only guarantees:
+ * RAMFX chunk loader only (Pilot has a separate persistent writer):
  *   - Only the pinned scratch paths, the RAMFX part names and the two result paths are reachable
  *   - DeviceInfo.xml is read first and must be the ILME-FX30 6.01 file before anything is written
  *   - Strict pre-flight checks (foreign leftovers, /tmp/jbusy, stale results) before writing anything
@@ -35,7 +34,9 @@ class SonyUsbSession(
 ) {
     companion object {
         const val SONY_VID = 0x054C
-        const val MSC_PID = 0x0E76
+        const val MSC_PID = 0x0E0E
+        private const val LEGACY_MSC_PID = 0x0E76
+        fun isMscPid(pid: Int) = pid == MSC_PID || pid == LEGACY_MSC_PID
         const val SVC_PID = 0x0336
 
         const val STAGE_NAME = "stage.so"
@@ -49,6 +50,26 @@ class SonyUsbSession(
         const val BUSY_PATH = "../../tmp/jbusy"
         const val MENU_RESULT_PATH = "../../tmp_wbshd/readcheck_result.txt"
         const val TRIGGER_RESULT_PATH = "../../tmp_wbshd/ramfx-trigger-result.txt"
+        const val PRELOAD = "/tmp/jiritsu/../../etc/ld.so.preload"
+        private const val MOUNT_INFO = "/tmp/jiritsu/../../proc/self/mountinfo"
+        const val WBI_BACKUP = "/tmp/jiritsu/../../usr/lib/pilot_wbi_hdr.bak"
+        const val WBI_TEMP = "/tmp/jiritsu/pilotflash.wbi.bak"
+        const val PILOT_AP_PATH = "/tmp/jiritsu/../../usr/lib/appFw.so"
+        const val PILOT_DSO_PATH = "/tmp/jiritsu/../../usr/lib/pilot_fx30.so"
+        const val PILOT_DSO_LEGACY_PATH = "/tmp/jiritsu/../../usr/lib/pilot.so"
+        const val PILOT_AP_TRIGGER = "/tmp/jiritsu/libJit.so"
+        const val PILOT_AP_STAGED = "/tmp/jiritsu/pilotflash-staged.so"
+        const val PILOT_AP_MODE = "/tmp/jiritsu/pilotflash.mode"
+        const val PILOT_AP_PLAN = "/tmp/jiritsu/pilotflash-plan.bin"
+        const val PILOT_AP_PILOT = "/tmp/jiritsu/pilotflash-pilot.so"
+        const val PILOT_AP_WBI_HOST = "/tmp/jiritsu/pilotflash.wbi.host"
+        const val PILOT_AP_RESULT = "/tmp/jiritsu/pilotflash.result"
+        const val PILOT_CP_PATH = "/tmp/jiritsu/../../cp/cpapp-b.bin"
+        const val PILOT_CP_TRIGGER = "/tmp/jiritsu/libJit.so"
+        const val PILOT_CP_STAGED = "/tmp/jiritsu/cpflash-staged.so"
+        const val PILOT_CP_MODE = "/tmp/jiritsu/cpflash.mode"
+        const val PILOT_CP_PLAN = "/tmp/jiritsu/cpflash-plan.bin"
+        const val PILOT_CP_RESULT = "/tmp/jiritsu/cpflash.result"
 
         /** ILME-FX30 6.01 DeviceInfo.xml (517 bytes), the same known answer the Windows loader checks. */
         const val DEVICE_INFO_SHA256 = "e44713178fad970870ead845c93abdfcf150c418de11b306da91f2d09d67c1b7"
@@ -62,6 +83,11 @@ class SonyUsbSession(
             BUSY_PATH,
             MENU_RESULT_PATH,
             TRIGGER_RESULT_PATH,
+            MOUNT_INFO, PRELOAD, WBI_BACKUP, WBI_TEMP, "/tmp/jiritsu/.pilotflash.wbi.bak.tmp",
+            "/tmp/jiritsu/.pilotflash.result.tmp", "/tmp/jiritsu/.cpflash.result.tmp",
+            PILOT_AP_PATH, PILOT_DSO_PATH, PILOT_DSO_LEGACY_PATH, PILOT_AP_STAGED, PILOT_AP_MODE, PILOT_AP_PLAN,
+            PILOT_AP_PILOT, PILOT_AP_WBI_HOST, PILOT_AP_RESULT, PILOT_CP_PATH, PILOT_CP_STAGED, PILOT_CP_MODE,
+            PILOT_CP_PLAN, PILOT_CP_RESULT,
         )
         private val GET_BODY = byteArrayOf(0, 0xFF.toByte(), 0)
         private val DELETE_BODY = byteArrayOf(0, 0xFF.toByte())
@@ -339,8 +365,14 @@ class SonyUsbSession(
         }
     }
 
-    suspend fun connect(waitSeconds: Int = 45) {
+    suspend fun connect(waitSeconds: Int = 45, checkDeviceId: Int? = null) {
         val sonyDevices = usbManager.deviceList.values.filter { it.vendorId == SONY_VID }
+        val ready = PilotChecks.ready(sonyDevices.map { it.productId }, true)
+        if (checkDeviceId != null) {
+            check(ready && sonyDevices.any {
+                it.deviceId == checkDeviceId && isMscPid(it.productId)
+            }) { "USB device changed; restart check" }
+        }
         if (sonyDevices.isEmpty()) {
             log(I18n.t("  未检测到索尼 USB 设备", "  no Sony USB devices visible"))
         } else {
@@ -351,8 +383,7 @@ class SonyUsbSession(
 
         var svcDev = sonyDevices.firstOrNull { it.productId == SVC_PID }
         if (svcDev == null) {
-            val mscDev = sonyDevices.firstOrNull { it.productId == MSC_PID }
-                ?: sonyDevices.firstOrNull()
+            val mscDev = sonyDevices.singleOrNull { isMscPid(it.productId) }
                 ?: throw RuntimeException(
                     I18n.t(
                         "未通过 USB-OTG 检测到索尼相机。\n请检查：(1) 相机 USB 供电 = 关；(2) USB 连接模式 = 海量存储 (MSC)；(3) OTG 线连接牢固。",
@@ -467,7 +498,8 @@ class SonyUsbSession(
                 offset += sliceLen
             }
 
-            val out = ByteArrayOutputStream()
+            var out = ByteArray(0)
+            var received = 0
             var total: Int? = null
             var responseCode = 0
             val hdrReadLen = maxOf(t.epIn.maxPacketSize, 64)
@@ -487,16 +519,19 @@ class SonyUsbSession(
                 }
                 responseCode = hdr.response
                 if (total == null) {
+                    require(hdr.size in 0..79_032_108) { "Unexpected USB response length ${hdr.size}" }
                     total = hdr.size
+                    out = ByteArray(total)
                 }
-                val part = minOf(total - out.size(), SENSER_PART_MAX)
+                val part = minOf(total - received, SENSER_PART_MAX)
                 var got = 0
                 if (raw.size > SENSER_HDR_SIZE) {
                     val extra = raw.size - SENSER_HDR_SIZE
                     if (extra > part) {
                         throw RuntimeException("Service answer header overran part by ${extra - part} bytes")
                     }
-                    out.write(raw, SENSER_HDR_SIZE, extra)
+                    raw.copyInto(out, received, SENSER_HDR_SIZE)
+                    received += extra
                     got += extra
                 }
                 var empty = 0
@@ -507,7 +542,7 @@ class SonyUsbSession(
                     if (chunk.isEmpty()) {
                         empty++
                         if (empty > 4) {
-                            throw RuntimeException("Service answer stalled at ${out.size()}/$total bytes")
+                            throw RuntimeException("Service answer stalled at ${received}/$total bytes")
                         }
                         continue
                     }
@@ -515,13 +550,14 @@ class SonyUsbSession(
                         throw RuntimeException("Service answer overran part by ${chunk.size - want} bytes")
                     }
                     empty = 0
-                    out.write(chunk)
+                    chunk.copyInto(out, received)
+                    received += chunk.size
                     got += chunk.size
                 }
-                if (out.size() >= total) break
+                if (received >= total) break
             }
             sequence++
-            return responseCode to out.toByteArray()
+            return responseCode to out
         } catch (e: Exception) {
             healthy = false
             throw e
@@ -576,6 +612,7 @@ class SonyUsbSession(
 
     private fun writePath(path: String, data: ByteArray, readTimeoutMs: Int = 20000) {
         require(data.isNotEmpty() && data.size <= MAX_TEMP_SIZE) { "Invalid write size ${data.size}" }
+        require(path != MOUNT_INFO)
         selectPath(path)
         val body = ByteArray(3 + data.size)
         body[0] = 0
@@ -586,6 +623,7 @@ class SonyUsbSession(
     }
 
     private fun deletePath(path: String) {
+        require(path != MOUNT_INFO)
         selectPath(path)
         jiritsuCmd(18, DELETE_BODY)
     }
@@ -678,6 +716,9 @@ class SonyUsbSession(
         log(I18n.t("[3/5] 核验固件身份与残留检查…", "[3/5] checking firmware identity and leftovers…"))
         verifyFirmwareIdentity()
 
+        check(readPath(PILOT_DSO_PATH, true) == null && readPath(PILOT_DSO_LEGACY_PATH, true) == null) {
+            I18n.t("检测到 Pilot 文件，已停止 RAMFX。请到 Pilot 页面一键检测。", "Pilot files found. Stop RAMFX and check Pilot first.")
+        }
         for ((path, label) in listOf(MENU_RESULT_PATH to "menu result", TRIGGER_RESULT_PATH to "trigger result")) {
             val data = readPath(path, missingOk = true)
             if (data != null) {
@@ -864,6 +905,125 @@ class SonyUsbSession(
         } finally {
             cleanupScratch()
         }
+    }
+
+
+    private fun writeExactPath(path: String, data: ByteArray, label: String) {
+        require(data.isNotEmpty() && data.size <= MAX_TEMP_SIZE) { "Invalid $label size ${data.size}" }
+        writePath(path, data, readTimeoutMs = 120_000)
+        val back = readPath(path, missingOk = false) ?: throw RuntimeException("$label readback missing")
+        if (!back.contentEquals(data)) throw RuntimeException("$label readback mismatch")
+        log("[OK] $label readback verified (${data.size} B, ${ElfVerifier.sha256Hex(back)})")
+    }
+
+    fun readAbsolute(path: String, missingOk: Boolean = false): ByteArray? = readPath(path, missingOk)
+
+    // Diagnostic only. Some camera file transports return empty procfs files.
+    fun inspectUsrMount(): String = try {
+        val data = readPath(MOUNT_INFO, true)
+        PilotDiagnostics.mountInfo(data).also {
+            if (it == "unknown") log("[WARN] mountinfo: ${PilotDiagnostics.mountDiagnostic(data)} · ${data?.size ?: 0} B")
+        }
+    } catch (e: Exception) {
+        if (!healthy) throw e
+        log("[WARN] mountinfo: ${e.message}")
+        "unknown"
+    }
+
+    internal fun requireNoInstalledDso() = PilotGuard.requireNoInstalledDso { readPath(it, missingOk = true) }
+
+    fun pilotPreflight() {
+        val occupied = pilotOccupancy()
+        require(occupied.isEmpty()) { "Occupied: ${occupied.joinToString()}; preserve files for recovery" }
+    }
+
+    fun pilotOccupancy(): List<String> {
+        verifyFirmwareIdentity()
+        return listOf(PRELOAD, BUSY_PATH, MENU_RESULT_PATH, TRIGGER_RESULT_PATH, TRIGGER_PATH, PILOT_AP_STAGED, PILOT_AP_MODE,
+            PILOT_AP_PLAN, PILOT_AP_PILOT, PILOT_AP_WBI_HOST, PILOT_AP_RESULT, WBI_TEMP,
+            PILOT_CP_STAGED, PILOT_CP_MODE, PILOT_CP_PLAN, PILOT_CP_RESULT,
+            "/tmp/jiritsu/.pilotflash.result.tmp", "/tmp/jiritsu/.cpflash.result.tmp",
+            "/tmp/jiritsu/.pilotflash.wbi.bak.tmp").filter { readPath(it, true) != null }
+    }
+
+    internal fun removeVerifiedApScratch(files: Map<String,ByteArray>) {
+        val paths = ApScratch.paths
+        check(files.keys == paths.toSet() && pilotOccupancy().toSet() == files.keys)
+        // Check the entire snapshot before the first deletion; retain the receipt until last.
+        for (path in paths) check(files.getValue(path).contentEquals(readPath(path))) { "Changed: $path" }
+        for (path in paths) {
+            check(readPath(BUSY_PATH, true) == null && files.getValue(path).contentEquals(readPath(path))) { "Busy or changed: $path" }
+            deletePath(path)
+            check(readPath(path, true) == null) { "Cleanup failed: $path" }
+        }
+        pilotPreflight()
+    }
+
+    suspend fun pilotWriter(assets: PilotAssets, cp: Boolean, mode: String,
+                            writerOverride: ByteArray? = null,
+                            archive: (String, ByteArray) -> Unit): Map<String,String> {
+        pilotPreflight()
+        // Re-read after the AP probe and before staging any persistent install inputs.
+        if (!cp && mode == "write") requireNoInstalledDso()
+        require(writerOverride == null || !cp) { "Writer override is AP-only" }
+        val writer = writerOverride ?: if (cp) assets.cpWriter else assets.apWriter
+        val inputs = linkedMapOf<String, ByteArray>()
+        if (cp) {
+            require(mode in setOf("check", "apply", "restore", "force-restore"))
+            inputs[PILOT_CP_PLAN] = assets.cpPlan
+        } else {
+            require(mode in setOf("check", "write", "restore", "pilot", "clear-wbi", "restore-wbi", "purge"))
+            if (mode in setOf("check", "write", "restore", "purge")) inputs[PILOT_AP_PLAN] = assets.apPlan
+            if (mode == "write" || mode == "pilot") inputs[PILOT_AP_PILOT] = assets.pilotDso
+        }
+        inputs[if (cp) PILOT_CP_MODE else PILOT_AP_MODE] = "$mode\n".toByteArray()
+        inputs[if (cp) PILOT_CP_STAGED else PILOT_AP_STAGED] = writer
+        for ((path, data) in inputs) writeExactPath(path, data, path)
+        val resultPath = if (cp) PILOT_CP_RESULT else PILOT_AP_RESULT
+        require(readPath(resultPath, true) == null && readPath(TRIGGER_PATH, true) == null)
+        writePath(TRIGGER_PATH, writer, 120_000)
+        val raw = waitPilotResult(resultPath)
+        archive("$mode.result", raw)
+        log(raw.toString(Charsets.US_ASCII).trim())
+
+        val executionFiles = linkedMapOf(TRIGGER_PATH to writer) + inputs
+        var disarmError: Exception? = null
+        for ((path, expected) in executionFiles) {
+            try {
+                val actual = readPath(path, true) ?: continue
+                check(actual.contentEquals(expected)) { "Changed staging file: $path" }
+                deletePath(path)
+                check(readPath(path, true) == null) { "Cleanup failed: $path" }
+            } catch (e: Exception) {
+                if (disarmError == null) disarmError = e
+            }
+        }
+        if (!cp) readPath(WBI_TEMP, true)?.let {
+            PilotGuard.wbi(it)
+            archive("$mode.wbi", it)
+            inputs[WBI_TEMP] = it
+        }
+        disarmError?.let { throw it }
+
+        val fields = PilotGuard.result(raw, cp, mode)
+        val owned = linkedMapOf<String, ByteArray>()
+        inputs[WBI_TEMP]?.let { owned[WBI_TEMP] = it }
+        owned[resultPath] = raw
+        for ((path, expected) in owned) {
+            val actual = readPath(path, true) ?: continue
+            require(actual.contentEquals(expected)) { "Changed staging file: $path" }
+            deletePath(path)
+            check(readPath(path, true) == null) { "Cleanup failed: $path" }
+        }
+        return fields
+    }
+
+    private suspend fun waitPilotResult(path: String): ByteArray {
+        repeat(120) {
+            readPath(path, true)?.let { return it }
+            delay(1000)
+        }
+        error("Pilot timeout; preserve camera state and do not power off")
     }
 
     fun close() {
