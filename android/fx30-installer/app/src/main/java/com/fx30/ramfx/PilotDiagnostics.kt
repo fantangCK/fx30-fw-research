@@ -3,8 +3,12 @@ package com.fx30.ramfx
 /** A previous writer receipt is not evidence of the current mount state. */
 internal object PilotDiagnostics {
     private const val PURGE_FAILURE = "FX30PILOTFLASH\nRESULT=FAIL\nreason=remount_ro\nmode=purge\nrecovery=do_not_reboot\n"
+    private const val UPDATE = "A6700PILOTFLASH\nRESULT=OK\nmode=pilot\natomic=1\n"
+    fun isUpdate(raw: ByteArray) = raw.contentEquals((UPDATE + "fsync=1\nreadback=OK\nremount_ro=ebusy_in_use\n").toByteArray()) ||
+        raw.contentEquals((UPDATE + "fsync=0\nreadback=OK\nremount_ro=0\n").toByteArray())
     fun previous(raw: ByteArray?): String = when {
         raw == null -> "absent"
+        isUpdate(raw) -> "pilot_update_ok"
         isPurgeRemountFailure(raw) -> "purge_remount_ro"
         raw.size !in 1..512 -> "unknown"
         raw.decodeToString().contains("do_not_reboot") -> "do_not_reboot"

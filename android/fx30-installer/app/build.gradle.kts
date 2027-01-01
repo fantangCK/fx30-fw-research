@@ -28,7 +28,7 @@ android {
         applicationId = "com.fx30.ramfx"
         minSdk = 26
         targetSdk = 34
-        versionCode = if (lab108) 15 else 19
+        versionCode = if (lab108) 15 else 23
         versionName = if (lab108) "1.0.8" else "2.0.0"
         buildConfigField("String", "RAMFX_VERSION", "\"$ramfxVersion\"")
         buildConfigField("boolean", "RAMFX_LAB", lab108.toString())
@@ -73,10 +73,6 @@ val formalAssets = tasks.register<Sync>("formalAssets") {
         include("ramfx-parts/manifest.json", "ramfx-parts/*.part", "ramfx-trigger.so", "ramfx-*.so.sha256")
         into("payloads")
     }
-    from(rootProject.file("module-assets")) {
-        include("fx30-modules.zip")
-        into("modules")
-    }
     from(rootProject.file("pilot-assets")) {
         into("pilot")
     }
@@ -84,7 +80,7 @@ val formalAssets = tasks.register<Sync>("formalAssets") {
 }
 android.sourceSets["main"].assets.setSrcDirs(listOf(formalAssets))
 
-tasks.withType<Test>().configureEach { inputs.files(formalAssets) }
+tasks.withType<Test>().configureEach { inputs.files(formalAssets); inputs.files(rootProject.fileTree("module-assets") { include("fx30-modules.zip") }) }
 tasks.named("preBuild") { dependsOn(formalAssets) }
 
 

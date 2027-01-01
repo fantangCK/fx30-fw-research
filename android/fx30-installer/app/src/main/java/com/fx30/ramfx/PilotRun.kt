@@ -4,6 +4,9 @@ import java.io.File
 import java.security.MessageDigest
 
 object PilotGuard {
+    internal fun priorDso(hash: String) = hash == "ca5e38bc1a68a6e74a14306fe493e240305865b42956eb6639d5e4202281f131" ||
+        hash == "9319cfd889c10ceb5b00b26af54ea60ef2c9dbbcfce898f7231f39625ec3e0de" ||
+        hash == "9785c8de0d84a4d3787835ea924079d1d80857441d6d57f688f772dfeabcc92f"
     // Only an explicit missing-file response is null. Never accept empty files or USB errors.
     internal fun requireNoInstalledDso(read: (String) -> ByteArray?) {
         for (path in listOf(SonyUsbSession.PILOT_DSO_PATH, SonyUsbSession.PILOT_DSO_LEGACY_PATH)) {
@@ -98,11 +101,17 @@ class PilotRun(private val usb: SonyUsbSession, private val assets: PilotAssets,
     }
 
     private fun dso() = usb.readAbsolute(SonyUsbSession.PILOT_DSO_PATH, true)
+    private fun coreState(bytes: ByteArray?) = when {
+        bytes == null -> "absent"
+        bytes.contentEquals(assets.pilotDso) -> "current"
+        PilotGuard.priorDso(ElfVerifier.sha256Hex(bytes)) -> "prior"
+        else -> "other"
+    }
     private fun wbi() = usb.readAbsolute(SonyUsbSession.WBI_BACKUP, true)?.also { PilotGuard.wbi(it) }
     private fun previousResult(occupied: List<String>): String {
         if (SonyUsbSession.PILOT_AP_RESULT !in occupied) return "absent"
         val raw = requireNotNull(usb.readAbsolute(SonyUsbSession.PILOT_AP_RESULT))
-        if (raw.size !in 1..512 || !raw.decodeToString().startsWith("FX30PILOTFLASH\n")) {
+        if (raw.size !in 1..512 || (!PilotDiagnostics.isUpdate(raw) && !raw.decodeToString().startsWith("FX30PILOTFLASH\n"))) {
             log("[WARN] Unknown AP result: ${raw.size} B · ${ElfVerifier.sha256Hex(raw)}")
             return PilotDiagnostics.previous(raw)
         }
@@ -116,7 +125,31 @@ class PilotRun(private val usb: SonyUsbSession, private val assets: PilotAssets,
         val occupied = usb.pilotOccupancy()
         if (occupied.isEmpty()) { log("[OK] 无临时残留 / No staging files"); return }
         check(SonyUsbSession.BUSY_PATH !in occupied) { "Camera busy" }
-        previousResult(occupied)
+        val previous = previousResult(occupied)
+        if (previous == "pilot_update_ok" && occupied == listOf(SonyUsbSession.PILOT_AP_RESULT)) {
+            val saved = File(dir, "previous.result").readBytes()
+            check(ApScratch.canClearUpdate(saved, image(false), image(true), coreState(dso()) in setOf("current", "prior"),
+                usb.readAbsolute(SonyUsbSession.PILOT_DSO_LEGACY_PATH, true) != null, usb.inspectUsrMount())) {
+                I18n.t("镜像、DSO 或 /usr 只读状态未确认，已保留回执。", "Images, DSO or read-only /usr not verified; receipt preserved.")
+            }
+            usb.clearUpdateReceipt(saved)
+            log(I18n.t("[OK] 仅清理了已备份的更新回执，请重新一键检测。", "[OK] Cleared only the archived update receipt. Run checks again."))
+            return
+        }
+        if (previous == "pilot_update_ok" && occupied.toSet() == ApScratch.updatePaths.toSet()) {
+            val files = ApScratch.updatePaths.associateWith { path ->
+                requireNotNull(usb.readAbsolute(path)).also { save(path.substringAfterLast('/'), it) }
+            }
+            check(files[SonyUsbSession.PILOT_AP_RESULT].contentEquals(File(dir, "previous.result").readBytes()))
+            val installed = requireNotNull(dso())
+            ApScratch.validateUpdate(files, assets, installed, image(false), image(true),
+                usb.readAbsolute(SonyUsbSession.PILOT_DSO_LEGACY_PATH, true) != null, usb.inspectUsrMount())
+            usb.removeVerifiedApScratch(files)
+            check(installed.contentEquals(dso()) && usb.inspectUsrMount() == "ro") { "Post-cleanup state changed; stop" }
+            log(I18n.t("[OK] 已备份并清理上次 DSO 更新的 5 个暂存文件，常驻核心未变。请重新检测。",
+                "[OK] Archived and cleared five DSO update files. Installed core unchanged. Recheck before updating."))
+            return
+        }
         check(occupied.toSet() == ApScratch.paths.toSet()) { "保留现场 / Unexpected staging: $occupied" }
         val files = ApScratch.paths.associateWith { path ->
             val bytes = requireNotNull(usb.readAbsolute(path))
@@ -191,7 +224,7 @@ class PilotRun(private val usb: SonyUsbSession, private val assets: PilotAssets,
         val previous = previousResult(occupied)
         if (occupied.isNotEmpty()) log("[WARN] " + I18n.t("保留现场，不触发检查程序：", "Preserved; writer checks skipped: ") + occupied.joinToString())
         val old = dso()
-        val dsoState = when { old == null -> "absent"; old.contentEquals(assets.pilotDso) -> "current"; else -> "other" }
+        val dsoState = coreState(old)
         log("DSO: $dsoState · " + (old?.let { ElfVerifier.sha256Hex(it) } ?: "—"))
         // The current-path DSO being absent says nothing about the legacy /usr/lib/pilot.so;
         // an inert leftover there is still a non-stock file and must be reported separately.
@@ -264,6 +297,11 @@ class PilotRun(private val usb: SonyUsbSession, private val assets: PilotAssets,
                 I18n.t("联合核验未通过或相机状态已变化，未开始固件写入。请保留日志。", "Combined check failed or state changed. No firmware write started. Keep logs.")
             }
         }
+        if (action == "ap-update-pilot") {
+            val fresh = mutableListOf<CheckReport>()
+            inspect(PilotChecks.components("all-check")) { fresh.add(it) }
+            check(PilotGuide.canUpdate(fresh)) { I18n.t("仅适用于已核验的旧版核心。若已是新版，无需重复更新。", "Requires a verified previous core. Do not reinstall the current version.") }
+        }
         if (action == "ap-install") usb.requireNoInstalledDso()
         val state = image(cp, true)
         val old = dso()
@@ -289,7 +327,7 @@ class PilotRun(private val usb: SonyUsbSession, private val assets: PilotAssets,
             check(mount == "ro") { I18n.t("/usr 不是只读（$mount），拒绝写入；保持供电排查或确认安全后冷启动恢复。", "/usr not read-only ($mount); keep power on, investigate or cold boot before retry.") }
         }
         if (guide?.removing == true) {
-            check(state == (if (action == "ap-purge") "baseline" else "patched") && current && status == (if (cp) "clear" else "zero"))
+            check(state == (if (action == "ap-purge") "baseline" else "patched") && coreState(old) in setOf("current", "prior") && status == (if (cp) "clear" else "zero"))
             check(usb.readAbsolute(SonyUsbSession.PILOT_DSO_LEGACY_PATH, true) == null)
         }
         val mode = when (action) {
@@ -304,7 +342,8 @@ class PilotRun(private val usb: SonyUsbSession, private val assets: PilotAssets,
             }
             "ap-update-pilot" -> {
                 check(state == "patched" && status == "zero" && old != null && !current) { "Requires patched AP, cleared WBI and a previous DSO" }
-                check(ElfVerifier.sha256Hex(old) == "9785c8de0d84a4d3787835ea924079d1d80857441d6d57f688f772dfeabcc92f") { "Unrecognized prior DSO" }
+                check(probe["window_mask"] == "0xf" && usb.readAbsolute(SonyUsbSession.PILOT_DSO_LEGACY_PATH, true) == null) { "AP windows or legacy DSO mismatch" }
+                check(PilotGuard.priorDso(ElfVerifier.sha256Hex(old))) { "Unrecognized prior DSO" }
                 "pilot"
             }
             "cp-install" -> { check(state == "baseline" && current && image(false) == "patched"); "apply" }
@@ -316,7 +355,7 @@ class PilotRun(private val usb: SonyUsbSession, private val assets: PilotAssets,
         }
         check(android.os.SystemClock.elapsedRealtime() - start < 1_800_000L) { "Preflight expired" }
         if (action == "ap-full-uninstall" || action == "ap-purge") {
-            check(old == null || current || ElfVerifier.sha256Hex(old) == "9785c8de0d84a4d3787835ea924079d1d80857441d6d57f688f772dfeabcc92f") { "Unknown DSO; refuse removal" }
+            check(old == null || current || PilotGuard.priorDso(ElfVerifier.sha256Hex(old))) { "Unknown DSO; refuse removal" }
         }
         val result = writer(mode)
         if (mode == "force-restore" && result["wbi_status"] != "clear") {

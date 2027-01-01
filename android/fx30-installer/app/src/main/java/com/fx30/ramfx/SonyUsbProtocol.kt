@@ -946,8 +946,20 @@ class SonyUsbSession(
             "/tmp/jiritsu/.pilotflash.wbi.bak.tmp").filter { readPath(it, true) != null }
     }
 
+    internal fun clearUpdateReceipt(saved: ByteArray) {
+        check(PilotDiagnostics.isUpdate(saved) && pilotOccupancy() == listOf(PILOT_AP_RESULT))
+        check(inspectUsrMount() == "ro" && readPath(BUSY_PATH, true) == null && saved.contentEquals(readPath(PILOT_AP_RESULT)))
+        deletePath(PILOT_AP_RESULT)
+        pilotPreflight()
+    }
+
     internal fun removeVerifiedApScratch(files: Map<String,ByteArray>) {
-        val paths = ApScratch.paths
+        val update = PILOT_AP_PILOT in files
+        val paths = if (update) ApScratch.updatePaths else ApScratch.paths
+        if (update) {
+            check(inspectUsrMount() == "ro" && readPath(PILOT_DSO_LEGACY_PATH, true) == null)
+            check(files.getValue(PILOT_AP_PILOT).contentEquals(readAbsolute(PILOT_DSO_PATH)))
+        }
         check(files.keys == paths.toSet() && pilotOccupancy().toSet() == files.keys)
         // Check the entire snapshot before the first deletion; retain the receipt until last.
         for (path in paths) check(files.getValue(path).contentEquals(readPath(path))) { "Changed: $path" }

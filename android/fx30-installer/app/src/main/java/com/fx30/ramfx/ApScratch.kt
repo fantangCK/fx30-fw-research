@@ -32,6 +32,26 @@ internal object ApScratch {
         }
     }
 
+    fun canClearUpdate(raw: ByteArray, ap: String, cp: String, recognized: Boolean, legacy: Boolean, mount: String) =
+        PilotDiagnostics.isUpdate(raw) && ap == "patched" && cp in setOf("baseline", "patched") &&
+            recognized && !legacy && mount == "ro"
+
+    // A desktop DSO update stages the DSO instead of an AP patch plan.
+    val updatePaths = paths.map { if (it == SonyUsbSession.PILOT_AP_PLAN) SonyUsbSession.PILOT_AP_PILOT else it }
+
+    fun validateUpdate(files: Map<String, ByteArray>, assets: PilotAssets, installed: ByteArray,
+                       ap: String, cp: String, legacy: Boolean, mount: String) {
+        check(files.keys == updatePaths.toSet()) { "Incomplete or unexpected update staging" }
+        val recognized = installed.contentEquals(assets.pilotDso) || PilotGuard.priorDso(ElfVerifier.sha256Hex(installed))
+        check(canClearUpdate(files.getValue(SonyUsbSession.PILOT_AP_RESULT), ap, cp, recognized, legacy, mount)) {
+            "Unverified images, DSO, receipt or /usr; files preserved"
+        }
+        check(files[SonyUsbSession.TRIGGER_PATH].contentEquals(assets.apWriter) &&
+            files[SonyUsbSession.PILOT_AP_STAGED].contentEquals(assets.apWriter) &&
+            files[SonyUsbSession.PILOT_AP_MODE].contentEquals("pilot\n".toByteArray()) &&
+            files[SonyUsbSession.PILOT_AP_PILOT].contentEquals(installed)) { "Update files do not match the installed core" }
+    }
+
     // Android five-file staging is distinct from desktop single-result recovery.
     fun validatePurgeFailure(files: Map<String,ByteArray>, assets: PilotAssets, ap: String, cp: String,
                              hasDso: Boolean, hasWbi: Boolean, localReceipt: Boolean) {

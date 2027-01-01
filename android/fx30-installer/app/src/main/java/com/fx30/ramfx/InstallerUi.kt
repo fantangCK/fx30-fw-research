@@ -269,7 +269,7 @@ internal class InstallerUi(val host: MainActivity, private val execute: (String)
             if (!blocked && reports.values.any { "occupied" in it.fields }) {
                 row(t("核验并清理 AP 临时文件","Verify and clear AP staging"),R.drawable.ic_settings,action="ap-scratch") { run("ap-scratch") };rule(56)
             }
-            row(t("SD 卡部署 · 读卡器","SD card · OTG reader"),R.drawable.ic_card,action="msc") { run("msc") };rule(56)
+            row(t("导入模块包 · SD 卡部署","Import ZIP · SD card"),R.drawable.ic_card,action="msc") { run("msc") };rule(56)
             row(t("安装与恢复","Install & recovery"),R.drawable.ic_settings) { open("manage") };rule(56);logLink()
         }
     }

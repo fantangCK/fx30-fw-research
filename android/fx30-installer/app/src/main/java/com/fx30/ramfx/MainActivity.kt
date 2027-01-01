@@ -168,31 +168,21 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(android.R.string.ok, null).show()
     }
 
-    private val moduleExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    private var imported: ModulePack.Imported? = null
+    private val moduleImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null || busy) return@registerForActivityResult
+        imported = null
         setBusy(true)
         lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    val bytes = assets.open("modules/fx30-modules.zip").use { ModulePack.cardArchive(it.readBytes()) }
-                    requireNotNull(contentResolver.openOutputStream(uri,"wt")).use { it.write(bytes) }
-                    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-                        val buffer = ByteArray(8192)
-                        var offset = 0
-                        while (offset < bytes.size) {
-                            val n = input.read(buffer,0,minOf(buffer.size,bytes.size-offset))
-                            check(n > 0 && (0 until n).all { buffer[it] == bytes[offset+it] }) { "ZIP readback mismatch" }
-                            offset += n
-                        }
-                        check(input.read() == -1) { "Unexpected trailing data" }
-                    }
+                imported = withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openInputStream(uri)).use(ModulePack::read)
                 }
-                ui.details(I18n.t("已导出并核验，尚未部署", "Export verified, not deployed"), I18n.t(
-                    "用电脑或能读卡的设备解压。先备份卡上原有 pilot 文件夹及配置，再将解压出的 pilot 放在卡根目录，与 DCIM 同级。确认路径为 pilot/modules.json，不要直接复制 ZIP。",
-                    "Extract on a computer or device that can read the card. Back up any existing pilot folder and settings. Place pilot next to DCIM and check pilot/modules.json. Do not copy the ZIP itself."))
+                appendLog("[SD] ZIP SHA-256: ${imported?.digest}")
             } catch (e: Exception) {
-                ui.details(I18n.t("导出未核验，请勿使用该文件", "Export not verified. Do not use this file."), e.message.orEmpty())
+                ui.details(I18n.t("模块包导入失败，未写卡", "Import failed. No card writes."), e.message.orEmpty())
             } finally { setBusy(false) }
+            if (imported != null) chooseMsc()
         }
     }
 
@@ -210,14 +200,24 @@ class MainActivity : AppCompatActivity() {
             else -> I18n.t("等系统文件管理器显示 SD 卡后点重新检测。若提示格式化，请取消。", "Refresh once Android Files shows the card. Cancel any format prompt.")
         }
         appendLog("[SD] $status · ${volumes.map { it.state }}")
+        val pack = imported
+        if (pack == null) {
+            try { moduleImport.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+            catch (e: Exception) { cardProblem(e) }
+            return
+        }
         val select = rw > 0
+        val info =
+            "FX30 6.01 · ${ModulePack.names(pack.files.getValue("modules.json")).size} + SDB (off)\nSHA-256: ${pack.digest}\n" +
+            I18n.t("仅使用可信来源并核对发布摘要。选择 SD 卡后自动对比，确认前不写入。", "Use a trusted source and check the published digest. Selecting a card previews changes without writing.")
         MaterialAlertDialogBuilder(this).setTitle(I18n.t("SD 卡部署 · OTG 读卡器", "SD card · OTG reader"))
-            .setMessage("$status\n\n$hint")
+            .setMessage("$info\n\n$status\n\n$hint")
             .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(I18n.t("导出模块包", "Export ZIP")) { _, _ ->
-                try { moduleExport.launch("FX30-Pilot-SD.zip") } catch (e: Exception) { cardProblem(e) }
+            .setNeutralButton(I18n.t("更换模块包", "Change ZIP")) { _, _ ->
+                try { moduleImport.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+                catch (e: Exception) { cardProblem(e) }
             }
-            .setPositiveButton(if (select) I18n.t("选择 SD 卡", "Select card") else I18n.t("重新检测", "Refresh")) { _, _ ->
+            .setPositiveButton(if (select) I18n.t("分析 SD 卡", "Analyze card") else I18n.t("重新检测", "Refresh")) { _, _ ->
                 if (!select) chooseMsc() else try { mscPicker.launch(null) } catch (e: Exception) { cardProblem(e) }
             }.show()
     }
@@ -227,7 +227,13 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val card = MscModules(this@MainActivity, uri, ::appendLog)
-                val summary = withContext(Dispatchers.IO) { card.inspect() }
+                val pack = requireNotNull(imported) { I18n.t("请重新导入 ZIP", "Import the ZIP again") }
+                val summary = withContext(Dispatchers.IO) { card.inspect(pack.files) }
+                appendLog(summary)
+                if (!card.hasChanges) {
+                    ui.details(if (card.blocked) I18n.t("模块冲突，未写入", "Module conflict; no writes") else I18n.t("无需写入", "No writes needed"), summary)
+                    return@launch
+                }
                 MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle(I18n.t("确认模块部署", "Confirm module deployment"))
                     .setMessage(summary + I18n.t("\n\n请确认这是已安装 Pilot 的 FX30 6.01 所用的卡。读卡器无法核验机身。自动解压期间请勿拔卡。", "\n\nConfirm this card belongs to an FX30 6.01 with Pilot installed. A reader cannot verify the camera. Keep the card connected."))
@@ -260,8 +266,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPilotGuide() {
         MaterialAlertDialogBuilder(this).setTitle(I18n.t("一键安装 Pilot · FX30 6.01", "Install Pilot · FX30 6.01"))
-            .setMessage(I18n.t("1. 保持供电，用 OTG 数据线连接一台相机，USB 选择海量存储（MSC）。\n2. 每次弹出 USB 授权都点允许。先核验安装包和 AP、CP，再决定下一步。\n3. AP 和可选 CP 分别确认写入，成功后按提示冷启动并复检。最后用 OTG 读卡器将 SD 卡接入手机，自动解压模块。\n\n测试版。出现异常请保持供电，不要拔线或重试。",
-                "Keep one FX30 powered and connect by OTG in MSC mode. Allow each USB prompt. Verify the package and camera first. AP and optional CP require separate confirmation and cold-boot checks, then use an OTG card reader on this phone. Experimental: on errors keep power and USB connected; do not retry."))
+            .setMessage(I18n.t("1. 保持供电，用 OTG 数据线连接一台相机，USB 选择海量存储（MSC）。\n2. 每次弹出 USB 授权都点允许。先核验安装包和 AP、CP，再决定下一步。\n3. AP 和可选 CP 分别确认写入，成功后按提示冷启动并复检。最后用 OTG 读卡器将 SD 卡接入手机，导入独立模块 ZIP 并分析差异。\n\n测试版。出现异常请保持供电，不要拔线或重试。",
+                "Keep one FX30 powered and connect by OTG in MSC mode. Allow each USB prompt. Verify the package and camera first. AP and optional CP require separate confirmation and cold-boot checks, then import the module ZIP and analyze the card using an OTG reader. Experimental: on errors keep power and USB connected; do not retry."))
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(I18n.t("开始检测", "Start checks")) { _, _ -> runPilotAction("all-check", PilotStep.START) }.show()
     }
@@ -300,7 +306,7 @@ class MainActivity : AppCompatActivity() {
             "ap-install" -> I18n.t("这将直接写入 FX30 6.01 AP 固件并清理 WBI2。写入期间不要断开 USB 或关机。", "This directly writes FX30 6.01 AP firmware and clears WBI2. Do not disconnect USB or power off during the write.")
             "cp-install" -> I18n.t("这将直接写入 FX30 6.01 CP 固件。写入期间不要断开 USB 或关机。", "This directly writes FX30 6.01 CP firmware. Do not disconnect USB or power off during the write.")
             "ap-full-uninstall" -> I18n.t("此步只还原 AP，不删除 DSO 或备份。成功后需冷启动复检，再单独确认清理。确认已有备份且相机保持供电。", "Restore AP only. After success, cold boot and recheck before confirming purge separately. Confirm backups exist and keep the camera powered.")
-            "ap-scratch" -> I18n.t("仅适用于 AP、CP 已恢复原厂且常驻 DSO 不存在的相机。请先断电冷启动。此操作先备份并核验上次结果，仅删除匹配的 5 个服务暂存文件以解除触发器，再运行只读 writer 复核 /usr 是否只读。不改固件、WBI 或 SD 卡。purge 失败仅在机内 WBI 备份不存在且手机原始回执与现场完全匹配时清理；其他异常保留现场。", "Only for stock AP and CP with no DSO after a cold boot. Backs up and verifies the previous result, removes five matching staging files to disarm the trigger, then runs a read-only writer check for /usr. No firmware, WBI or SD writes. A failed purge is cleared only when the camera WBI backup is absent and the original local receipt matches; other anomalies are preserved.")
+            "ap-scratch" -> I18n.t("先备份再核验。更新残留仅接受单独成功回执或完整 5 件套，须确认 AP、CP、已安装核心和 /usr 只读。卸载残留仅在恢复原厂且无常驻核心后处理。未知文件保留。不会删除常驻 DSO、机内备份或卡上模块。", "Archive and verify first. For updates, only a success receipt or its exact five-file set is eligible after image, core and read-only mount checks. Removal cleanup requires stock images and no core. Unknown files, installed DSO, backups and card modules are preserved.")
             "ap-purge" -> I18n.t("这将删除 Pilot 持久化 DSO 和设备端备份，不还原 AP 窗口。仅在还原成功后已冷启动、无失败警告且 AP、CP 均为原厂时确认。", "This removes the persistent Pilot DSO and device backup without restoring AP windows. Confirm a successful restore, a subsequent cold boot, no failure warnings and stock AP and CP.")
             "ap-legacy-purge" -> I18n.t("仅用于原厂 AP、无常驻 DSO、机内 WBI 备份不存在，且 /usr/lib/pilot.so 为已识别旧版 Pilot 残留的相机。将用上游默认路径 writer 执行 purge：先核验镜像与 WBI，再删除该文件并恢复 /usr 只读；不改 appFw 窗口。", "Only for stock AP with no resident DSO, no on-camera WBI backup, and a recognized legacy /usr/lib/pilot.so. Runs the upstream default-path writer purge: verifies image and WBI, deletes the file and restores /usr read-only. appFw windows are not modified.")
             "ap-update-pilot" -> I18n.t("这将只更新 /usr/lib/pilot_fx30.so，不重写 appFw.so 窗口。确认 AP 已安装且相机保持供电。", "This updates only /usr/lib/pilot_fx30.so without rewriting appFw.so windows. Confirm AP is installed and keep the camera powered.")
@@ -371,15 +377,11 @@ class MainActivity : AppCompatActivity() {
                 appendLog("\n=== PILOT $action (Android direct) ===")
                 val assets = PilotAssets(this@MainActivity)
                 appendLog("[OK] FX30 6.01 · AP/CP writers + plans + map + DSO SHA-256")
-                if (action == "doctor" || guide != null) {
-                    this@MainActivity.assets.open("modules/fx30-modules.zip").use { ModulePack.unpack(it.readBytes()) }
-                    appendLog("[OK] FX30 6.01 · 14 SD modules + SDB (off) · SHA-256")
-                    if (action == "doctor") { success = true; return@launch }
-                }
+                if (action == "doctor") { success = true; return@launch }
                 val checks = PilotChecks.components(action)
                 val reports = mutableListOf<CheckReport>()
                 if (guide != null) appendLog(I18n.t("请在手机上允许 USB 访问；连接切换期间请勿拔线。", "Allow USB access on the phone. Stay connected during mode changes."))
-                if (checks.isNotEmpty() || action == "ap-scratch" || guide != null) {
+                if (checks.isNotEmpty() || action in setOf("ap-scratch", "ap-update-pilot") || guide != null) {
                     val device = awaitCheckDevice()
                     if (device == null) {
                         summary = I18n.t("已取消等待，未连接相机", "Cancelled before connecting")
@@ -403,13 +405,16 @@ class MainActivity : AppCompatActivity() {
                         }
                         "$part $state"
                     }
-                    val issues = if (guide == PilotStep.AP_RESTORED && PilotGuide.choose(guide, reports) == PilotChoice.PURGE)
-                        emptyList() else reports.mapNotNull(PilotChecks::issue).distinct()
+                    val issues = if (guide?.removing == true)
+                        reports.mapNotNull { PilotChecks.forRemoval(it, guide == PilotStep.AP_RESTORED) }.distinct()
+                    else reports.mapNotNull(PilotChecks::issue).distinct()
                     summary = if (issues.isEmpty()) states else "$states · ${issues.joinToString()}"
                     if (guide != null) {
                         val choice = PilotGuide.choose(guide, reports)
                         val coldBootRecovery = PilotChecks.coldBootRecovery(reports)
-                        val hint = if (coldBootRecovery) I18n.t("卸载主体已完成。不要再重复一键检测：残留的 libJit.so 可能在每次进入服务模式时重复执行 purge。先正常关机并取电池冷启动；再连接相机，在「安装与恢复」执行「核验并清理 AP 临时文件」。不要在开机状态拔电池。", "Uninstall is effectively complete. Do not repeat checks: leftover libJit.so may rerun purge whenever service mode starts. Power off normally and cold boot with the battery removed; then reconnect and run Verify and clear AP staging. Never remove the battery while powered on.") else when (choice) {
+                        val hint = if (guide == PilotStep.START && PilotGuide.canUpdate(reports))
+                            I18n.t("已安装旧版核心。请在 AP 中选择「更新 Pilot 框架」，无需重新安装。", "Previous core detected. Select Update DSO under AP instead of reinstalling.")
+                        else if (coldBootRecovery) I18n.t("卸载主体已完成。不要再重复一键检测：残留的 libJit.so 可能在每次进入服务模式时重复执行 purge。先正常关机并取电池冷启动；再连接相机，在「安装与恢复」执行「核验并清理 AP 临时文件」。不要在开机状态拔电池。", "Uninstall is effectively complete. Do not repeat checks: leftover libJit.so may rerun purge whenever service mode starts. Power off normally and cold boot with the battery removed; then reconnect and run Verify and clear AP staging. Never remove the battery while powered on.") else when (choice) {
                             PilotChoice.AP -> I18n.t("下一步：确认安装 AP", "Next: confirm AP installation")
                             PilotChoice.OPTIONAL_CP -> I18n.t("下一步：选择是否安装 CP", "Next: choose optional CP")
                             PilotChoice.CARD -> I18n.t("无需重复写入。下一步：OTG 读卡器部署", "No firmware write needed. Next: card modules")

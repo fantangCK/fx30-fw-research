@@ -104,21 +104,41 @@ class MscModules(private val context: Context, private val tree: Uri, private va
     private var before: Map<String,ByteArray>? = null
     private var existing: Entry? = null
     private lateinit var target: Map<String,ByteArray>
-    fun inspect(): String {
+    var hasChanges = false
+        private set
+    var blocked = false
+        private set
+    fun inspect(pack: Map<String,ByteArray>): String {
         requireMounted()
-        val pack = context.assets.open("modules/fx30-modules.zip").use { ModulePack.unpack(it.readBytes()) }
         existing = card()
         val old = existing?.let { snapshot(it.uri) }.orEmpty()
-        target = ModulePack.merge(pack, old)
+        val plan = ModulePack.plan(pack, old)
+        target = plan.target
+        blocked = plan.blocked
+        hasChanges = !blocked && plan.changes.isNotEmpty()
         require(target.size + target.keys.flatMap { path ->
             path.indices.filter { path[it] == '/' }.map { path.take(it) }
         }.distinct().size <= 512) { "Too many files; use desktop backup" }
         require(target.values.sumOf { it.size.toLong() } <= 16L * 1024 * 1024)
         before = old
-        return "SD · $volume:/pilot/\nFX30 6.01 · 14 modules + SDB (off)\n" +
-            if (existing == null) I18n.t("新建模块目录", "New installation") else I18n.t("保留配置，旧目录改名备份", "Preserve settings and rename the old directory as backup")
+        return buildString {
+            appendLine("SD · $volume:/pilot/ · FX30 6.01")
+            val updates = plan.rows.count { it.binary == ModuleUpdates.State.UPDATE }
+            val added = plan.rows.count { it.binary == ModuleUpdates.State.ADD }
+            val configs = plan.rows.sumOf { row -> row.configs.values.count {
+                it == ModuleUpdates.State.UPDATE || it == ModuleUpdates.State.ADD
+            } }
+            appendLine(I18n.t("模块更新 $updates · 新增 $added · 配置变化 $configs", "Updates $updates · Add $added · Config changes $configs"))
+            if (blocked) appendLine(I18n.t("卡上有较新或版本未知的文件，已停止整包写入。请核对模块来源。", "Newer or unknown files on card. Deployment blocked; check module sources."))
+            appendLine(I18n.t("SDB 默认关闭 · 差异优先显示", "SDB off by default · Differences first"))
+            plan.rows.forEach { appendLine("\n" + it.label()) }
+            val shared = plan.changes.filterNot { it.endsWith(".so") || it.startsWith("modules/") }
+            if (shared.isNotEmpty()) appendLine(I18n.t("\n公共文件：", "\nShared files: ") + shared.joinToString())
+            if (hasChanges && existing != null) append(I18n.t("\n先暂存完整目录并核验，保留旧目录备份。", "\nStage and verify the entire folder; retain a backup."))
+        }
     }
     fun deploy() {
+        check(!blocked) { "Module version conflict" }
         val old = requireNotNull(before)
         check(card() == existing)
         existing?.let { verify(it.uri, old) }
@@ -160,6 +180,6 @@ class MscModules(private val context: Context, private val tree: Uri, private va
             throw failure
         }
         requireMounted()
-        log("[OK] 14 modules + SDB (off) · ${target.size} files verified · $volume:/pilot/")
+        log("[OK] FX30 6.01 · ${target.size} files verified · $volume:/pilot/")
     }
 }
