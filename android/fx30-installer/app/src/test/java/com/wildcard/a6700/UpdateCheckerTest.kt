@@ -124,4 +124,26 @@ class UpdateCheckerTest {
             if (!server.isClosed) server.close()
         }
     }
+    @Test fun sameTagComparesInstallerBuild() {
+        fun compare(tag: String, title: String) = UpdateChecker.compareRelease(UpdateRelease(tag,title,"","",emptyList()),"2.0.0",25)
+        assertEquals(-1,compare("v2.0.0","FX30 Installer v2.0.0 · Build 23"))
+        assertEquals(0,compare("v2.0.0","Build 25"))
+        assertEquals(1,compare("v2.0.0","Build 26"))
+        assertEquals(1,compare("v2.0.0-build.26",""))
+        assertEquals(0,compare("v2.0.0","FX30 Installer"))
+        assertEquals(1,compare("v2.0.1","Build 1"))
+        assertEquals(-1,compare("v1.0.7","Build 99"))
+        assertTrue(runCatching { compare("modules-fx30-6.01","Build 99") }.isFailure)
+    }
+
+    @Test fun stableReleaseOnlyAndDigest() {
+        val root = "https://github.com/${UpdateChecker.DEFAULT_REPO}/releases/"
+        val hash = "a".repeat(64)
+        val data = """{"tag_name":"v2.0.0","name":"Build 26","draft":false,"prerelease":false,"html_url":"${root}tag/v2.0.0",
+            "assets":[{"name":"Installer.apk","size":123,"browser_download_url":"${root}download/v2.0.0/Installer.apk","digest":"sha256:$hash"}]}"""
+        assertEquals(hash,UpdateChecker.parseRelease(data).apkAsset()?.digest)
+        assertTrue(runCatching { UpdateChecker.parseRelease(data.replace("false","true")) }.isFailure)
+        assertTrue(runCatching { UpdateChecker.parseRelease(data.replace("github.com","example.org")) }.isFailure)
+        assertTrue(UpdateChecker.parseRelease(data.replace("Installer.apk","Modules.zip")).apkAssets().isEmpty())
+    }
 }

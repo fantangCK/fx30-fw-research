@@ -19,6 +19,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +32,11 @@ import java.io.IOException
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        // One request per cold process. No Activity is retained across recreation.
+        private val startupRelease by lazy {
+            CoroutineScope(Dispatchers.IO).async { runCatching { UpdateChecker.fetchLatestRelease() } }
+        }
+        private var startupHandled = false // main thread only
         private const val ACTION_USB_PERMISSION = "com.fx30.ramfx.USB_PERMISSION"
     }
 
@@ -91,6 +98,7 @@ class MainActivity : AppCompatActivity() {
 
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
         ui = InstallerUi(this, ::dispatchUi)
+        if (!startupHandled) checkStartupRelease()
         val filter = IntentFilter().apply {
             addAction(ACTION_USB_PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -133,6 +141,7 @@ class MainActivity : AppCompatActivity() {
             "restore" -> runRestoreLooks()
             "update" -> runCheckUpdates()
             "msc" -> chooseMsc()
+            "module-download" -> onlineModules()
             "guide" -> showPilotGuideDialog()
             "pilot-guide" -> startPilotGuide()
             "pilot-remove" -> MaterialAlertDialogBuilder(this)
@@ -156,6 +165,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private var manageOnly = false
     private val mscPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null && !busy) inspectMsc(uri)
     }
@@ -169,20 +179,79 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var imported: ModulePack.Imported? = null
-    private val moduleImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || busy) return@registerForActivityResult
+    private val moduleImport = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty() || busy) return@registerForActivityResult
         imported = null
         setBusy(true)
         lifecycleScope.launch {
             try {
                 imported = withContext(Dispatchers.IO) {
-                    requireNotNull(contentResolver.openInputStream(uri)).use(ModulePack::read)
+                    require(uris.size <= 64)
+                    val column = android.provider.OpenableColumns.DISPLAY_NAME
+                    val names = uris.map { uri ->
+                        requireNotNull(contentResolver.query(uri,arrayOf(column),null,null,null)).use {
+                            require(it.moveToFirst()); requireNotNull(it.getString(it.getColumnIndexOrThrow(column)))
+                        }
+                    }
+                    ModulePack.readLocal(names) { requireNotNull(contentResolver.openInputStream(uris[it])) }
                 }
-                appendLog("[SD] ZIP SHA-256: ${imported?.digest}")
+                appendLog("[SD] SHA-256: ${imported?.digest}")
             } catch (e: Exception) {
-                ui.details(I18n.t("模块包导入失败，未写卡", "Import failed. No card writes."), e.message.orEmpty())
+                ui.details(I18n.t("模块导入失败，未写卡", "Import failed. No card writes."), e.message.orEmpty())
             } finally { setBusy(false) }
             if (imported != null) chooseMsc()
+        }
+    }
+
+    private fun onlineModules() {
+        if (busy) return
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                val packs = withContext(Dispatchers.IO) { OnlineModules.list(UpdateChecker.releases()) }
+                if (packs.isEmpty()) {
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle(I18n.t("暂无在线模块包", "No online module packs"))
+                        .setMessage(I18n.t("最近 30 条 GitHub 发布中未找到 FX30 6.01 正式模块 ZIP。仍可导入本地包。", "No stable FX30 6.01 module ZIP in the last 30 releases. You can still import a local ZIP."))
+                        .setPositiveButton(I18n.t("模组管理", "Manage modules")) { _,_ -> chooseMsc() }
+                        .setNegativeButton(android.R.string.cancel,null).show()
+                } else {
+                    val labels = packs.map { "${it.release.name.ifBlank { it.release.tagName }}\n${it.asset.name} · ${(it.asset.size+1023)/1024} KiB" }
+                    MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle(I18n.t("选择模块包 · FX30 6.01", "Choose modules · FX30 6.01"))
+                        .setItems(labels.toTypedArray()) { _,i -> downloadModules(packs[i]) }
+                        .setNegativeButton(android.R.string.cancel,null).show()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { ui.details(I18n.t("GitHub 查询失败，未写卡", "GitHub unavailable, no writes"),e.message.orEmpty()) }
+            finally { setBusy(false) }
+        }
+    }
+
+    private fun downloadModules(pack: OnlineModules.Pack) {
+        if (busy) return
+        setBusy(true)
+        imported = null
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(I18n.t("下载并校验模块包", "Downloading and verifying"))
+            .setMessage(pack.asset.name).setCancelable(false).show()
+        lifecycleScope.launch {
+            try {
+                val verified = withContext(Dispatchers.IO) {
+                    var last = -1
+                    OnlineModules.download(pack,cacheDir) { bytes,total ->
+                        val percent = (bytes*100/total).toInt()
+                        if (percent != last) {
+                            last = percent
+                            runOnUiThread { if (dialog.isShowing) dialog.setMessage("${pack.asset.name}\n$percent%") }
+                        }
+                    }
+                }
+                imported = verified
+                appendLog("[GitHub] ${pack.asset.name} · SHA-256 ${verified.digest}")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { ui.details(I18n.t("模块下载或校验失败，未写卡", "Module download or verification failed, no writes"),e.message.orEmpty()) }
+            finally { dialog.dismiss(); setBusy(false) }
+            if (imported != null && !isFinishing && !isDestroyed) chooseMsc()
         }
     }
 
@@ -195,30 +264,28 @@ class MainActivity : AppCompatActivity() {
         val hint = I18n.t(
             "固件操作完成且无恢复警告后，关闭相机，取出 SD 卡，插入读卡器并通过 OTG 接入手机。无需连接相机。",
             "After firmware work finishes with no recovery warning, power off the camera. Insert its SD card into an OTG reader connected to this phone. No camera connection required.") + "\n\n" + when {
-            rw > 0 -> I18n.t("选择含 DCIM 的 SD 卡根目录。确认后自动解压到 /pilot/，备份旧目录并读回核验。", "Select the card root containing DCIM. Confirm to extract to /pilot/, back up the old folder and verify by reading back.")
+            rw > 0 -> I18n.t("选择含 DCIM 的 SD 卡根目录。确认后同步 /pilot/，备份旧目录并读回核验。", "Select the card root containing DCIM. Confirm to sync /pilot/, back up the old folder and verify by reading back.")
             ro > 0 -> I18n.t("仅检测到只读卷。检查 SD 卡锁定开关和读卡器，再重新检测。", "Only read-only storage found. Check the card lock and reader, then refresh.")
             else -> I18n.t("等系统文件管理器显示 SD 卡后点重新检测。若提示格式化，请取消。", "Refresh once Android Files shows the card. Cancel any format prompt.")
         }
         appendLog("[SD] $status · ${volumes.map { it.state }}")
         val pack = imported
-        if (pack == null) {
-            try { moduleImport.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
-            catch (e: Exception) { cardProblem(e) }
-            return
+        val info = if (pack == null) I18n.t("直接复制或删除 .so 后，先扫描 SD 卡，确认启动清单再开机。", "After copying or deleting .so files, scan and apply startup changes before boot.") else
+            "FX30 6.01 · ${ModulePack.binaries(pack.files).size} modules\nSHA-256: ${pack.digest}\n" +
+            I18n.t("请核对来源与发布摘要，预览前不会写入。", "Check source and digest before proceeding.")
+        fun pick(only: Boolean) {
+            manageOnly = only
+            try { mscPicker.launch(null) } catch (e: Exception) { cardProblem(e) }
         }
-        val select = rw > 0
-        val info =
-            "FX30 6.01 · ${ModulePack.names(pack.files.getValue("modules.json")).size} + SDB (off)\nSHA-256: ${pack.digest}\n" +
-            I18n.t("仅使用可信来源并核对发布摘要。选择 SD 卡后自动对比，确认前不写入。", "Use a trusted source and check the published digest. Selecting a card previews changes without writing.")
-        MaterialAlertDialogBuilder(this).setTitle(I18n.t("SD 卡部署 · OTG 读卡器", "SD card · OTG reader"))
+        MaterialAlertDialogBuilder(this).setTitle(I18n.t("模块管理 · OTG 读卡器", "Modules · OTG reader"))
             .setMessage("$info\n\n$status\n\n$hint")
-            .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(I18n.t("更换模块包", "Change ZIP")) { _, _ ->
-                try { moduleImport.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+            .setNegativeButton(I18n.t("扫描 SD 卡", "Scan card")) { _,_ -> pick(true) }
+            .setNeutralButton(I18n.t("导入 SO / ZIP","SO / ZIP")) { _, _ ->
+                try { moduleImport.launch(arrayOf("*/*")) }
                 catch (e: Exception) { cardProblem(e) }
             }
-            .setPositiveButton(if (select) I18n.t("分析 SD 卡", "Analyze card") else I18n.t("重新检测", "Refresh")) { _, _ ->
-                if (!select) chooseMsc() else try { mscPicker.launch(null) } catch (e: Exception) { cardProblem(e) }
+            .setPositiveButton(if (pack == null) I18n.t("重新检测", "Refresh") else I18n.t("对比更新", "Compare")) { _, _ ->
+                if (pack == null) chooseMsc() else pick(false)
             }.show()
     }
 
@@ -227,19 +294,27 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val card = MscModules(this@MainActivity, uri, ::appendLog)
-                val pack = requireNotNull(imported) { I18n.t("请重新导入 ZIP", "Import the ZIP again") }
-                val summary = withContext(Dispatchers.IO) { card.inspect(pack.files) }
+                val pack = if (manageOnly) null else requireNotNull(imported).files
+                val draft = withContext(Dispatchers.IO) { card.inspect(pack) }
+                showModuleChoices(draft) { reviewModules(card,draft) }
+            } catch (e: Exception) { cardProblem(e) }
+            finally { setBusy(false) }
+        }
+    }
+
+    private fun reviewModules(card: MscModules, draft: ModuleChoices) {
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) { card.preview(draft) }
                 appendLog(summary)
-                if (!card.hasChanges) {
-                    ui.details(if (card.blocked) I18n.t("模块冲突，未写入", "Module conflict; no writes") else I18n.t("无需写入", "No writes needed"), summary)
-                    return@launch
-                }
-                MaterialAlertDialogBuilder(this@MainActivity)
-                    .setTitle(I18n.t("确认模块部署", "Confirm module deployment"))
-                    .setMessage(summary + I18n.t("\n\n请确认这是已安装 Pilot 的 FX30 6.01 所用的卡。读卡器无法核验机身。自动解压期间请勿拔卡。", "\n\nConfirm this card belongs to an FX30 6.01 with Pilot installed. A reader cannot verify the camera. Keep the card connected."))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(I18n.t("解压并核验", "Extract and verify")) { _, _ -> deployMsc(card) }
-                    .show()
+                val dialog = MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle(if (card.hasChanges) I18n.t("确认模组变更", "Review changes") else I18n.t("未写入", "No writes"))
+                    .setMessage(summary + I18n.t("\n\n仅用于已安装 Pilot 的 FX30 6.01。写入时请勿拔卡。", "\n\nFX30 6.01 with Pilot only. Keep the card connected."))
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setNeutralButton(I18n.t("返回调整","Edit")) { _,_ -> showModuleChoices(draft) { reviewModules(card,draft) } }
+                if (card.hasChanges) dialog.setPositiveButton(I18n.t("备份并应用", "Back up & apply")) { _,_ -> deployMsc(card) }
+                dialog.show()
             } catch (e: Exception) { cardProblem(e) }
             finally { setBusy(false) }
         }
@@ -515,6 +590,7 @@ class MainActivity : AppCompatActivity() {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                window.decorView.post { maybePromptUpdate() }
             }
         }
     }
@@ -569,23 +645,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val installedVersion get() = "${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}"
+    private fun releaseLabel(release: UpdateRelease) = release.tagName +
+        (UpdateChecker.remoteBuild(release)?.let { " · Build $it" } ?: "")
+
+    private var pendingRelease: UpdateRelease? = null
+    private fun checkStartupRelease() {
+        lifecycleScope.launch {
+            val result = startupRelease.await()
+            if (startupHandled || isDestroyed || isFinishing) return@launch
+            val release = result.getOrNull()
+            val newer = release != null && release.apkAssets().isNotEmpty() && runCatching {
+                UpdateChecker.compareRelease(release,BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE) > 0
+            }.getOrDefault(false)
+            if (release != null && newer) {
+                pendingRelease = release
+                maybePromptUpdate()
+            } else {
+                startupHandled = true
+                val status = if (release == null) I18n.t("暂时无法检查，可手动重试", "Unavailable, retry manually")
+                    else releaseLabel(release)
+                if (!busy) appendLog("[GitHub] $installedVersion → $status")
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) maybePromptUpdate()
+    }
+
+    private fun maybePromptUpdate() {
+        val release = pendingRelease ?: return
+        if (startupHandled || busy || isFinishing || isDestroyed || !hasWindowFocus() ||
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+            pendingInstallPath != null) return
+        pendingRelease = null
+        startupHandled = true
+        showUpdateDialog(release,1)
+    }
+
     private fun runCheckUpdates() {
         if (busy) return
+        startupHandled = true
+        pendingRelease = null
+        val inFlight = startupRelease.takeUnless { it.isCompleted }
         setBusy(true)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 appendLog("\n" + I18n.t("=== 检查 GitHub 更新 ===", "=== CHECKING GITHUB UPDATES ==="))
-                val release = UpdateChecker.fetchLatestRelease()
-                val comparison = UpdateChecker.compareVersions(release.tagName, BuildConfig.VERSION_NAME)
+                val release = inFlight?.await()?.getOrThrow() ?: UpdateChecker.fetchLatestRelease()
+                val comparison = UpdateChecker.compareRelease(release, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                 appendLog(
                     I18n.t(
-                        "当前版本 ${BuildConfig.VERSION_NAME}；GitHub 最新 ${release.tagName}",
-                        "current ${BuildConfig.VERSION_NAME}; latest on GitHub ${release.tagName}"
+                        "当前版本 $installedVersion；GitHub 最新 ${releaseLabel(release)}",
+                        "current $installedVersion; latest on GitHub ${releaseLabel(release)}"
                     )
                 )
                 appendLog(
                     when {
-                        comparison > 0 -> I18n.t("[OK] 发现新版本：${release.tagName}", "[OK] update available: ${release.tagName}")
+                        comparison > 0 -> I18n.t("[OK] 发现新版本：${releaseLabel(release)}", "[OK] update available: ${releaseLabel(release)}")
                         comparison == 0 -> I18n.t("[OK] 已是最新版本；仍可选择重新下载。", "[OK] already up to date; you can still download it again.")
                         else -> I18n.t("[OK] 当前版本高于 GitHub 最新 release。", "[OK] current version is newer than the latest GitHub release.")
                     }
@@ -621,8 +740,8 @@ class MainActivity : AppCompatActivity() {
             else -> I18n.t("当前版本更新", "Current version is newer")
         }
         val message = I18n.t(
-            "当前：${BuildConfig.VERSION_NAME}\n最新：${release.tagName}\n文件：${apk.name}（${apk.size / 1024 / 1024} MB）\n\n$notes",
-            "Current: ${BuildConfig.VERSION_NAME}\nLatest: ${release.tagName}\nFile: ${apk.name} (${apk.size / 1024 / 1024} MB)\n\n$notes"
+            "当前：$installedVersion\n最新：${releaseLabel(release)}\n文件：${apk.name}（${apk.size / 1024 / 1024} MB）\n\n$notes",
+            "Current: $installedVersion\nLatest: ${releaseLabel(release)}\nFile: ${apk.name} (${apk.size / 1024 / 1024} MB)\n\n$notes"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle(I18n.t("获取更新 · $status", "Get updates · $status"))

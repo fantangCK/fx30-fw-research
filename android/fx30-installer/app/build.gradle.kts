@@ -28,7 +28,7 @@ android {
         applicationId = "com.fx30.ramfx"
         minSdk = 26
         targetSdk = 34
-        versionCode = if (lab108) 15 else 23
+        versionCode = if (lab108) 15 else 26
         versionName = if (lab108) "1.0.8" else "2.0.0"
         buildConfigField("String", "RAMFX_VERSION", "\"$ramfxVersion\"")
         buildConfigField("boolean", "RAMFX_LAB", lab108.toString())
@@ -60,7 +60,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("org.kohsuke:github-api:1.330")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("org.json:json:20240303")
@@ -82,5 +81,3 @@ android.sourceSets["main"].assets.setSrcDirs(listOf(formalAssets))
 
 tasks.withType<Test>().configureEach { inputs.files(formalAssets); inputs.files(rootProject.fileTree("module-assets") { include("fx30-modules.zip") }) }
 tasks.named("preBuild") { dependsOn(formalAssets) }
-
-

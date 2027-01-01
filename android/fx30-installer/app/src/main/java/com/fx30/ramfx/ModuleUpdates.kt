@@ -52,10 +52,11 @@ object ModuleUpdates {
     enum class State(val zh: String, val en: String) {
         SAME("一致", "Same"), ADD("新增", "Add"), UPDATE("可更新", "Update"),
         NEWER("卡上较新", "Card newer"), UNKNOWN("版本未知", "Unknown version"),
-        CUSTOM("保留自定义", "Keep custom")
+        CUSTOM("保留自定义", "Keep custom"), MERGED("合并新增字段", "Merged defaults")
     }
     data class Row(val path: String, val binary: State, val configs: Map<String,State>) {
-        val blocked get() = binary == State.UNKNOWN || binary == State.NEWER || State.NEWER in configs.values
+        val downgrade get() = binary == State.NEWER || State.NEWER in configs.values
+        val blocked get() = binary == State.UNKNOWN || downgrade
         val changed get() = binary != State.SAME || configs.values.any { it != State.SAME }
         fun label(): String = buildString {
             append(path.removePrefix("pilot_").removeSuffix(".so"))

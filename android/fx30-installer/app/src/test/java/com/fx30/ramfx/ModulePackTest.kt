@@ -110,16 +110,14 @@ class ModulePackTest {
         assertFalse("pilot_sdb.so" in ModulePack.names(pack.getValue("modules.json")))
         val expected = ModulePack.names(pack.getValue("modules.json")).toSet() + "pilot_sdb.so"
         assertEquals(expected, pack.keys.filter { it.endsWith(".so") }.toSet())
-        assertSame(pack,ModulePack.merge(pack, emptyMap()))
+        assertTrue(ModulePack.plan(pack,ModulePack.merge(pack, emptyMap())).changes.isEmpty())
     }
     @Test fun existingCardGetsOptionalSdbWithoutChangingLoadOrder() {
         val old = pack - "pilot_sdb.so"
         val updated = ModulePack.merge(pack, old)
         assertArrayEquals(pack["pilot_sdb.so"], updated["pilot_sdb.so"])
         assertArrayEquals(old["modules.json"], updated["modules.json"])
-        assertThrows(IllegalArgumentException::class.java) {
-            ModulePack.merge(pack, old + ("pilot_sdb.so" to byteArrayOf(1)))
-        }
+        assertTrue(ModulePack.plan(pack, old + ("pilot_sdb.so" to byteArrayOf(1))).blocked)
     }
     @Test fun upgradePreviousProfileAndRejectCustomOrder() {
         val prev = ModulePack.names(pack.getValue("modules.json")) - "pilot_lcdcal.so"
@@ -149,5 +147,113 @@ class ModulePackTest {
         for (old in listOf(pack + ("foreign.so" to byteArrayOf()),pack - "modules.meta.json",pack + ("modules.json" to "{\"modules\":[]}".toByteArray()))) {
             assertThrows(RuntimeException::class.java) { ModulePack.merge(pack, old) }
         }
+    }
+
+    private fun manifest(items: List<String>) = org.json.JSONObject().put("modules",org.json.JSONArray(items)).toString().toByteArray()
+    private fun withHashes(data: Map<String,ByteArray>): Map<String,ByteArray> {
+        val hashes = (data - "SHA256SUMS").map { (k,v) -> "${ElfVerifier.sha256Hex(v)}  $k\n" }.joinToString("")
+        return data + ("SHA256SUMS" to hashes.toByteArray())
+    }
+    @Test fun manageWithoutZipAndRestoreOrder() {
+        val previous = ModulePack.names(pack.getValue("modules.json"))
+        val active = previous - "pilot_raw.so"
+        val only = pack.filterKeys { it in setOf("modules.json","modules.meta.json") }
+        val off = ModulePack.plan(only,pack,emptySet(),active.toSet())
+        assertTrue(off.changes.all { it in setOf("modules.json","modules.meta.json","SHA256SUMS") })
+        assertEquals(active,off.active)
+        assertTrue(ModulePack.plan(pack,off.target).active == active)
+        val on = ModulePack.plan(off.target.filterKeys { it in only },off.target,emptySet(),previous.toSet())
+        assertEquals(previous,on.active)
+        assertThrows(IllegalArgumentException::class.java) { ModulePack.plan(only,pack,emptySet(),active.drop(1).toSet()) }
+    }
+    @Test fun arbitraryPartialPackAndUnknownOptIn() {
+        val ids = listOf("fn","precapture","flash","pplut_still","sdb","fx30","third_party").map { "pilot_$it.so" }
+        val partial = ids.associateWith { pack.getValue("pilot_raw.so") } + mapOf("modules.json" to manifest(ids),
+            "modules.meta.json" to """{"format":2,"device":"FX30-6.01"}""".toByteArray())
+        val imported = ModulePack.unpack(archive(withHashes(partial)))
+        val choices = ModuleChoices(imported,pack)
+        assertFalse("pilot_sdb.so" in choices.selected)
+        val plan = ModulePack.plan(imported,pack,choices.selected,choices.enabled)
+        assertFalse(plan.blocked)
+        assertArrayEquals(pack["pilot_sdb.so"],plan.target["pilot_sdb.so"])
+        assertTrue("pilot_pplut_still.so" in plan.active)
+        choices.select("pilot_sdb.so",true)
+        val next = ModulePack.plan(imported,pack,choices.selected,choices.enabled)
+        assertFalse(next.blocked)
+        assertArrayEquals(imported["pilot_sdb.so"],next.target["pilot_sdb.so"])
+        assertFalse("pilot_sdb.so" in next.active)
+        assertThrows(IllegalArgumentException::class.java) { ModulePack.plan(imported,emptyMap()) }
+    }
+    @Test fun mergeNestedDefaultsAndLayoutOrKeepAndReset() {
+        val path = "modules/pilot_menu_layout/layout.json"
+        val orig = """{"settings":{"x":1,"y":2},"photo_items":["raw","burst"]}""".toByteArray()
+        val personal = """{"settings":{"x":7,"y":2},"photo_items":["burst","raw"]}""".toByteArray()
+        val update = """{"settings":{"x":3,"y":5,"z":9},"photo_items":["raw","burst","flash"]}""".toByteArray()
+        val old = ModulePack.merge(pack + (path to orig),emptyMap()) + (path to personal)
+        val incoming = pack + (path to update)
+        val merged = ModulePack.plan(incoming,old)
+        val x = org.json.JSONObject(merged.target.getValue(path).decodeToString())
+        assertEquals(7,x.getJSONObject("settings").getInt("x"))
+        assertEquals(5,x.getJSONObject("settings").getInt("y"))
+        assertEquals(9,x.getJSONObject("settings").getInt("z"))
+        assertEquals("""["burst","raw","flash"]""",x.getJSONArray("photo_items").toString())
+        assertTrue(ModulePack.plan(incoming,merged.target).changes.isEmpty())
+        fun choose(policy: ModulePack.Policy) = ModulePack.plan(incoming,old,policies=mapOf("pilot_menu_layout.so" to policy)).target[path]
+        assertArrayEquals(personal,choose(ModulePack.Policy.KEEP))
+        assertArrayEquals(update,choose(ModulePack.Policy.RESET))
+    }
+    @Test fun capacityAndOptionalReadOnlyCardFixture() {
+        val names = (1..32).map { "pilot_extra$it.so" }
+        val extra = names.associateWith { pack.getValue("pilot_raw.so") }
+        assertThrows(IllegalArgumentException::class.java) { ModulePack.plan(pack + extra,pack,enabled=(names + "pilot_menu_ui.so").toSet()) }
+        val root = System.getenv("FX30_READ_ONLY_CARD_FIXTURE")?.let(::File) ?: return
+        val old = root.walkTopDown().filter { it.isFile }.associate { it.relativeTo(root).invariantSeparatorsPath to it.readBytes() }
+        val only = old.filterKeys { it == "modules.json" || it == "modules.meta.json" }
+        val draft = ModuleChoices(only,old)
+        assertEquals(18,draft.enabled.size)
+        assertEquals(19,draft.installed.size)
+        assertTrue(ModulePack.plan(only,old,emptySet(),draft.enabled).changes.isEmpty())
+        val off = ModulePack.plan(only,old,emptySet(),draft.enabled - "pilot_sdb.so")
+        assertEquals(17,off.active.size)
+        val on = ModulePack.plan(off.target.filterKeys { it in only },off.target,emptySet(),draft.enabled)
+        assertEquals(ModulePack.names(old.getValue("modules.json")),on.active)
+        assertTrue(on.changes.all { it in setOf("modules.json","modules.meta.json","SHA256SUMS") })
+        val zip = ModuleChoices(pack,old)
+        val preview = ModulePack.plan(pack,old,zip.selected,zip.enabled)
+        assertEquals(on.active,preview.active)
+        println("Read-only: ${draft.installed.size} binary files, ${draft.enabled.size} active, SDB off/on order restored")
+    }
+
+    @Test fun scanAndRepairWithoutZip() {
+        val old = (pack - "pilot_raw.so" - "modules.meta.json" - "SHA256SUMS") +
+            ("pilot_new.so" to pack.getValue("pilot_raw.so"))
+        val local = ModulePack.cardCatalog(old)
+        val draft = ModuleChoices(local,old)
+        assertEquals(listOf("pilot_raw.so"),draft.missing)
+        assertFalse("pilot_new.so" in draft.enabled)
+        draft.enabled.add("pilot_new.so")
+        val plan = ModulePack.plan(local,old,draft.selected,draft.enabled)
+        assertEquals(ModulePack.names(old.getValue("modules.json")) - "pilot_raw.so" + "pilot_new.so",plan.active)
+        assertEquals(setOf("modules.meta.json","modules.json","SHA256SUMS"),plan.changes.toSet())
+        for ((key,value) in old) if (key != "modules.json") assertArrayEquals(value,plan.target[key])
+        val again = ModulePack.cardCatalog(plan.target)
+        assertTrue(ModulePack.plan(again,plan.target,emptySet(),draft.enabled).changes.isEmpty())
+    }
+    @Test fun looseFilesAndRebuildMissingList() {
+        val ui = "pilot_menu_ui.so"; val layout = "pilot_menu_layout.so"
+        val old = listOf(layout,ui).associateWith { pack.getValue(it) }
+        val names = listOf("pilot_grid.so","pilot_raw.so")
+        val loose = ModulePack.readLocal(names) { pack.getValue(names[it]).inputStream() }.files
+        val draft = ModuleChoices(loose,old)
+        assertEquals(setOf(ui,layout),draft.enabled)
+        assertEquals(names.toSet(),draft.selected)
+        draft.enabled.add(names.first())
+        val result = ModulePack.plan(loose,old,draft.selected,draft.enabled)
+        assertEquals(listOf(ui,layout,names.first()),result.active)
+        assertTrue(names.all { it in result.target })
+        assertThrows(IllegalArgumentException::class.java) { ModulePack.readLocal(listOf(ui,ui)) { error("duplicate") } }
+        assertThrows(IllegalArgumentException::class.java) { ModulePack.readLocal(listOf("../pilot_raw.so")) { error("path") } }
+        assertThrows(IllegalArgumentException::class.java) { ModulePack.readLocal(listOf(ui)) { pack.getValue(ui).take(64).toByteArray().inputStream() } }
+        assertThrows(IllegalArgumentException::class.java) { ModulePack.plan(ModulePack.cardCatalog(pack),pack-layout,emptySet(),ModulePack.names(pack.getValue("modules.json")).toSet()-layout) }
     }
 }

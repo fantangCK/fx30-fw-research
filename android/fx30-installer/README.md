@@ -1,6 +1,6 @@
 # FX30 Installer for Android — RAMFX / Pilot
 
-## 2.0.0（versionCode 23）· Pilot 增强核心候选版
+## 2.0.0（versionCode 26）· Pilot 增强核心候选版
 
 内置 FX30 6.01 增强核心 `ff5a57f5…45716a35`，基于 [Himpq/Pilot 及贡献者](https://github.com/Himpq/Pilot)，非上游发行版。DOWN 和挂载事件监听、启动诊断快照已编译，尚待真机验证。`9319cfd8…`、`ca5e38bc…` 可从“更新 Pilot 框架”升级或直接进入分阶段卸载；无需先更新再卸载。当前版本不重复写入。本次仅提供 APK 和校验文件；SD 模块包仍在测试，暂不提供。
 
@@ -21,7 +21,7 @@ into generated assets. The legacy `src/main/assets` directory is not packaged.
 
 ## Legacy local diagnostics APK (not a release)
 
-FX30 Installer 2.0.0 (versionCode 23) now packages the RAMFX 1.0.9 formal assets; HS50 4:2:2 is
+FX30 Installer 2.0.0 (versionCode 26) now packages the RAMFX 1.0.9 formal assets; HS50 4:2:2 is
 already in that formal payload. The `-PramfxLab108` path is only a legacy diagnostics route for
 Still Fan and other non-formal instrumentation. To rebuild that diagnostics payload on WSL ext4:
 
@@ -74,10 +74,10 @@ integrity check only: it does not execute the module and cannot prove camera com
 
 ## GitHub update check
 
-**获取更新 / Check updates** uses the hub4j GitHub SDK against `fantangCK/fx30-fw-research`.
-It reads the latest GitHub Release through the SDK, dynamically discovers `.apk` assets instead of
+**获取更新 / Check updates** uses the GitHub REST API against `fantangCK/fx30-fw-research`.
+Once per cold start it checks the newest stable APK among 30 releases in the background, dynamically discovers `.apk` assets instead of
 requiring one exact file name, asks the user to choose when several APKs are present, downloads the
-selected asset with OkHttp, requires a matching SHA-256 checksum asset/entry, then hands the verified
+selected asset with OkHttp, requires a matching SHA-256 digest or checksum entry, then hands the verified
 APK to the Android system installer through `FileProvider`.
 
 Release publishing therefore must include one installable `.apk` asset and a SHA-256 checksum asset.
@@ -102,13 +102,15 @@ Android 仅支持内置 DSO 和已登记旧版升级，WBI 恢复仅使用机内
 
 ## Pilot 模块部署（手机 OTG 读卡器）
 
-Build 23 按模块对比 SD 卡与导入 ZIP（不联网），同时显示对应配置。使用早期 14 模块包、Build 21 和 Build 22 的逐文件 SHA-256 历史，不按 APK 版本推断。后续包可在 `modules.meta.json` 的 `history` 对象内按文件路径提供从旧到新的 SHA-256 数组，末项必须是本包该文件的摘要。卡上模块较新或来源未知时不覆盖，停止整包写入；个人配置差异单独保留。本次不分发模块 ZIP。
+**Build 26：Pilot → GitHub 下载模块包**。从 `fantangCK/fx30-fw-research` 最近 30 条发布中筛选正式版附件（如 `FX30-Pilot-Modules-6.01-v2.0.0.zip`，最大 16 MiB）。可与 APK 同一 Release 或独立发布。按 GitHub SHA-256 digest、同名 `.zip.sha256` 或 `SHA256SUMS.txt` 中的对应文件名校验。校验及包内检查通过后，点击「对比更新」选择 SD 卡，预览后再点「备份并应用」。下载不自动写卡，临时 ZIP 校验后清理。没有在线包时仍可导入本地 ZIP。
 
-2.0.0 Build 22 起 APK 不含 SD 模块，也不再导出 ZIP，固件离线检查不依赖模块。点 **Pilot → 导入模块包 · SD 卡部署**，选择独立 FX30 6.01 ZIP（文件位于 `pilot/` 下）。仅使用可信来源并与发布方单独提供的 SHA-256 比对；包内摘要只检查一致性，不证明来源。导入仅在当前页面实例内存中有效，重建后重新选择。`module-assets/fx30-modules.zip` 仅供测试。
+**2.0.0 Build 24：Pilot → 模组管理 · 启用与更新**。关机取卡，用 OTG 读卡器选择含 DCIM 的 SD 卡根目录。选择「管理卡上模块」无需 ZIP；开关仅控制下次启动，保留文件、配置与偏好。Menu UI 必须排第一，最多 64 个文件、32 个启用项，单模块 2 MiB、启动合计 8 MiB。卡目录不超过 16 MiB、512 项、8 层。仅启用可信且兼容的模块，模块依赖需自行确认。
 
-固件操作结束且无恢复警告后，关机取卡，通过 OTG 读卡器接入手机。点 **分析 SD 卡**，选择含 DCIM 的卡根目录。只读预览列出新增、内容不同、配置变化和保留项；摘要不同不代表版本较新。核对卷 ID、相机型号和固件后再确认。未挂载、只读或无根目录授权时停止，不要格式化。无差异不写卡。
+「导入 ZIP → 对比更新」接受完整包或增量包。空卡需要包含 Menu UI。ZIP 根目录为 `pilot/`，含 `modules.json`、`modules.meta.json`（device=FX30-6.01，format 1 或 2）、`SHA256SUMS` 和 AArch64 `pilot_*.so`，可选对应 `modules/pilot_*/config.json`、`layout.json` 和 README.txt。每个清单条目都应包含相应二进制；未列入清单的文件可单独启用。不按固定发行名单过滤 SDB、Fn、预拍摄、Flash、PPLUT 等。包内摘要只校验一致性，不证明来源；比对发布方提供的 ZIP 摘要。APK 不内置模块，module-assets 仅供测试。导入状态只保留在页面实例中。
 
-独立包为 15 个加载模块（含 LCD 校色、USB SSD v0.9.1）及默认关闭的 SDB；无预拍摄、Fn 或 PPLUT，ADC14 只读监测。旧版 14 模块和 Build 21 默认配置可迁移。`modules.meta.json.defaults` 记录包内配置默认摘要；不使用会随个人配置重算的 `SHA256SUMS` 判断默认值。补齐缺失项，更新已识别的默认配置，未知差异按个人修改保留并提示手动核对。自定义顺序、额外模块及不同 SDB 拒绝自动覆盖。卡目录上限 16 MiB、512 项、8 层。基于 [Himpq/Pilot 及贡献者](https://github.com/Himpq/Pilot)，许可见下文。
+安装/更新和启动开关独立；版本比较使用逐文件 SHA-256 及 `history` 中由旧到新、末项为本版的摘要数组。未知版本默认跳过，可手选替换，已知降级禁止。配置默认合并：`defaults` 和 `defaultText` 保存默认摘要和原文，有基线时更新未修改字段，无基线时保留现值并补新键；菜单布局追加新增 ID。也可保留原文件或显式恢复包内 JSON。不会重置 `.pref`。写入前核对预览；暂存、校验、保留 `fx30_backup_*`，完成后安全弹出再装回相机。遇到失败保留暂存和备份，不要盲目重试。
+
+基于 [Himpq/Pilot 及贡献者](https://github.com/Himpq/Pilot)，许可见下文。
 
 先写 `/fx30_stage_<时间>/` 并读回。旧 `/pilot/` 改名为 `/fx30_backup_<时间>/` 后才切换新目录，最后再完整读回。目录切换不是掉电原子事务，失败时尝试恢复。若中断，请勿使用该卡启动；在电脑上备份所有目录，检查后将原备份恢复为 `/pilot/`。成功后在 Android 安全弹出卡，装回关机的相机，开机验证菜单。需要真机验证手机挂载、目录改名和相机模块加载。
 
@@ -157,8 +159,8 @@ The embedded AP/CP writers, Pilot DSO and FX30 patch plans are derived from [Him
 - RAMFX 页「一键安装 RAMFX（临时）」确认后核验分包，最长等待 MSC 90 秒。授权后显示五步进度；仅完整的触发和模块结果、驻留与 puremem 核验通过才显示临时加载成功。请在相机上检查菜单，加载不等于拍摄验收。
 - 等待连接时可取消，写入过程中不要拔线。核验异常时保留供电并复制日志，不会自动重试、清理历史恢复记录或自动重启。
 
-### Build 23 source and test inputs
+### Build 26 source and test inputs
 
 The AP/CP writers and plans are unchanged from Build 19. To inspect or rebuild the enhanced Pilot DSO, initialize the pinned Pilot submodule in a clean checkout, then from the repository root run `git -C pilot apply ../android/fx30-installer/third-party/Pilot/fx30_boot.patch`. See `pilot/tools/build-fx30-framework.sh` for the FX30 toolchain and sysroot requirements. Based on Himpq/Pilot and contributors under GPL-3.0-only with the Section 7 Module ABI Exception; see `third-party/Pilot/LICENSE` and `NOTICE.md`.
 
-`ModulePackTest` uses the private `module-assets/fx30-modules.zip` fixture when available and is skipped otherwise. No test ZIP is packaged in the APK. The APK SHA-256 is `d7e95a33ceb0c0e2061c84fbc03e9ce164599ca4f9fa86da31b58fd28cf11841`.
+`ModulePackTest` uses the private `module-assets/fx30-modules.zip` fixture when available and is skipped otherwise. No test ZIP is packaged in the APK. The APK SHA-256 is `a63a34cfc3755efd9b86088ad59da4ca61214a99c5fd0f4ff66e067c81edc65b`.

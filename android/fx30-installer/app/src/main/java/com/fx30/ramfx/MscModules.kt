@@ -9,7 +9,7 @@ import android.provider.DocumentsContract.Document as Doc
 import java.io.ByteArrayOutputStream
 
 /** Uses only the user-selected removable card via SAF. No Service Mode or block writes. */
-class MscModules(private val context: Context, private val tree: Uri, private val log: (String) -> Unit) {
+internal class MscModules(private val context: Context, private val tree: Uri, private val log: (String) -> Unit) {
     private val resolver = context.contentResolver
     private val volume = Docs.getTreeDocumentId(tree).substringBefore(':')
     private val root = Docs.buildDocumentUriUsingTree(tree, Docs.getTreeDocumentId(tree))
@@ -108,11 +108,19 @@ class MscModules(private val context: Context, private val tree: Uri, private va
         private set
     var blocked = false
         private set
-    fun inspect(pack: Map<String,ByteArray>): String {
+    private lateinit var pack: Map<String,ByteArray>
+    fun inspect(imported: Map<String,ByteArray>?): ModuleChoices {
         requireMounted()
         existing = card()
         val old = existing?.let { snapshot(it.uri) }.orEmpty()
-        val plan = ModulePack.plan(pack, old)
+        require(imported != null || old.isNotEmpty()) { "请先导入完整模块包 / Import a full ZIP first" }
+        before = old
+        pack = imported ?: ModulePack.cardCatalog(old)
+        return ModuleChoices(pack,old)
+    }
+    fun preview(choices: ModuleChoices): String {
+        val old = requireNotNull(before)
+        val plan = ModulePack.plan(pack,old,choices.selected,choices.enabled,choices.policies)
         target = plan.target
         blocked = plan.blocked
         hasChanges = !blocked && plan.changes.isNotEmpty()
@@ -123,15 +131,26 @@ class MscModules(private val context: Context, private val tree: Uri, private va
         before = old
         return buildString {
             appendLine("SD · $volume:/pilot/ · FX30 6.01")
-            val updates = plan.rows.count { it.binary == ModuleUpdates.State.UPDATE }
-            val added = plan.rows.count { it.binary == ModuleUpdates.State.ADD }
-            val configs = plan.rows.sumOf { row -> row.configs.values.count {
-                it == ModuleUpdates.State.UPDATE || it == ModuleUpdates.State.ADD
+            for (name in choices.missing) appendLine(if (name in plan.selected)
+                I18n.t("补装：$name", "Restore: $name") else I18n.t("缺失，移出启动清单：$name", "Missing, remove from startup: $name"))
+            val chosen = plan.rows.filter { it.path in plan.selected }
+            val updates = chosen.count { it.binary == ModuleUpdates.State.UPDATE }
+            val added = chosen.count { it.binary == ModuleUpdates.State.ADD }
+            val configs = chosen.sumOf { row -> row.configs.values.count {
+                it == ModuleUpdates.State.UPDATE || it == ModuleUpdates.State.ADD || it == ModuleUpdates.State.MERGED
             } }
             appendLine(I18n.t("模块更新 $updates · 新增 $added · 配置变化 $configs", "Updates $updates · Add $added · Config changes $configs"))
             if (blocked) appendLine(I18n.t("卡上有较新或版本未知的文件，已停止整包写入。请核对模块来源。", "Newer or unknown files on card. Deployment blocked; check module sources."))
-            appendLine(I18n.t("SDB 默认关闭 · 差异优先显示", "SDB off by default · Differences first"))
-            plan.rows.forEach { appendLine("\n" + it.label()) }
+            val previous = old["modules.json"]?.let(ModulePack::names).orEmpty()
+            appendLine(I18n.t("启动 ${plan.active.size}/32", "Active ${plan.active.size}/32"))
+            for (name in plan.active - previous.toSet()) appendLine("+ $name")
+            for (name in previous - plan.active.toSet()) appendLine("− $name")
+            for (path in plan.invalid) appendLine(I18n.t("配置损坏，保留原文件：", "Invalid config retained: ") + path)
+            for (row in chosen) {
+                appendLine("\n" + row.label())
+                if (row.binary == ModuleUpdates.State.UNKNOWN) appendLine(I18n.t("⚠ 无版本关系，手动替换", "⚠ Unverified version replacement"))
+                if (choices.policies[row.path] == ModulePack.Policy.RESET) appendLine(I18n.t("⚠ 使用包内默认配置", "⚠ Reset to ZIP defaults"))
+            }
             val shared = plan.changes.filterNot { it.endsWith(".so") || it.startsWith("modules/") }
             if (shared.isNotEmpty()) appendLine(I18n.t("\n公共文件：", "\nShared files: ") + shared.joinToString())
             if (hasChanges && existing != null) append(I18n.t("\n先暂存完整目录并核验，保留旧目录备份。", "\nStage and verify the entire folder; retain a backup."))

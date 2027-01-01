@@ -2,12 +2,8 @@ package com.fx30.ramfx
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.kohsuke.github.GHAsset
-import org.kohsuke.github.GHRelease
-import org.kohsuke.github.GitHubAbuseLimitHandler
-import org.kohsuke.github.GitHubBuilder
-import org.kohsuke.github.GitHubRateLimitHandler
-import org.kohsuke.github.extras.okhttp3.OkHttpGitHubConnector
+import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -63,34 +59,60 @@ object UpdateChecker {
             .map { it.value.toInt() }
             .toList()
 
-    fun fetchLatestRelease(repo: String = DEFAULT_REPO): UpdateRelease {
-        val github = GitHubBuilder()
-            .withConnector(OkHttpGitHubConnector(httpClient))
-            .withRateLimitHandler(GitHubRateLimitHandler.FAIL)
-            .withAbuseLimitHandler(GitHubAbuseLimitHandler.FAIL)
-            .build()
-        val repository = github.getRepository(repo)
-        val release = repository.latestRelease
-            ?: throw IOException("GitHub repository $repo has no latest release")
-        return release.toUpdateRelease()
+    private val releaseClient by lazy {
+        httpClient.newBuilder().callTimeout(8,TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
+    }
+    private val buildPattern = Regex("""(?i)\bbuild[ .#:_-]*(\d+)\b""")
+    private val appTag = Regex("""(?i)^v?\d{1,9}(?:\.\d{1,9}){1,3}(?:[-+]build[.-]?\d{1,9})?$""")
+
+    fun remoteBuild(release: UpdateRelease): Int? = buildPattern.find(release.name)?.groupValues?.get(1)?.toIntOrNull()
+        ?: buildPattern.find(release.tagName)?.groupValues?.get(1)?.toIntOrNull()
+
+    fun compareRelease(release: UpdateRelease, version: String, code: Int): Int {
+        require(appTag.matches(release.tagName)) { "Not an installer version: ${release.tagName}" }
+        val diff = compareVersions(release.tagName,version)
+        return if (diff != 0) diff else remoteBuild(release)?.compareTo(code) ?: 0
     }
 
-    private fun GHRelease.toUpdateRelease(): UpdateRelease =
-        UpdateRelease(
-            tagName = tagName.orEmpty(),
-            name = name.orEmpty(),
-            body = body.orEmpty(),
-            htmlUrl = htmlUrl?.toExternalForm().orEmpty(),
-            assets = listAssets().toList().map { it.toUpdateAsset() }
-        )
+    // A separate module release must not hide the latest installer (and vice versa).
+    internal fun stableReleases(text: String): List<UpdateRelease> {
+        val items = JSONArray(text)
+        return (0 until items.length()).map { items.getJSONObject(it) }
+            .filterNot { it.optBoolean("draft") || it.optBoolean("prerelease") }
+            .sortedByDescending { it.optString("published_at") }.map { parseRelease(it) }
+    }
 
-    private fun GHAsset.toUpdateAsset(): UpdateAsset =
-        UpdateAsset(
-            name = name.orEmpty(),
-            downloadUrl = browserDownloadUrl.orEmpty(),
-            size = size,
-            contentType = contentType
-        )
+    fun releases(): List<UpdateRelease> {
+        val query = request("https://api.github.com/repos/$DEFAULT_REPO/releases?per_page=30").build()
+        return releaseClient.newCall(query).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("GitHub HTTP ${response.code}")
+            stableReleases(response.body?.string() ?: throw IOException("Empty release"))
+        }
+    }
+
+    fun latestInstaller(releases: List<UpdateRelease>) = releases.firstOrNull {
+        appTag.matches(it.tagName) && it.apkAssets().isNotEmpty()
+    } ?: throw IOException("No stable installer APK")
+
+    fun fetchLatestRelease() = latestInstaller(releases())
+
+    internal fun parseRelease(text: String) = parseRelease(JSONObject(text))
+    private fun parseRelease(json: JSONObject): UpdateRelease {
+        require(!json.optBoolean("draft") && !json.optBoolean("prerelease"))
+        val prefix = "https://github.com/$DEFAULT_REPO/releases/"
+        val page = json.getString("html_url")
+        require(page.startsWith(prefix))
+        val assets = json.getJSONArray("assets")
+        val files = List(assets.length()) { i ->
+            val file = assets.getJSONObject(i)
+            val url = file.getString("browser_download_url")
+            require(url.startsWith(prefix + "download/"))
+            val hash = file.optString("digest").takeIf { it.startsWith("sha256:") }
+                ?.removePrefix("sha256:")?.takeIf(sha256Regex::matches)
+            UpdateAsset(file.getString("name"),url,file.getLong("size"),hash,file.optString("content_type"))
+        }
+        return UpdateRelease(json.getString("tag_name"),json.optString("name"),json.optString("body"),page,files)
+    }
 
     fun apkAssets(assets: List<UpdateAsset>): List<UpdateAsset> =
         assets.filter {
@@ -161,7 +183,7 @@ object UpdateChecker {
             }
 
             hashCount++
-            onlyHash = hash
+            onlyHash = if (listedName == null) hash else null
             val normalizedName = listedName
                 ?.removePrefix("*")
                 ?.removePrefix("./")
@@ -196,6 +218,7 @@ object UpdateChecker {
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        if (asset.size >= 0 && bytes + n > asset.size) throw IOException("Download exceeds advertised size")
                         digest.update(buffer, 0, n)
                         output.write(buffer, 0, n)
                         bytes += n
