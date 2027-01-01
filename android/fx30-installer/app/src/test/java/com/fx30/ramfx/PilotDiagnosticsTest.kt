@@ -9,6 +9,19 @@ class PilotDiagnosticsTest {
     @get:Rule val temp = TemporaryFolder()
     private val failed = "FX30PILOTFLASH\nRESULT=FAIL\nreason=remount_ro\nmode=purge\nrecovery=do_not_reboot\n".toByteArray()
     private val mount = "24 11 8:1 / /usr ro,noatime - ext4 /dev/test ro,data=ordered\n"
+    @Test fun desktopUpdateIsExactAndBoundToInstalledCore() {
+        val receipt = "A6700PILOTFLASH\nRESULT=OK\nmode=pilot\natomic=1\nfsync=1\nreadback=OK\nremount_ro=ebusy_in_use\n"
+        fun allow(s:String=receipt, ap:String="patched", cp:String="baseline", current:Boolean=true, legacy:Boolean=false, mount:String="ro") =
+            ApScratch.canClearUpdate(s.toByteArray(), ap, cp, current, legacy, mount)
+        assertTrue(allow()); assertTrue(allow(cp="patched"))
+        assertTrue(allow(receipt.replace("fsync=1", "fsync=0").replace("ebusy_in_use", "0")))
+        for (bad in listOf(receipt.dropLast(1), receipt+"reason=error\n",receipt.replace("fsync=1","fsync=0"),receipt.replace("OK","FAIL"),receipt.replace("A6700","FX30"))) assertFalse(allow(bad))
+        assertFalse(allow(ap="baseline")); assertFalse(allow(cp="foreign")); assertFalse(allow(current=false)); assertFalse(allow(legacy=true))
+        assertFalse(allow(mount="unknown")); assertFalse(allow(mount="rw"))
+        assertTrue(PilotGuard.priorDso("9319cfd889c10ceb5b00b26af54ea60ef2c9dbbcfce898f7231f39625ec3e0de")); assertTrue(PilotGuard.priorDso("ca5e38bc1a68a6e74a14306fe493e240305865b42956eb6639d5e4202281f131"))
+        assertFalse(PilotGuard.priorDso("ff5a57f517c053a8949ca0fb273cf76caa9d5d8f48cbaaf574cc9fb845716a35"))
+        assertFalse(PilotGuard.priorDso("unknown"))
+    }
     @Test fun previousIsNotLive() {
         assertEquals("purge_remount_ro", PilotDiagnostics.previous(failed))
         assertEquals("do_not_reboot", PilotDiagnostics.previous(failed + byteArrayOf(10)))

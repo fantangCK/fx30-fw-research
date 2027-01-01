@@ -9,6 +9,21 @@ class ApScratchTest {
     private val receipt = "FX30PILOTFLASH\nRESULT=OK\nmode=restore\nstate=baseline\nalready=1\nwbi=already_clear\nremount_ro=0\n"
     private val files = ApScratch.paths.zip(listOf(assets.apWriter,assets.apWriter,"restore\n".toByteArray(),assets.apPlan,receipt.toByteArray())).toMap()
     private fun verify(data: Map<String,ByteArray>) = ApScratch.validate(data,assets,"baseline","baseline",false)
+    @Test fun exactUpdateSetOnly() {
+        val result = "A6700PILOTFLASH\nRESULT=OK\nmode=pilot\natomic=1\nfsync=1\nreadback=OK\nremount_ro=ebusy_in_use\n"
+        val update = ApScratch.updatePaths.zip(listOf(assets.apWriter,assets.apWriter,"pilot\n".toByteArray(),assets.pilotDso,result.toByteArray())).toMap()
+        fun validate(f: Map<String,ByteArray>, mount: String = "ro", legacy: Boolean = false) =
+            ApScratch.validateUpdate(f,assets,assets.pilotDso,"patched","baseline",legacy,mount)
+        validate(update)
+        for (key in update.keys) {
+            assertThrows(IllegalStateException::class.java) { validate(update - key) }
+            assertThrows(IllegalStateException::class.java) { validate(update + (key to byteArrayOf(1))) }
+        }
+        assertThrows(IllegalStateException::class.java) { validate(update + (SonyUsbSession.PILOT_AP_PLAN to assets.apPlan)) }
+        assertThrows(IllegalStateException::class.java) { validate(update,"rw") }
+        assertThrows(IllegalStateException::class.java) { validate(update,"unknown") }
+        assertThrows(IllegalStateException::class.java) { validate(update,legacy=true) }
+    }
     @Test fun verifiedStockRestore() {
         verify(files)
         verify(files + (SonyUsbSession.PILOT_AP_RESULT to receipt.replace("already=1","windows=4\nbarrier=2stage\nfsync=0\nreadback=OK").toByteArray()))

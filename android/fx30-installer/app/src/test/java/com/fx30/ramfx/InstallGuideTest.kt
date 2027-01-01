@@ -9,6 +9,27 @@ class InstallGuideTest {
         CheckReport(isCp,state,"hash",if (ap == "patched") "current" else "absent", if (isCp) "clear" else "zero",
             mapOf("RESULT" to "OK", "mode" to "check", "window_mask" to (if (state=="baseline") "0x0" else if (isCp) "0x3" else "0xf"), "state" to state, "previous_ap" to "absent", "usr_mount" to "ro", "wbi_backup" to "absent", "legacy_dso" to "absent"))
     }
+    @Test fun recognizedPriorCoreCanBeRemovedButNeverSubstitutesForNewInstall() {
+        val installed = pair("patched").map { it.copy(dso="prior") }
+        val restored = pair().map { it.copy(dso="prior") }
+        assertEquals(PilotChoice.STOP, PilotGuide.choose(PilotStep.START, installed))
+        assertEquals(PilotChoice.REMOVE_AP, PilotGuide.choose(PilotStep.REMOVE, installed))
+        assertEquals(PilotChoice.REMOVE_CP, PilotGuide.choose(PilotStep.REMOVE, pair("patched","patched").map { it.copy(dso="prior") }))
+        assertEquals(PilotChoice.PURGE, PilotGuide.choose(PilotStep.AP_RESTORED, restored))
+        assertEquals(PilotChoice.STOP, PilotGuide.choose(PilotStep.REMOVE, restored))
+        assertEquals(PilotChoice.STOP, PilotGuide.choose(PilotStep.AP_RESTORED, restored.map { it.copy(dso="other") }))
+        assertEquals(PilotChoice.STOP, PilotGuide.choose(PilotStep.REMOVE, installed.map { it.copy(fields=it.fields+("usr_mount" to "rw")) }))
+    }
+    @Test fun onlyVerifiedOldCoreCanUpdate() {
+        val prior = pair("patched").map { it.copy(dso="prior") }
+        assertTrue(PilotGuide.canUpdate(prior))
+        assertFalse(PilotGuide.canUpdate(pair("patched")))
+        assertFalse(PilotGuide.canUpdate(prior.take(1)))
+        for (key in listOf("occupied","legacy_dso","usr_mount","previous_ap","window_mask","wbi_backup")) {
+            assertFalse(PilotGuide.canUpdate(prior.map { it.copy(fields=it.fields+(key to "unexpected")) }))
+        }
+        assertEquals(PilotChoice.STOP, PilotGuide.choose(PilotStep.START, pair().map { it.copy(fields=it.fields+("wbi_backup" to "present")) }))
+    }
     @Test fun uninstallSkipsStockAndRestoresCpFirst() {
         assertEquals(PilotChoice.STOCK, PilotGuide.choose(PilotStep.REMOVE, pair()))
         assertEquals(PilotChoice.REMOVE_CP, PilotGuide.choose(PilotStep.REMOVE, pair("patched","patched")))
