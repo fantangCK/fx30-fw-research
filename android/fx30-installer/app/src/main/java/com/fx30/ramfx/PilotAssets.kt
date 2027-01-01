@@ -15,7 +15,7 @@ class PilotAssets(load: (String) -> ByteArray) {
     // Lazy: a corrupted maintenance-only asset must not take down basic diagnostics.
     val legacyWriter by lazy { verified("pilot_ap_flash_generic.so", "0cc4de23fd28cf05c7881f3911248b0f46884875e35de154769cc0285000d9b1") }
     val cpWriter = verified("pilot_cp_flash.so", "10147e91eab2c25e59b849e8fd425ead53c94a33d7c269f2a1aa7f1aafbb6f9a")
-    val pilotDso = verified("pilot_fx30.so", "9319cfd889c10ceb5b00b26af54ea60ef2c9dbbcfce898f7231f39625ec3e0de")
+    val pilotDso = verified("pilot_fx30.so", "ff5a57f517c053a8949ca0fb273cf76caa9d5d8f48cbaaf574cc9fb845716a35")
     val apPlan = verified("ap-patch-plan.bin", "f0cfd5aa88a5032c263983db15fe79a049f05e403989e1710a8160bf746be509")
     val cpPlan = verified("cpflash-plan.bin", "903a3d94442dadd14e128a40219bd140f68383cd97e8b36a58aeb1cc3d81eafc")
     val map = JSONObject(verified("fx30-patch-fixed.json", "f5a2f8997e26bbc760dff1359ac5a09f8b6d6db6f3555c409b2bb731ce5c8dbf").toString(Charsets.UTF_8))

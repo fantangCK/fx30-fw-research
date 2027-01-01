@@ -1,0 +1,593 @@
+diff --git a/patch/fx30_boot_wait.h b/patch/fx30_boot_wait.h
+new file mode 100644
+index 0000000..01a6d7a
+--- /dev/null
++++ b/patch/fx30_boot_wait.h
+@@ -0,0 +1,63 @@
++// SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
++// SPDX-License-Identifier: GPL-3.0-only
++// Pilot: https://github.com/Himpq/Pilot (see NOTICE.md)
++#ifndef PILOT_FX30_BOOT_WAIT_H
++#define PILOT_FX30_BOOT_WAIT_H
++#include "pilot_internal.h"
++#include <errno.h>
++#include <sys/stat.h>
++#include <time.h>
++
++/* Never give a monotonic deadline to a realtime condition variable. */
++static int fx30_cond_init(pthread_cond_t *cond)
++{
++    pthread_condattr_t attr;
++    if (pthread_condattr_init(&attr) != 0) return 0;
++    int rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
++    if (!rc) rc = pthread_cond_init(cond, &attr);
++    (void)pthread_condattr_destroy(&attr);
++    return rc == 0;
++}
++
++/* Caller holds lock. Both a timeout and a wakeup require a fresh scan. */
++static int fx30_wait_ok(pthread_cond_t *cond, pthread_mutex_t *lock, long ns)
++{
++    struct timespec deadline;
++    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0) return 0;
++    deadline.tv_nsec += ns;
++    if (deadline.tv_nsec >= 1000000000L) {
++        deadline.tv_nsec -= 1000000000L;
++        ++deadline.tv_sec;
++    }
++    int rc = pthread_cond_timedwait(cond, lock, &deadline);
++    return rc == 0 || rc == ETIMEDOUT;
++}
++
++/* The previous iteration already woke early: always pace the next pass.
++ * Keep the clock-failure fallback independent of pthreads. */
++static unsigned fx30_next_scan(unsigned events, long ns, int *listen,
++                               unsigned (*wait_event)(long, int *))
++{
++    if (*listen && !events) {
++        unsigned ready = wait_event(ns, listen);
++        if (*listen) return ready;
++    }
++    const struct timespec delay = {0, ns};
++    (void)nanosleep(&delay, 0);
++    return 0;
++}
++
++/* An event is a wakeup, not evidence of ownership. A DCIM folder or an
++ * empty /pilot directory alone must never claim the boot drive. */
++static char fx30_boot_drive(const struct pilot_fsys_api *fsys, int active)
++{
++    if (active || !fsys || !fsys->stat_path) return 0;
++    char path[] = "A:/pilot/modules.json";
++    for (const char *p = "ABXCDE"; *p; ++p) {
++        struct stat st = {0};
++        path[0] = *p;
++        if (!fsys->stat_path(path, &st)) return *p;
++    }
++    return 0;
++}
++#endif
+diff --git a/patch/pilot_entry.c b/patch/pilot_entry.c
+index 85b51ed..e21633c 100644
+--- a/patch/pilot_entry.c
++++ b/patch/pilot_entry.c
+@@ -26,9 +26,6 @@
+ #include <time.h>
+ #include <unistd.h>
+ 
+-#define PILOT_MOUNT_RETRY_COUNT 5u
+-#define PILOT_MOUNT_RETRY_NS 50000000l
+-
+ #ifndef PILOT_CORE_SO_PATH
+ #define PILOT_CORE_SO_PATH PILOT_DSO_PATH
+ #endif
+@@ -50,12 +47,17 @@
+ #endif
+ #endif
+ 
++#if defined(PILOT_MODEL_FX30) && PILOT_HAS_SAFE_MODE_KEY && PILOT_HAS_FSYS_MOUNT_HOOK
++#define FX30_ENHANCED_BOOT 1
++#include "fx30_boot_wait.h"
++#else
+ struct pilot_card_log_job {
+     char drive_letter;
+     struct pilot_mount_args mount_args;
+     pilot_mkdir_fn mkdir_path;
+     pilot_write_file_fn write_file;
+ };
++#endif
+ 
+ /* struct pilot_mount_args is Pilot's own internal ABI.  The bootstrap island
+  * only dlopen()s PILOT_DSO_PATH, so the layout is shared by both bodies while
+@@ -66,8 +68,10 @@ _Static_assert(offsetof(struct pilot_mount_args, mount_flags) == 8,
+ static atomic_flag pilot_started = ATOMIC_FLAG_INIT;
+ static struct timespec pilot_boot_t0;
+ static int pilot_boot_t0_valid;
++#ifndef FX30_ENHANCED_BOOT
+ static unsigned int card_worker_state[52];
+ static pthread_mutex_t card_state_lock = PTHREAD_MUTEX_INITIALIZER;
++#endif
+ static pthread_mutex_t runtime_lock = PTHREAD_MUTEX_INITIALIZER;
+ static int runtime_active;
+ 
+@@ -216,12 +220,14 @@ static int is_drive_letter(unsigned char value)
+            (value >= 'a' && value <= 'z');
+ }
+ 
++#ifndef FX30_ENHANCED_BOOT
+ static unsigned int drive_index(char letter)
+ {
+     if (letter >= 'A' && letter <= 'Z')
+         return (unsigned int)(letter - 'A');
+     return 26u + (unsigned int)(letter - 'a');
+ }
++#endif
+ 
+ static void pilot_set_feature_state(int enabled)
+ {
+@@ -231,6 +237,21 @@ static void pilot_set_feature_state(int enabled)
+                      __ATOMIC_RELEASE);
+ }
+ 
++#ifdef FX30_ENHANCED_BOOT
++/* Immutable after publication. No disk writes, callbacks or external debug DSO.
++ * DOWN installed, mount installed, source, letter, worker ms, gate ms, log OK. */
++static unsigned startup[7];
++static unsigned startup_ready;
++static unsigned startup_event;
++__attribute__((visibility("default"),used))
++int pilot_fx30_startup_v1(unsigned *out, size_t bytes)
++{
++    if (!out || bytes != sizeof startup || !__atomic_load_n(&startup_ready, __ATOMIC_ACQUIRE)) return 0;
++    memcpy(out, startup, sizeof startup);
++    return 1;
++}
++#endif
++
+ static long pilot_elapsed_ms(void);
+ static int pilot_safe_mode_check_and_unhook(void);
+ 
+@@ -240,7 +261,11 @@ void pilot_runtime_mount_worker(struct pilot_mount_args mount_args,
+                                 char drive_letter)
+ {
+     pthread_mutex_lock(&runtime_lock);
++#ifdef FX30_ENHANCED_BOOT
++    if (__atomic_load_n(&runtime_active, __ATOMIC_ACQUIRE)) {
++#else
+     if (runtime_active && g_pilot.drive_letter != drive_letter) {
++#endif
+         pthread_mutex_unlock(&runtime_lock);
+         return;
+     }
+@@ -275,6 +300,10 @@ void pilot_runtime_mount_worker(struct pilot_mount_args mount_args,
+     const char *missing_symbol = 0;
+     struct pilot_fsys_check_diagnostic diagnostic;
+     memset(&diagnostic, 0, sizeof(diagnostic));
++#ifdef FX30_ENHANCED_BOOT
++    unsigned down_installed = __atomic_load_n(&g_sm_hooked, __ATOMIC_ACQUIRE);
++    unsigned gate_ms = 0;
++#endif
+     int safe_mode = pilot_safe_mode_check_and_unhook();
+     uint64_t t_after_sm = pilot_boot_now_us();
+     pilot_boot_trace("safe_mode_checked safe=%d dt_ms=%llu.%03llu",
+@@ -305,18 +334,15 @@ void pilot_runtime_mount_worker(struct pilot_mount_args mount_args,
+                  gate_detail, pilot_elapsed_ms());
+         pilot_runtime_log(receipt);
+     } else {
+-        int marker_state = -1;
+-        const struct timespec retry_delay = {0, PILOT_MOUNT_RETRY_NS};
+-        for (unsigned int attempt = 0; attempt < PILOT_MOUNT_RETRY_COUNT;
+-             ++attempt) {
+-            if (mkdir_path) (void)mkdir_path(directory);
+-            marker_state = pilot_fsys_check_disable(directory, marker,
+-                                                    &g_pilot.fsys,
+-                                                    &diagnostic);
+-            if (marker_state >= 0) break;
+-            if (attempt + 1u < PILOT_MOUNT_RETRY_COUNT)
+-                (void)nanosleep(&retry_delay, 0);
+-        }
++#ifdef FX30_ENHANCED_BOOT
++        uint64_t gate_begin = pilot_boot_now_us();
++#endif
++        int marker_state = pilot_fsys_wait_gate(directory, marker, mkdir_path,
++                                                &g_pilot.fsys, &diagnostic);
++#ifdef FX30_ENHANCED_BOOT
++        uint64_t gate_end = pilot_boot_now_us();
++        gate_ms = gate_begin && gate_end >= gate_begin ? (unsigned)((gate_end - gate_begin) / 1000u) : ~0u;
++#endif
+         pilot_set_feature_state(marker_state == 0);
+         if (marker_state == 1) {
+             snprintf(gate_detail, sizeof(gate_detail), "gate=disable_marker");
+@@ -435,6 +461,19 @@ void pilot_runtime_mount_worker(struct pilot_mount_args mount_args,
+                           : "PILOT_SD_LOG=failed\n");
+ 
+     if (enabled) {
++#ifdef FX30_ENHANCED_BOOT
++        /* Serialized by runtime_lock. Retain the original boot on subsequent mounts. */
++        if (!__atomic_load_n(&startup_ready, __ATOMIC_RELAXED)) {
++            startup[0] = down_installed;
++            startup[1] = __atomic_load_n(&g_fm_hooked, __ATOMIC_ACQUIRE);
++            startup[2] = startup_event;
++            startup[3] = (unsigned char)drive_letter;
++            startup[4] = t_mount_enter ? (unsigned)(t_mount_enter / 1000u) : ~0u;
++            startup[5] = gate_ms;
++            startup[6] = log_status == PILOT_STATUS_OK;
++            __atomic_store_n(&startup_ready, 1, __ATOMIC_RELEASE);
++        }
++#endif
+         __atomic_store_n(&runtime_active, 1, __ATOMIC_RELEASE);
+         pilot_load_modules();
+         pilot_boot_dump_io_summary();
+@@ -444,6 +483,7 @@ void pilot_runtime_mount_worker(struct pilot_mount_args mount_args,
+     pthread_mutex_unlock(&runtime_lock);
+ }
+ 
++#ifndef FX30_ENHANCED_BOOT
+ static void *pilot_card_log_worker(void *opaque)
+ {
+     struct pilot_card_log_job job = *(struct pilot_card_log_job *)opaque;
+@@ -453,6 +493,7 @@ static void *pilot_card_log_worker(void *opaque)
+     return 0;
+ }
+ 
++#endif
+ __attribute__((visibility("default"), used))
+ void PILOT_ON_MOUNT_FN(
+     const struct pilot_mount_args *mount_args,
+@@ -460,6 +501,11 @@ void PILOT_ON_MOUNT_FN(
+     pilot_mkdir_fn mkdir_path,
+     pilot_write_file_fn write_file)
+ {
++#ifdef FX30_ENHANCED_BOOT
++    /* The FX30 constructor owns the only scanner. Never start a second
++     * loader from the legacy callback, even if the drive letter matches. */
++    (void)mount_args; (void)get_drive_letter; (void)mkdir_path; (void)write_file;
++#else
+     if (!mount_args || !mount_args->drive_descriptor || !get_drive_letter ||
+         !mkdir_path || !write_file)
+         return;
+@@ -504,8 +550,10 @@ void PILOT_ON_MOUNT_FN(
+     card_worker_state[index] = 0;
+     pthread_mutex_unlock(&card_state_lock);
+     pilot_runtime_log("Pilot mount worker creation failed\n");
++#endif
+ }
+ 
++#ifndef FX30_ENHANCED_BOOT
+ static int drive_has_card(const struct pilot_fsys_api *fsys, char drive_letter)
+ {
+     char path[32];
+@@ -521,6 +569,8 @@ static int drive_has_card(const struct pilot_fsys_api *fsys, char drive_letter)
+     return fsys->stat_path(path, &info) == 0;
+ }
+ 
++#endif
++
+ static long pilot_elapsed_ms(void)
+ {
+     if (!pilot_boot_t0_valid) return -1;
+@@ -976,6 +1026,9 @@ static int pilot_fsys_mount_hook(const char *dev_path, uint32_t flags,
+     int rc = g_fm_orig_mount
+                  ? g_fm_orig_mount(dev_path, flags, out_drive, out_err)
+                  : -1;
++#ifdef FX30_ENHANCED_BOOT
++    if (__atomic_load_n(&runtime_active, __ATOMIC_ACQUIRE)) return rc;
++#endif
+     if ((rc == 0 || (uint32_t)rc == 0x80000021u) && out_drive) {
+         char drive = *(const char *)out_drive;
+         if (is_drive_letter((unsigned char)drive)) {
+@@ -1014,12 +1067,19 @@ static void pilot_fsys_mount_hook_install(void)
+     void *sym_mount = dlsym(RTLD_DEFAULT, "Fsys_Mount");
+     if (!sym_mount || sizeof(g_fm_orig_mount) != sizeof(sym_mount)) return;
+ 
++#ifdef FX30_ENHANCED_BOOT
++    if (!fx30_cond_init(&g_fm_cond)) {
++        pilot_runtime_log("PILOT_MOUNT=clock_init_failed_polling\n");
++        return;
++    }
++#else
+     pthread_condattr_t attr;
+     if (pthread_condattr_init(&attr) != 0) return;
+     (void)pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+     int cond_rc = pthread_cond_init(&g_fm_cond, &attr);
+     (void)pthread_condattr_destroy(&attr);
+     if (cond_rc != 0) return;
++#endif
+     g_fm_cond_ready = 1;
+ 
+     memcpy(&g_fm_orig_mount, &sym_mount, sizeof(g_fm_orig_mount));
+@@ -1048,6 +1108,24 @@ static void pilot_fsys_mount_hook_install(void)
+     __atomic_store_n(&g_fm_hooked, 1, __ATOMIC_RELEASE);
+ }
+ 
++#ifdef FX30_ENHANCED_BOOT
++/* Coalesce bursts. A wait error permanently selects paced polling for this boot. */
++static unsigned fx30_wait_mount(long ns, int *listen)
++{
++    pthread_mutex_lock(&g_fm_lock);
++    if (g_fm_tail == g_fm_head && !fx30_wait_ok(&g_fm_cond, &g_fm_lock, ns))
++        *listen = 0;
++    unsigned events = 0;
++    while (g_fm_tail != g_fm_head) {
++        char drive = g_fm_queue[g_fm_tail];
++        if (drive >= 'A' && drive <= 'Z') events |= 1u << (drive - 'A');
++        g_fm_tail = (g_fm_tail + 1u) % PILOT_FM_QUEUE_CAP;
++    }
++    pthread_mutex_unlock(&g_fm_lock);
++    if (!*listen) pilot_runtime_log("PILOT_MOUNT=wait_failed_polling\n");
++    return events;
++}
++#else
+ static int pilot_fsys_mount_wait(char *drive_out, unsigned int timeout_ms)
+ {
+     if (!drive_out || !g_fm_cond_ready) return 0;
+@@ -1104,6 +1182,7 @@ static void pilot_handle_drive_switch(const struct pilot_fsys_api *fsys,
+     }
+     pthread_mutex_unlock(&runtime_lock);
+ }
++#endif
+ #else
+ static void pilot_fsys_mount_hook_install(void) {}
+ #endif
+@@ -1151,14 +1230,19 @@ static void *pilot_worker(void *unused)
+      */
+     const struct timespec fast_poll_delay = {0, 50000000l};  /* 50ms for first ~4s */
+     const struct timespec slow_poll_delay = {0, 250000000l}; /* 250ms backoff */
++#ifdef FX30_ENHANCED_BOOT
++    int listen = __atomic_load_n(&g_fm_hooked, __ATOMIC_ACQUIRE);
++    unsigned events = 0;
++#else
+     static const char candidates[] = "ABXCDE";
++#endif
+ 
+     pilot_boot_trace("poll_start");
+     struct pilot_fsys_api fsys;
+     memset(&fsys, 0, sizeof(fsys));
+     pilot_mkdir_fn fsys_mkdir = 0;
+     int fsys_ready = 0;
+-#if PILOT_HAS_FSYS_MOUNT_HOOK
++#if PILOT_HAS_FSYS_MOUNT_HOOK && !defined(FX30_ENHANCED_BOOT)
+     if (__atomic_load_n(&g_fm_hooked, __ATOMIC_ACQUIRE)) {
+         pilot_boot_trace("fsys_mount_hook_active");
+         for (unsigned int round = 0; round < 120u; ++round) {
+@@ -1267,6 +1351,23 @@ static void *pilot_worker(void *unused)
+             }
+         }
+ 
++#ifdef FX30_ENHANCED_BOOT
++        char drive = fsys_ready ? fx30_boot_drive(&fsys, __atomic_load_n(&runtime_active, __ATOMIC_ACQUIRE)) : 0;
++        if (drive) {
++            startup_event = (events >> (drive - 'A')) & 1u;
++            if (pilot_fuse_begin(PILOT_CORE_FUSE_PATH, core_fp, "PILOT_CORE", 1)) {
++                struct pilot_mount_args args = {0, 0};
++                pilot_runtime_mount_worker(args, fsys_mkdir, 0, drive);
++                pilot_fuse_complete(PILOT_CORE_FUSE_PATH, core_fp);
++            }
++            /* A disabled or failed owner must not fall through to a different card. */
++            break;
++        }
++        /* At most one event-driven rescan per polling interval. A stream of
++         * unrelated mounts must not consume the entire startup budget. */
++        events = fx30_next_scan(events, round < 80u ? fast_poll_delay.tv_nsec : slow_poll_delay.tv_nsec,
++                                &listen, fx30_wait_mount);
++#else
+         if (fsys_ready) {
+             for (size_t i = 0; candidates[i] != '\0'; ++i) {
+                 char drive = candidates[i];
+@@ -1299,6 +1400,7 @@ static void *pilot_worker(void *unused)
+             }
+         }
+         (void)nanosleep(round < 80u ? &fast_poll_delay : &slow_poll_delay, 0);
++#endif
+     }
+     pilot_safe_mode_unhook();
+     return 0;
+diff --git a/patch/pilot_fsys.c b/patch/pilot_fsys.c
+index 9da3647..ed6080f 100644
+--- a/patch/pilot_fsys.c
++++ b/patch/pilot_fsys.c
+@@ -162,6 +162,33 @@ int pilot_fsys_check_disable(const char *directory,
+     return -1;
+ }
+ 
++int pilot_fsys_wait_gate(const char *directory, const char *marker,
++                         pilot_mkdir_fn mkdir_path, const struct pilot_fsys_api *api,
++                         struct pilot_fsys_check_diagnostic *diagnostic)
++{
++    unsigned int limit = PILOT_MOUNT_RETRY_COUNT;
++#if defined(PILOT_MODEL_FX30)
++    /* A detected drive is claimed only once. Keep that claim while the
++     * directory becomes readable; never replay module initialization. */
++    limit += 16u;
++#endif
++    for (unsigned int attempt = 0; ; ++attempt) {
++        if (mkdir_path && attempt < PILOT_MOUNT_RETRY_COUNT)
++            (void)mkdir_path(directory);
++        int state = pilot_fsys_check_disable(directory, marker, api, diagnostic);
++        if (state >= 0 || attempt + 1u >= limit) return state;
++        struct timespec delay = {0, PILOT_MOUNT_RETRY_NS};
++#if defined(PILOT_MODEL_FX30)
++        /* A marker that opened but failed to close is not an absent marker. */
++        if (!diagnostic || !diagnostic->stage ||
++            (strcmp(diagnostic->stage, "stat_directory") &&
++             strcmp(diagnostic->stage, "open_marker"))) return state;
++        if (attempt + 1u >= PILOT_MOUNT_RETRY_COUNT) delay.tv_nsec = 250000000L;
++#endif
++        (void)nanosleep(&delay, NULL);
++    }
++}
++
+ static PilotStatus read_status_to_pilot(int status)
+ {
+     return status < 0 ? PILOT_STATUS_IO : PILOT_STATUS_OK;
+diff --git a/patch/pilot_internal.h b/patch/pilot_internal.h
+index d147c6a..9829571 100644
+--- a/patch/pilot_internal.h
++++ b/patch/pilot_internal.h
+@@ -102,6 +102,11 @@ extern struct pilot_runtime g_pilot;
+ int pilot_fsys_resolve(struct pilot_fsys_api *api,
+                        const char **missing_symbol_out);
+ int pilot_fsys_is_not_found(const struct pilot_fsys_api *api, int status);
++#define PILOT_MOUNT_RETRY_COUNT 5u
++#define PILOT_MOUNT_RETRY_NS 50000000l
++int pilot_fsys_wait_gate(const char *directory, const char *marker,
++                         pilot_mkdir_fn mkdir_path, const struct pilot_fsys_api *api,
++                         struct pilot_fsys_check_diagnostic *diagnostic);
+ int pilot_fsys_check_disable(const char *directory,
+                             const char *marker,
+                             const struct pilot_fsys_api *api,
+diff --git a/patch/tests/test_fx30_boot_wait.c b/patch/tests/test_fx30_boot_wait.c
+new file mode 100644
+index 0000000..4783504
+--- /dev/null
++++ b/patch/tests/test_fx30_boot_wait.c
+@@ -0,0 +1,77 @@
++// SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
++// SPDX-License-Identifier: GPL-3.0-only
++// Pilot: https://github.com/Himpq/Pilot (see NOTICE.md)
++#define _POSIX_C_SOURCE 200809L
++#include "../pilot_internal.h"
++#include <assert.h>
++#include <errno.h>
++#include <stdio.h>
++#include <string.h>
++#include <time.h>
++static int fail_clock, fail_attr, init_count, wait_rc, calls;
++static const char *media;
++static int fake_setclock(pthread_condattr_t *a, clockid_t clock)
++{
++    assert(clock==CLOCK_MONOTONIC);
++    return fail_attr ? EINVAL : pthread_condattr_setclock(a,clock);
++}
++static int fake_init(pthread_cond_t *c, const pthread_condattr_t *a)
++{
++    ++init_count; return pthread_cond_init(c,a);
++}
++static int fake_clock(clockid_t clock, struct timespec *t)
++{
++    assert(clock==CLOCK_MONOTONIC); *t=(struct timespec){9,980000000}; return fail_clock;
++}
++static int fake_wait(pthread_cond_t *c,pthread_mutex_t *m,const struct timespec *t)
++{
++    assert(c && m && t->tv_sec==10 && t->tv_nsec==30000000); return wait_rc;
++}
++static int sleeps, waits;
++static int fake_sleep(const struct timespec *delay, struct timespec *rem)
++{
++    assert(!rem && !delay->tv_sec && delay->tv_nsec==50000000); ++sleeps; return 0;
++}
++static unsigned storm(long ns, int *listen)
++{
++    assert(ns==50000000 && *listen); ++waits; return 2u;
++}
++static unsigned broken(long ns, int *listen)
++{
++    assert(ns==50000000 && *listen); *listen=0; ++waits; return 0;
++}
++#define nanosleep fake_sleep
++#define pthread_condattr_setclock fake_setclock
++#define pthread_cond_init fake_init
++#define clock_gettime fake_clock
++#define pthread_cond_timedwait fake_wait
++#include "../fx30_boot_wait.h"
++static int fake_stat(const char *path,void *out)
++{
++    assert(out); ++calls;
++    if(!strcmp(path+1,":/DCIM")) return 0;
++    return !strcmp(path+1,":/pilot/modules.json") && strchr(media,path[0]) ? 0 : -1;
++}
++int main(void)
++{
++    pthread_cond_t c; pthread_mutex_t m=PTHREAD_MUTEX_INITIALIZER;
++    fail_attr=1; assert(!fx30_cond_init(&c) && !init_count);
++    fail_attr=0; assert(fx30_cond_init(&c) && init_count==1);
++    fail_clock=1; assert(!fx30_wait_ok(&c,&m,50000000));
++    fail_clock=0; wait_rc=EINVAL; assert(!fx30_wait_ok(&c,&m,50000000));
++    wait_rc=ETIMEDOUT; assert(fx30_wait_ok(&c,&m,50000000));
++    wait_rc=0; assert(fx30_wait_ok(&c,&m,50000000));
++    pthread_cond_destroy(&c);
++    int listen=1; unsigned event=0;
++    for(unsigned i=0;i<300;i++) event=fx30_next_scan(event,50000000,&listen,storm);
++    assert(waits==150 && sleeps==150 && !event);
++    assert(!fx30_next_scan(0,50000000,&listen,broken) && !listen && sleeps==151);
++    assert(!fx30_next_scan(0,50000000,&listen,broken) && waits==151 && sleeps==152);
++    struct pilot_fsys_api fs={.stat_path=fake_stat};
++    media=""; assert(!fx30_boot_drive(&fs,0));
++    media="B"; assert(fx30_boot_drive(&fs,0)=='B');
++    media="XBA"; assert(fx30_boot_drive(&fs,0)=='A');
++    media="BX"; calls=0; assert(!fx30_boot_drive(&fs,1) && !calls);
++    media="Z"; assert(!fx30_boot_drive(&fs,0));
++    puts("FX30: clock failure, timeout, event, DCIM-only, dual drive and active lock OK");
++}
+diff --git a/patch/tests/test_fx30_sd_ready.c b/patch/tests/test_fx30_sd_ready.c
+new file mode 100644
+index 0000000..f690232
+--- /dev/null
++++ b/patch/tests/test_fx30_sd_ready.c
+@@ -0,0 +1,53 @@
++// SPDX-FileCopyrightText: 2026 Himpq and Pilot contributors
++// SPDX-License-Identifier: GPL-3.0-only
++// Pilot: https://github.com/Himpq/Pilot (see NOTICE.md)
++#include "../pilot_internal.h"
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++#include <time.h>
++static int attempts, ready_at, disabled, close_failure, open_failure, mkdir_calls;
++static long wait_ms;
++int __wrap_nanosleep(const struct timespec *delay, struct timespec *unused)
++{
++    (void)unused;
++    wait_ms += delay->tv_sec * 1000 + delay->tv_nsec / 1000000;
++    return 0;
++}
++static int stat_dir(const char *path, void *out)
++{
++    assert(out && !strcmp(path,"A:/pilot"));
++    return ++attempts < ready_at ? -1 : 0;
++}
++static int make_dir(const char *path) { assert(path); ++mkdir_calls; return 0; }
++static int open_marker(const char *path, void **out, int mode)
++{
++    assert(!strcmp(path,"A:/pilot/disable") && mode==1);
++    if (open_failure) return -1;
++    if (!disabled) return (int)0x80000051u;
++    *out=&disabled;
++    return 0;
++}
++static int close_marker(void *handle) { assert(handle==&disabled); return close_failure; }
++static int errnum(void) { return 0; }
++static int run(int at, int marker)
++{
++    struct pilot_fsys_api api={.stat_path=stat_dir,.open_file=open_marker,.close_file=close_marker,
++        .pf2_errnum=errnum,.pf2_inerrnum=errnum};
++    struct pilot_fsys_check_diagnostic diag={0};
++    attempts=mkdir_calls=0; wait_ms=0; ready_at=at; disabled=marker;
++    return pilot_fsys_wait_gate("A:/pilot","A:/pilot/disable",make_dir,&api,&diag);
++}
++int main(void)
++{
++    assert(run(1,0)==0 && attempts==1 && wait_ms==0);
++    assert(run(1,1)==1 && attempts==1);
++    assert(run(7,0)==0 && attempts==7 && wait_ms>200);
++    assert(run(7,1)==1 && attempts==7);
++    assert(run(999,0)<0 && wait_ms<=5000 && attempts<30 && mkdir_calls<=5);
++    open_failure=1;
++    assert(run(1,0)<0 && wait_ms<=5000);
++    open_failure=0; close_failure=-1;
++    assert(run(1,1)<0 && attempts==1);
++    puts("FX30 SD gate: ready, delayed, disabled, timeout, open/close errors OK");
++}
+diff --git a/tools/build-fx30-framework.sh b/tools/build-fx30-framework.sh
+index beb77bb..7cbae54 100644
+--- a/tools/build-fx30-framework.sh
++++ b/tools/build-fx30-framework.sh
+@@ -40,7 +40,7 @@ SH
+ chmod 700 "$PILOT_CC"
+ FX30_BUILD_AP=1 PILOT_FLASH_OUT="$stage/pilot_ap_flash.so" bash "$up/patch/build_pilot_ap_flash.sh"
+ if [[ ${1:-} != --ap-only ]]; then
+-    PILOT_OUT="$stage/pilot_fx30.so" bash "$up/patch/build_pilot_dso.sh"
++    PILOT_FX30_BOOT_HOOKS=1 PILOT_OUT="$stage/pilot_fx30.so" bash "$up/patch/build_pilot_dso.sh"
+     versions=$(readelf -W -V "$stage/pilot_fx30.so" | awk '/Name: GLIBC_/ {print $3}' | sort -u)
+     [[ $versions == GLIBC_2.17 ]] || { echo "Unexpected GLIBC: $versions" >&2; exit 1; }
+ fi
