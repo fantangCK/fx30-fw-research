@@ -1,5 +1,11 @@
 # FX30 Installer for Android — RAMFX / Pilot
 
+## 2.0.0（versionCode 23）· Pilot 增强核心候选版
+
+内置 FX30 6.01 增强核心 `ff5a57f5…45716a35`，基于 [Himpq/Pilot 及贡献者](https://github.com/Himpq/Pilot)，非上游发行版。DOWN 和挂载事件监听、启动诊断快照已编译，尚待真机验证。`9319cfd8…`、`ca5e38bc…` 可从“更新 Pilot 框架”升级或直接进入分阶段卸载；无需先更新再卸载。当前版本不重复写入。本次仅提供 APK 和校验文件；SD 模块包仍在测试，暂不提供。
+
+“核验并清理 AP 临时文件”支持单独的 DSO 成功回执或完整的五文件更新残留。更新残留必须具有匹配的完整镜像、已知常驻核心、无旧路径 DSO 和明确只读的 `/usr`。五文件还需逐字节匹配 FX30 writer 两份、更新模式、与已安装核心相同的暂存 DSO 及成功回执。手机端备份并校验，清理前复查占用及内容，完成后重新检测。未知状态、额外文件或不完整集合不清理，不更改桌面活动计划。此路径与卸载后清理独立。
+
 ## 两条安装线（必须分开）
 
 应用现在明确分为两个部分：
@@ -15,7 +21,7 @@ into generated assets. The legacy `src/main/assets` directory is not packaged.
 
 ## Legacy local diagnostics APK (not a release)
 
-FX30 Installer 2.0.0 (versionCode 19) now packages the RAMFX 1.0.9 formal assets; HS50 4:2:2 is
+FX30 Installer 2.0.0 (versionCode 23) now packages the RAMFX 1.0.9 formal assets; HS50 4:2:2 is
 already in that formal payload. The `-PramfxLab108` path is only a legacy diagnostics route for
 Still Fan and other non-formal instrumentation. To rebuild that diagnostics payload on WSL ext4:
 
@@ -96,9 +102,13 @@ Android 仅支持内置 DSO 和已登记旧版升级，WBI 恢复仅使用机内
 
 ## Pilot 模块部署（手机 OTG 读卡器）
 
-固件操作完成、无恢复警告后，关闭相机并取卡。用 OTG 读卡器把 SD 卡接入手机，不需要相机 USB 连接。Android 挂载后点 **Pilot → SD 卡部署 · 读卡器**，选择含 DCIM 的卡根目录，核对卷 ID，确认后自动解压并核验。读卡器不能验证相机型号、固件或 Pilot 安装状态，须人工确认。若系统禁止授权根目录、只读或未挂载，不会写卡，可导出 ZIP。不要格式化卡。
+Build 23 按模块对比 SD 卡与导入 ZIP（不联网），同时显示对应配置。使用早期 14 模块包、Build 21 和 Build 22 的逐文件 SHA-256 历史，不按 APK 版本推断。后续包可在 `modules.meta.json` 的 `history` 对象内按文件路径提供从旧到新的 SHA-256 数组，末项必须是本包该文件的摘要。卡上模块较新或来源未知时不覆盖，停止整包写入；个人配置差异单独保留。本次不分发模块 ZIP。
 
-`module-assets/fx30-modules.zip` 是 Pilot `local/build/current/sd_update/run_003/pilot/SHA256SUMS` 对应的 FX30 测试包，另附同目录的 `pilot_sdb.so`（[Pilot](https://github.com/Himpq/Pilot)，Himpq 和贡献者），重新生成校验清单。不含预拍摄模块，14 个默认加载模块，SDB 仅随包复制，不自动加载，不含凭据或固件。来源与许可同下方 Pilot 说明。APK 核对归档和逐文件摘要。更新仅支持同机型、同加载顺序、相同 SO 文件集合的卡（允许缺少可选 SDB，拒绝覆盖不同版本的 SDB），保留现有配置及其他文件。原目录最多 16 MiB、512 项、8 层子目录；不符合要求改用电脑迁移。
+2.0.0 Build 22 起 APK 不含 SD 模块，也不再导出 ZIP，固件离线检查不依赖模块。点 **Pilot → 导入模块包 · SD 卡部署**，选择独立 FX30 6.01 ZIP（文件位于 `pilot/` 下）。仅使用可信来源并与发布方单独提供的 SHA-256 比对；包内摘要只检查一致性，不证明来源。导入仅在当前页面实例内存中有效，重建后重新选择。`module-assets/fx30-modules.zip` 仅供测试。
+
+固件操作结束且无恢复警告后，关机取卡，通过 OTG 读卡器接入手机。点 **分析 SD 卡**，选择含 DCIM 的卡根目录。只读预览列出新增、内容不同、配置变化和保留项；摘要不同不代表版本较新。核对卷 ID、相机型号和固件后再确认。未挂载、只读或无根目录授权时停止，不要格式化。无差异不写卡。
+
+独立包为 15 个加载模块（含 LCD 校色、USB SSD v0.9.1）及默认关闭的 SDB；无预拍摄、Fn 或 PPLUT，ADC14 只读监测。旧版 14 模块和 Build 21 默认配置可迁移。`modules.meta.json.defaults` 记录包内配置默认摘要；不使用会随个人配置重算的 `SHA256SUMS` 判断默认值。补齐缺失项，更新已识别的默认配置，未知差异按个人修改保留并提示手动核对。自定义顺序、额外模块及不同 SDB 拒绝自动覆盖。卡目录上限 16 MiB、512 项、8 层。基于 [Himpq/Pilot 及贡献者](https://github.com/Himpq/Pilot)，许可见下文。
 
 先写 `/fx30_stage_<时间>/` 并读回。旧 `/pilot/` 改名为 `/fx30_backup_<时间>/` 后才切换新目录，最后再完整读回。目录切换不是掉电原子事务，失败时尝试恢复。若中断，请勿使用该卡启动；在电脑上备份所有目录，检查后将原备份恢复为 `/pilot/`。成功后在 Android 安全弹出卡，装回关机的相机，开机验证菜单。需要真机验证手机挂载、目录改名和相机模块加载。
 
@@ -146,3 +156,9 @@ The embedded AP/CP writers, Pilot DSO and FX30 patch plans are derived from [Him
 - Pilot 页顶部「一键安装 Pilot」先检查安装包和当前 AP/CP。每次写入都需单独确认；读回成功后点「下一步」，按提示手动冷启动并在同一相机上重新检测。CP 可跳过。已安装且核验通过的组件不会重复安装。SD 卡部署改用手机 OTG 读卡器，需选择卡根目录并核对卷标。向导中断后重新进入会从检测开始，不会续写。
 - RAMFX 页「一键安装 RAMFX（临时）」确认后核验分包，最长等待 MSC 90 秒。授权后显示五步进度；仅完整的触发和模块结果、驻留与 puremem 核验通过才显示临时加载成功。请在相机上检查菜单，加载不等于拍摄验收。
 - 等待连接时可取消，写入过程中不要拔线。核验异常时保留供电并复制日志，不会自动重试、清理历史恢复记录或自动重启。
+
+### Build 23 source and test inputs
+
+The AP/CP writers and plans are unchanged from Build 19. To inspect or rebuild the enhanced Pilot DSO, initialize the pinned Pilot submodule in a clean checkout, then from the repository root run `git -C pilot apply ../android/fx30-installer/third-party/Pilot/fx30_boot.patch`. See `pilot/tools/build-fx30-framework.sh` for the FX30 toolchain and sysroot requirements. Based on Himpq/Pilot and contributors under GPL-3.0-only with the Section 7 Module ABI Exception; see `third-party/Pilot/LICENSE` and `NOTICE.md`.
+
+`ModulePackTest` uses the private `module-assets/fx30-modules.zip` fixture when available and is skipped otherwise. No test ZIP is packaged in the APK. The APK SHA-256 is `d7e95a33ceb0c0e2061c84fbc03e9ce164599ca4f9fa86da31b58fd28cf11841`.
